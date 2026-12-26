@@ -28,6 +28,8 @@ namespace Klang.Editor.Studio
         private readonly VisualElement _content = new VisualElement().Class("klang-content");
         private readonly StudioTopBar _topBar;
         private readonly StudioStatusBar _statusBar;
+        private readonly StudioLiveBar _liveBar;
+        private readonly StudioDevicePanel _devices;
         private readonly StudioState _state;
         private double _nextStatus;
 
@@ -39,16 +41,21 @@ namespace Klang.Editor.Studio
             StudioTheme.Apply(this, dark);
             var titles = new (string, Icon)[Pages.Length];
             for (int i = 0; i < Pages.Length; i++) titles[i] = (Pages[i].Title, Pages[i].Icon);
-            _topBar = new StudioTopBar(session, titles, SelectTab, ToggleAudition);
+            _topBar = new StudioTopBar(session, titles, SelectTab, ToggleAudition, () => _devices!.Toggle(!_devices.IsOpen));
             _statusBar = new StudioStatusBar();
-            this.With(_topBar, _content, _statusBar);
+            _liveBar = new StudioLiveBar(session);
+            _devices = new StudioDevicePanel(session);
+            this.With(_topBar, _liveBar, _content, _statusBar, _devices);
             session.SetMixer(state.mixer);
 
             RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
             RegisterCallback<ValidateCommandEvent>(e => { if (Current.Command(e.commandName, false)) e.StopPropagation(); });
             RegisterCallback<ExecuteCommandEvent>(e => { if (Current.Command(e.commandName, true)) e.StopPropagation(); });
             RegisterCallback<GeometryChangedEvent>(e => SetWidth(e.newRect.width));
+            RegisterCallback<PointerDownEvent>(OnPointer, TrickleDown.TrickleDown);
             Undo.undoRedoPerformed += RefreshAll;
+            session.BackendChanged += OnBackend;
+            session.Link.Overrides.Restored += RefreshAll;
             SelectTab(Mathf.Clamp(state.tab, 0, Pages.Length - 1));
         }
 
@@ -56,6 +63,8 @@ namespace Klang.Editor.Studio
         public int TabIndex { get; private set; } = -1;
         public static int TabCount => Pages.Length;
         public StudioTab Current => _tabs[TabIndex]!;
+        public StudioLiveBar LiveBar => _liveBar;
+        public StudioDevicePanel Devices => _devices;
 
         public void SetFindings(IReadOnlyList<StudioFinding> findings) => _statusBar.SetFindings(findings);
 
@@ -78,12 +87,25 @@ namespace Klang.Editor.Studio
         public void RefreshAll()
         {
             Session.SetMixer(_state.mixer);
+            Session.CompareLive();
             Current.Refresh();
+        }
+
+        private void OnBackend()
+        {
+            if (Session.IsRemote) _devices.Toggle(false);
+            Current.Refresh();
+        }
+
+        /// <summary>A click anywhere else closes the device list.</summary>
+        private void OnPointer(PointerDownEvent e)
+        {
+            if (_devices.IsOpen && e.target is VisualElement hit && !_devices.Contains(hit) && hit != _devices && hit.GetFirstAncestorOfType<StudioButton>()?.name != "device" && hit.name != "device") _devices.Toggle(false);
         }
 
         public void ToggleAudition()
         {
-            if (Session.IsAuditioning) Session.StopAll(); else Current.Audition();
+            if (Session.IsAuditioning) Session.StopAll(); else if (Current.CanAudition) Current.Audition();
         }
 
         public void SetWidth(float width)
@@ -99,10 +121,11 @@ namespace Klang.Editor.Studio
             bool hasStats = Session.Telemetry != null && Session.Telemetry.TryReadStats(out stats);
             Current.Tick(now);
             // The mixer tab reads the meters itself and shares the master frame; reading twice would split the peaks.
-            _topBar.Show(stats, MasterMeter(), now);
+            _topBar.Show(stats, MasterMeter(), now, Current.CanAudition);
+            _liveBar.Tick(now);
             if (now < _nextStatus) return;
             _nextStatus = now + 0.2;
-            _statusBar.Show(stats, hasStats, Session.UsesPreview);
+            _statusBar.Show(stats, hasStats, Session.UsesPreview, Session.IsRemote ? "Live from " + Session.Link.DeviceName : "");
         }
 
         private KlangBusMeter MasterMeter()
@@ -129,7 +152,9 @@ namespace Klang.Editor.Studio
                 case StudioKey.Audition: ToggleAudition(); return true;
                 case StudioKey.Loop: _topBar.ToggleLoop(); return true;
                 case StudioKey.Search: Current.FocusSearch(); return true;
-                case StudioKey.Cancel: return Current.Cancel();
+                case StudioKey.Cancel:
+                    if (_devices.IsOpen) { _devices.Toggle(false); return true; }
+                    return Current.Cancel();
                 default: SelectTab(key - StudioKey.Tab1); return true;
             }
         }
@@ -137,6 +162,10 @@ namespace Klang.Editor.Studio
         public void Dispose()
         {
             Undo.undoRedoPerformed -= RefreshAll;
+            Session.BackendChanged -= OnBackend;
+            Session.Link.Overrides.Restored -= RefreshAll;
+            _liveBar.Release();
+            _devices.Release();
             if (TabIndex >= 0) Current.Hidden();
             foreach (StudioTab? tab in _tabs) (tab as IDisposable)?.Dispose();
         }

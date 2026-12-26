@@ -31,6 +31,7 @@ namespace Klang.Editor.Studio
                 case KlangContinuousSynthNode synth: DrawTexture(p, area, synth); break;
                 case KlangBlendNode blend: DrawBlend(p, area, blend); break;
                 case KlangRandomNode random: DrawWeights(p, area, random); break;
+                case KlangShuffleNode shuffle: DrawCards(p, area, shuffle); break;
                 case KlangSequenceNode sequence: DrawSteps(p, area, sequence.children.Count); break;
                 case KlangSwitchNode choice: DrawSteps(p, area, choice.children.Count, choice.values, context); break;
                 case KlangTimelineNode timeline: DrawClips(p, area, timeline); break;
@@ -125,6 +126,21 @@ namespace Klang.Editor.Studio
                 x += w;
             }
             float Weight(int i) => i < random.weights.Count ? Mathf.Max(0f, random.weights[i]) : 1f;
+        }
+
+        /// <summary>A hand of cards. The hollow ones at the end were just played and wait until others had their turn.</summary>
+        private void DrawCards(Painter2D p, Rect area, KlangShuffleNode shuffle)
+        {
+            int count = shuffle.children.Count, waiting = Mathf.Min(shuffle.noRepeat, count - 1);
+            if (count == 0) return;
+            float step = (area.width - 6f) / count, width = Mathf.Clamp(step - 3f, 2f, 18f);
+            for (int i = 0; i < count; i++)
+            {
+                var card = new Rect(area.xMin + 3f + i * step, area.yMin + (i % 2 == 0 ? 4f : 7f), width, area.height - 11f);
+                if (i < count - waiting) { p.FillRect(card, StudioPalette.Fade(Palette.Text, 0.42f), 2f); continue; }
+                p.strokeColor = Palette.Virtual; p.lineWidth = 1f;
+                p.BeginPath(); p.MoveTo(card.min); p.LineTo(new Vector2(card.xMax, card.yMin)); p.LineTo(card.max); p.LineTo(new Vector2(card.xMin, card.yMax)); p.ClosePath(); p.Stroke();
+            }
         }
 
         private void DrawSteps(Painter2D p, Rect area, int count, IReadOnlyList<string>? names = null, MeshGenerationContext? context = null, bool stacked = false)

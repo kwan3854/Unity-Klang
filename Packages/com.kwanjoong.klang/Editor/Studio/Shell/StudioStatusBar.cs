@@ -53,10 +53,11 @@ namespace Klang.Editor.Studio
             _next.Text = (_index + 1) + "/" + _findings.Count;
         }
 
-        public void Show(in KlangEngineStats stats, bool hasStats, bool usesPreview)
+        /// <param name="device">The connected game, or an empty text.</param>
+        public void Show(in KlangEngineStats stats, bool hasStats, bool usesPreview, string device = "")
         {
             if (usesPreview != _usesPreview) { _usesPreview = usesPreview; Filter(); }
-            _output.Set(!hasStats ? "No telemetry" : stats.Output switch
+            _output.Set(!hasStats ? "No telemetry" : device.Length > 0 ? device : stats.Output switch
             {
                 KlangOutputKind.NativeMixerEffect => "Native mixer effect", KlangOutputKind.ManagedFilter => "Managed fallback output",
                 KlangOutputKind.Offline => "Editor preview output", _ => "No output",

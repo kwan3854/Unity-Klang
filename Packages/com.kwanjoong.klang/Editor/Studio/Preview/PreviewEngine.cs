@@ -26,6 +26,7 @@ namespace Klang.Editor.Studio
         private readonly Dictionary<ulong, float> _globals = new Dictionary<ulong, float>();
         private readonly Dictionary<ulong, long> _lastPlayed = new Dictionary<ulong, long>();
         private readonly Dictionary<(ulong, int), List<int>> _history = new Dictionary<(ulong, int), List<int>>();
+        private readonly Dictionary<(ulong, int), ulong> _bags = new Dictionary<(ulong, int), ulong>();
         private readonly Dictionary<(ulong, int), int> _sequence = new Dictionary<(ulong, int), int>();
         private readonly Dictionary<(KlangHandle, ulong), KlangId> _switches = new Dictionary<(KlangHandle, ulong), KlangId>();
         private KlangListenerPose _listener = new KlangListenerPose { Forward = Vector3.forward, Up = Vector3.up };
@@ -93,6 +94,7 @@ namespace Klang.Editor.Studio
                 GainDb = request.GainDb + random.Range(asset.gainDb), PitchSemitones = request.PitchSemitones + random.Range(asset.pitchSemitones),
                 Paused = (request.Flags & KlangPlayFlags.StartPaused) != 0,
             };
+            voice.Seed = ModulatorShape.Mix(random.Next());
             KlangNode? root = EventGraph.Find(asset, rootId);
             if (root != null) Build(asset, voice, root, new List<PreviewLayer.Step>(), 0f, 0f, 0f, ref random, 0);
             if (voice.Layers.Count == 0) return KlangError.AssetNotBaked;
@@ -147,6 +149,7 @@ namespace Klang.Editor.Studio
                     break;
                 case KlangContinuousSynthNode synth: Add(new ContinuousSource(synth, random.Next())); break;
                 case KlangRandomNode r when r.children.Count > 0: Child(ChooseRandom(asset, r, ref random), delay, ref random); break;
+                case KlangShuffleNode u when u.children.Count > 0: Child(ChooseShuffled(asset, u, ref random), delay, ref random); break;
                 case KlangSequenceNode s when s.children.Count > 0:
                     var key = (asset.Id.Value, s.id);
                     int step = _sequence.TryGetValue(key, out int next) ? next : 0;
@@ -203,6 +206,32 @@ namespace Klang.Editor.Studio
             return chosen;
 
             float Weight(int i) => i < node.weights.Count ? Mathf.Max(0f, node.weights[i]) : 1f;
+        }
+
+        /// <summary>
+        /// SPEC_04, 5.3: every child once before any repeats, and none of the last picks across the end of a round. The preview
+        /// has no emitters, so it keeps one bag for each container.
+        /// </summary>
+        private int ChooseShuffled(KlangEventSO asset, KlangShuffleNode node, ref XorShift random)
+        {
+            int count = Mathf.Min(64, node.children.Count), window = Mathf.Min(node.noRepeat, count - 1);
+            var key = (asset.Id.Value, node.id);
+            if (!_history.TryGetValue(key, out List<int>? recent)) _history[key] = recent = new List<int>();
+            while (recent.Count > window) recent.RemoveAt(0);
+            ulong all = count == 64 ? ulong.MaxValue : (1UL << count) - 1UL;
+            _bags.TryGetValue(key, out ulong bag);
+            bag &= all;
+            if (bag == 0UL) bag = all;
+            ulong eligible = bag;
+            foreach (int last in recent) if (last < count) eligible &= ~(1UL << last);
+            if (eligible == 0UL) eligible = bag; // only after the number of children has changed
+            int left = 0;
+            for (int i = 0; i < count; i++) if ((eligible >> i & 1UL) != 0UL) left++;
+            int skip = Mathf.Min(left - 1, (int)(random.Unit() * left)), pick = 0;
+            for (int i = 0; i < count; i++) if ((eligible >> i & 1UL) != 0UL && skip-- == 0) { pick = i; break; }
+            _bags[key] = bag & ~(1UL << pick);
+            if (window > 0) recent.Add(pick);
+            return pick;
         }
 
         private int ChooseSwitch(KlangHandle handle, KlangSwitchNode node)

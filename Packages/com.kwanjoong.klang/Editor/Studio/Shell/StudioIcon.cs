@@ -8,6 +8,7 @@ namespace Klang.Editor.Studio
     {
         Play, Stop, Loop, Reroll, Mute, SoloClear, Search, Plus, Remove, More, Warning, Check, Record, Target, Pencil, Copy, Mirror, Ping, Save,
         Event, Matrix, Mixer, Music, Profiler, Sample, Random, Sequence, Switch, Blend, Timeline, ModalSynth, ContinuousSynth, Metronome, Unknown,
+        Shuffle, Device, Link, Chevron, Modulator, Parameters,
     }
 
     /// <summary>A line icon on a 16 x 16 grid, drawn in the current text colour. One set for all tabs, crisp at any scale, right in both themes.</summary>
@@ -72,6 +73,12 @@ namespace Klang.Editor.Studio
                 case Icon.ModalSynth: Line(3f, 13f, 3f, 3f); Line(6f, 13f, 6f, 6f); Line(9f, 13f, 9f, 8.4f); Line(12f, 13f, 12f, 10.6f); break;
                 case Icon.ContinuousSynth: Wave(5f); Wave(8f); Wave(11f); break;
                 case Icon.Metronome: Poly(false, 6f, 2.5f, 10f, 2.5f, 12.5f, 13.5f, 3.5f, 13.5f); Line(8f, 10.5f, 12.2f, 4f); break;
+                case Icon.Shuffle: Poly(false, 2.5f, 5.5f, 9f, 5.5f, 9f, 13f, 2.5f, 13f); Line(6f, 3f, 11.5f, 3f, 11.5f, 10.5f); Line(4.6f, 9.2f, 6.9f, 9.2f); Line(13.6f, 5f, 13.6f, 8.5f); break;
+                case Icon.Device: Poly(false, 5f, 1.8f, 11f, 1.8f, 11f, 14.2f, 5f, 14.2f); Line(7.2f, 12f, 8.8f, 12f); break;
+                case Icon.Link: Arc(5f, 8f, 3f, 60f, 300f); Arc(11f, 8f, 3f, 240f, 480f); Line(5.8f, 8f, 10.2f, 8f); break;
+                case Icon.Chevron: Line(4.5f, 6.5f, 8f, 10f, 11.5f, 6.5f); break;
+                case Icon.Modulator: Wave(8f); Line(2.5f, 13f, 13.5f, 13f); break;
+                case Icon.Parameters: Line(2.5f, 5f, 13.5f, 5f); Line(2.5f, 11f, 13.5f, 11f); Circle(6f, 5f, 1.8f, true); Circle(10.5f, 11f, 1.8f, true); break;
                 default: Circle(8f, 8f, 5f, false); break;
             }
 

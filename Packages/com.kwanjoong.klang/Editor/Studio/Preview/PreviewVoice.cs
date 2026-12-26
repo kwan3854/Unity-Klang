@@ -65,6 +65,7 @@ namespace Klang.Editor.Studio
         public void Stop(float seconds, float sampleRate)
         {
             _fadeStep = 1f / Mathf.Max(64f, seconds * sampleRate);
+            if (_stoppedAt < 0) _stoppedAt = Age;
         }
 
         /// <summary>Instance value, then the global value, then 0. Smoothed per block while playing.</summary>
@@ -89,15 +90,44 @@ namespace Klang.Editor.Studio
                 bool multiply = target == KlangRtpcCurve.Target.NodeWeight || target == KlangRtpcCurve.Target.SynthBrightness || target == KlangRtpcCurve.Target.SynthDamping;
                 value = multiply ? value * y : value + y;
             }
-            return value;
+
+            bool scales = target == KlangRtpcCurve.Target.NodeWeight || target == KlangRtpcCurve.Target.SynthBrightness || target == KlangRtpcCurve.Target.SynthDamping;
+            float moved = Modulation(target, nodeId);
+            if (moved == 0f) return value;
+            return !scales ? value + moved : value * (target == KlangRtpcCurve.Target.NodeWeight ? Mathf.Clamp01(1f + moved) : Mathf.Max(0.1f, 1f + moved));
         }
+
+        /// <summary>Frames since the start, and of the engine: a free-running LFO follows the second one.</summary>
+        public long Age, Clock;
+        public ulong Seed = 1;
+        private long _stoppedAt = -1;
+
+        /// <summary>Sum of the modulators on one target, in its own unit. Filters move in octaves.</summary>
+        private float Modulation(KlangRtpcCurve.Target target, int nodeId)
+        {
+            float sum = 0f;
+            if (Asset == null || _rate <= 0f) return sum;
+            for (int i = 0; i < Asset.modulators.Count; i++)
+            {
+                KlangModulatorRoute? route = Asset.modulators[i];
+                if (route == null || route.modulator == null || route.target != target || route.nodeId != nodeId) continue;
+                KlangModulatorSO m = route.modulator;
+                sum += route.amount * ModulatorShape.At(m, (m.freeRun ? Clock : Age) / (double)_rate, Seed + (ulong)i * 0x10001UL, _stoppedAt < 0 ? -1.0 : _stoppedAt / (double)_rate);
+            }
+
+            return sum;
+        }
+
+        private float _rate;
 
         private float Cutoff(KlangRtpcCurve.Target target, float neutral)
         {
+            float value = neutral;
             if (Asset != null)
                 foreach (KlangRtpcCurve curve in Asset.parameters)
-                    if (curve.target == target && curve.nodeId == 0) return curve.curve.Evaluate(Parameter(KlangRtpcId.From(curve.parameter)));
-            return neutral;
+                    if (curve.target == target && curve.nodeId == 0) { value = curve.curve.Evaluate(Parameter(KlangRtpcId.From(curve.parameter))); break; }
+            float octaves = Modulation(target, 0);
+            return octaves == 0f ? value : Mathf.Clamp(Mathf.Max(20f, value) * Mathf.Pow(2f, octaves), 20f, 20000f);
         }
 
         private void Smooth(float seconds)
@@ -110,6 +140,7 @@ namespace Klang.Editor.Studio
         public void Render(float[] scratch, float[] mono, float[] bus, float[] send, int frames, float sampleRate, in KlangListenerPose listener)
         {
             if (Paused) return;
+            _rate = sampleRate;
             Smooth(frames / sampleRate);
             PreviewDrive drive = Drive;
             if (IsSet(KlangRtpcId.Velocity)) drive.Velocity01 = Parameter(KlangRtpcId.Velocity);
@@ -157,6 +188,7 @@ namespace Klang.Editor.Studio
                 send[i * 2] += l * sendGain; send[i * 2 + 1] += r * sendGain;
                 peak = Mathf.Max(peak, Mathf.Max(Mathf.Abs(l), Mathf.Abs(r)));
             }
+            Age += frames;
             Audibility = Mathf.Max(peak, Audibility * 0.9f);
             Finished = !any || Stopping && _fade <= 0f;
         }

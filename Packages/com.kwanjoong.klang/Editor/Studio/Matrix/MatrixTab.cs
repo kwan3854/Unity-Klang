@@ -124,6 +124,9 @@ namespace Klang.Editor.Studio
             Strike(State.speedFromPosition ? Mathf.Lerp(0.3f, MaxSpeed, x) : _speed.Value);
         }
 
+        /// <summary>This tab is not about the connected game: it goes on with the preview.</summary>
+        public override bool CanAudition => true;
+
         public override bool Audition() => Strike(_speed.Value);
 
         private bool Strike(float speed)

@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 
 namespace Klang.Editor.Studio
 {
-    /// <summary>Tab 3: buses with faders and meters, the rack of the selected bus, snapshots and ducking.</summary>
+    /// <summary>Tab 3: buses with faders and meters, the rack of the selected bus, snapshots, ducking, HDR and voice groups.</summary>
     internal sealed class MixerTab : StudioTab, IDisposable
     {
         private readonly AssetPicker<KlangMixerSO> _picker;
@@ -36,10 +36,12 @@ namespace Klang.Editor.Studio
             _scroll.contentContainer.style.flexGrow = 1;
             this.With(_picker, new VisualElement().Class("klang-mixer").With(new VisualElement().Class("klang-mixer__main").With(_scroll, _rack), _side));
             session.MixChanged += ShowStates;
+            session.Link.Overrides.Changed += ShowOverrides;
             Refresh();
         }
 
-        public KlangMixerSO? Mixer => State.mixer;
+        /// <summary>The open mixer, or the copy that takes the changes of a connected game.</summary>
+        public KlangMixerSO? Mixer => Session.IsRemote ? Session.MixerAsset : State.mixer;
         /// <summary>The master meter of the last tick: the top bar shows the same frame.</summary>
         public KlangBusMeter Master { get; private set; }
         public IReadOnlyList<MixerStrip> Strips => _strips;
@@ -47,13 +49,14 @@ namespace Klang.Editor.Studio
         public MixerSide Side => _side;
         public KlangBusKind Selected => _selected;
 
-        public void Dispose() { Session.MixChanged -= ShowStates; _side.Release(); }
+        public void Dispose() { Session.MixChanged -= ShowStates; Session.Link.Overrides.Changed -= ShowOverrides; _side.Release(); }
 
         public void Open(KlangMixerSO? mixer) { State.mixer = mixer; _sent.Clear(); Session.SetMixer(mixer); Refresh(); }
 
         public override void Refresh()
         {
-            _picker.SetWithoutNotify(Mixer);
+            _picker.SetWithoutNotify(Session.IsRemote ? Session.Link.Overrides.Original : Mixer);
+            _picker.SetEnabled(!Session.IsRemote);
             if (Session.MixerAsset != Mixer) Session.SetMixer(Mixer);
             BuildStrips();
             BuildRack();
@@ -61,6 +64,17 @@ namespace Klang.Editor.Studio
             // Undo changes the asset without going through a fader, so the engine has to hear about it here.
             foreach (MixerStrip strip in _strips)
                 if (_sent.TryGetValue(strip.Id, out float db) && db != strip.Fader.Db) Send(strip.Id);
+            ShowOverrides();
+        }
+
+        /// <summary>Marks what the connected game has and the asset does not.</summary>
+        private void ShowOverrides()
+        {
+            StudioOverrides overrides = Session.Link.Overrides;
+            KlangMixerSO? mixer = Mixer;
+            foreach (MixerStrip strip in _strips) strip.EnableInClassList("klang-override", Session.IsRemote && MixerGraph.Find(mixer, strip.Id) != null && overrides.Touches(BusPath(strip.Id) + "."));
+            foreach (DspCard card in _cards) card.EnableInClassList("klang-override", Session.IsRemote && overrides.Touches(card.Path + "."));
+            _side.ShowOverrides(Session.IsRemote ? overrides : null);
         }
 
         private void Send(KlangBusKind bus) { _sent[bus] = MixerGraph.Find(Mixer, bus)?.gainDb ?? 0f; Session.SendBusGain(bus); }
@@ -85,8 +99,8 @@ namespace Klang.Editor.Studio
             foreach (MixerStrip strip in _strips) { strip.Show(Mixer); strip.EnableInClassList("klang-on", strip.Id == _selected); }
             bool missing = false;
             for (int i = 0; Mixer != null && i < (int)KlangBusKind.FirstCustom; i++) missing |= MixerGraph.Find(Mixer, (KlangBusKind)i) == null;
-            _defaults.Show(missing);
-            _addBus.SetEnabled(Mixer != null);
+            _defaults.Show(missing && !Session.IsRemote);
+            _addBus.SetEnabled(Mixer != null && !Session.IsRemote);
         }
 
         private void ShowStates() { foreach (MixerStrip strip in _strips) strip.ShowState(Mixer); }
@@ -138,9 +152,10 @@ namespace Klang.Editor.Studio
                 return;
             }
 
-            bool isMaster = bus.id == KlangBusKind.Master;
+            bool isMaster = bus.id == KlangBusKind.Master, isFixed = Session.IsRemote;
             string path = BusPath(bus.id);
-            var name = new TextField { value = MixerGraph.DisplayName(bus), isDelayed = true, tooltip = "Bus name" };
+            var name = new TextField { value = MixerGraph.DisplayName(bus), isDelayed = true, tooltip = isFixed ? Fixed : "Bus name" };
+            name.SetEnabled(!isFixed);
             name.AddToClassList("klang-rack__name");
             name.RegisterValueChangedCallback(e => { StudioAssets.Set(mixer, path + ".name", e.newValue); Refresh(); });
             var send = new ValueBar("Reverb send", -80f, 12f, -80f, Units.Decibels) { name = "send", tooltip = "How much of this bus goes to the room reverb" };
@@ -154,9 +169,10 @@ namespace Klang.Editor.Studio
                 foreach ((string title, Func<KlangDsp> create) in DspKinds.All) menu.AddItem(new GUIContent(title), false, () => AddEffect(create()));
                 menu.DropDown(add!.worldBound);
             }) { name = "add-effect" };
-            add.SetEnabled(bus.rack.Count < DspKinds.MaxSlots);
+            add.SetEnabled(bus.rack.Count < DspKinds.MaxSlots && !isFixed);
+            if (isFixed) add.tooltip = Fixed;
             VisualElement head = new VisualElement().Class("klang-panel__header").With(Ui.Text("Rack", "klang-panel__title", "klang-rack__title"), name, isMaster ? null : ParentField(mixer, bus, path), Ui.Spacer(),
-                isMaster || bus.id == KlangBusKind.ReverbSend ? null : send, bus.id < KlangBusKind.FirstCustom ? null : new StudioButton(Icon.Remove, "Bus", "Remove this bus", () => { EventGraph.Edit(mixer, "Remove Bus", () => mixer.buses.Remove(bus)); Refresh(); }, "klang-button--quiet"), add);
+                isMaster || bus.id == KlangBusKind.ReverbSend ? null : send, bus.id < KlangBusKind.FirstCustom || isFixed ? null : new StudioButton(Icon.Remove, "Bus", "Remove this bus", () => { EventGraph.Edit(mixer, "Remove Bus", () => mixer.buses.Remove(bus)); Refresh(); }, "klang-button--quiet"), add);
             var cards = new ScrollView(ScrollViewMode.Horizontal).Class("klang-grow");
             VisualElement strip = new VisualElement().Class("klang-rack__cards");
             cards.Add(strip);
@@ -164,13 +180,16 @@ namespace Klang.Editor.Studio
             {
                 if (bus.rack[i] == null) continue;
                 int slot = i;
-                var card = new DspCard(mixer, bus.rack[i], path + ".rack.Array.data[" + i + "]", static () => { }, RebuildBus, by => MoveEffect(slot, by));
+                var card = new DspCard(mixer, bus.rack[i], path + ".rack.Array.data[" + i + "]", static () => { }, RebuildBus, by => MoveEffect(slot, by), isFixed);
                 _cards.Add(card);
                 strip.Add(card);
             }
             if (_cards.Count == 0) strip.Add(Ui.Text("No effects on this bus. Add one with + Effect.", "klang-dim").Class("klang-panel__body"));
             _rack.With(head, cards);
+            ShowOverrides();
         }
+
+        internal const string Fixed = "The connected game cannot change its buses and effects, only their values. Disconnect to change this";
 
         private VisualElement ParentField(KlangMixerSO mixer, KlangMixerSO.Bus bus, string path)
         {
@@ -178,7 +197,8 @@ namespace Klang.Editor.Studio
             foreach (KlangMixerSO.Bus other in mixer.buses) if (other.id != bus.id) choices.Add(other.id);
             if (!choices.Contains(bus.parent)) choices.Insert(0, bus.parent);
             string Name(KlangBusKind id) => "into " + (MixerGraph.Find(mixer, id) is { } b ? MixerGraph.DisplayName(b) : MixerGraph.DisplayName(id));
-            var field = new PopupField<KlangBusKind>(choices, bus.parent, Name, Name) { tooltip = "Where this bus goes" };
+            var field = new PopupField<KlangBusKind>(choices, bus.parent, Name, Name) { tooltip = Session.IsRemote ? Fixed : "Where this bus goes" };
+            field.SetEnabled(!Session.IsRemote);
             field.RegisterValueChangedCallback(e => StudioAssets.Set(mixer, path + ".parent", (int)e.newValue));
             return field;
         }

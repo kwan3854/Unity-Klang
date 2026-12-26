@@ -15,7 +15,7 @@ namespace Klang.Editor.Studio
     {
         public static readonly Type[] NodeTypes =
         {
-            typeof(KlangSampleNode), typeof(KlangRandomNode), typeof(KlangSequenceNode), typeof(KlangSwitchNode),
+            typeof(KlangSampleNode), typeof(KlangRandomNode), typeof(KlangShuffleNode), typeof(KlangSequenceNode), typeof(KlangSwitchNode),
             typeof(KlangBlendNode), typeof(KlangTimelineNode), typeof(KlangModalSynthNode), typeof(KlangContinuousSynthNode),
         };
 
@@ -68,7 +68,7 @@ namespace Klang.Editor.Studio
             }
         }
 
-        /// <summary>Equal-power weight of one blend child at a parameter value. Each child peaks at its position.</summary>
+        /// <summary>Weight of one blend child at a parameter value: equal power, or a straight line. Each child peaks at its position.</summary>
         public static float BlendWeight(KlangBlendNode blend, int child, float value)
         {
             if (child >= blend.positions.Count) return 1f;
@@ -82,7 +82,7 @@ namespace Klang.Editor.Studio
             float t = 1f;
             if (value < own && !float.IsInfinity(lower)) t = own > lower ? Mathf.Clamp01((value - lower) / (own - lower)) : 0f;
             else if (value > own && !float.IsInfinity(upper)) t = upper > own ? Mathf.Clamp01((upper - value) / (upper - own)) : 0f;
-            return Mathf.Sin(t * Mathf.PI * 0.5f);
+            return blend.linear ? t : Mathf.Sin(t * Mathf.PI * 0.5f);
         }
 
         // ---- editing ----
@@ -99,6 +99,7 @@ namespace Klang.Editor.Studio
             int highest = 0;
             foreach (KlangNode? node in asset.nodes) if (node != null) highest = Mathf.Max(highest, node.id);
             foreach (KlangRtpcCurve curve in asset.parameters) highest = Mathf.Max(highest, curve.nodeId);
+            foreach (KlangModulatorRoute? route in asset.modulators) if (route != null) highest = Mathf.Max(highest, route.nodeId);
             return highest + 1;
         }
 
@@ -160,7 +161,7 @@ namespace Klang.Editor.Studio
             }
         }
 
-        /// <summary>Removes a node with everything below it, and the curves that pointed at those nodes.</summary>
+        /// <summary>Removes a node with everything below it, and the curves and modulators that pointed at those nodes.</summary>
         public static void Remove(KlangEventSO asset, int id) => Edit(asset, "Delete Layer", () =>
         {
             var doomed = new HashSet<int>();
@@ -168,6 +169,7 @@ namespace Klang.Editor.Studio
             if (ParentOf(asset, id, out int index) is { } parent) DetachChild(parent, index);
             asset.nodes.RemoveAll(n => n == null || doomed.Contains(n.id));
             asset.parameters.RemoveAll(c => c.nodeId != 0 && doomed.Contains(c.nodeId));
+            asset.modulators.RemoveAll(r => r != null && r.nodeId != 0 && doomed.Contains(r.nodeId));
 
             void Collect(int node)
             {

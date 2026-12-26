@@ -73,6 +73,26 @@ namespace Klang.Editor.Studio
         }
 
         protected abstract void Draw(MeshGenerationContext context, Rect area);
+
+        /// <summary>Lines and labels of a time that ends now. The labels have a strip of their own, so no data hides them.</summary>
+        /// <returns>The part of the area that is left for the data.</returns>
+        protected Rect DrawTimeAxis(MeshGenerationContext context, Rect area, int seconds, int step)
+        {
+            const float strip = 14f;
+            var plot = new Rect(area.xMin, area.yMin, area.width, area.height - strip);
+            Color ink = StudioPalette.Fade(Palette.Text, 0.62f);
+            for (int s = 0; s <= seconds; s += step)
+            {
+                float x = area.xMax - area.width * s / seconds;
+                if (s > 0 && s < seconds) context.painter2D.Line(new Vector2(x, plot.yMin), new Vector2(x, plot.yMax), Palette.Grid);
+                string text = s == 0 ? "now" : s == seconds ? s + " s ago" : s.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                float wide = text.Length * 5f;
+                context.DrawText(text, new Vector2(Mathf.Clamp(x - wide * 0.5f, area.xMin + 4f, area.xMax - wide - 4f), plot.yMax + 1f), 9f, ink);
+            }
+
+            context.painter2D.Line(new Vector2(plot.xMin, plot.yMax), new Vector2(plot.xMax, plot.yMax), Palette.Grid);
+            return plot;
+        }
     }
 
     /// <summary>Collects flat rectangles and draws them as one mesh: cheap enough for meters at 60 Hz.</summary>

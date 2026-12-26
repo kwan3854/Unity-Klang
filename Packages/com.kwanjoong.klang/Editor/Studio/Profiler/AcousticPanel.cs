@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Klang.Authoring;
+using Klang.LiveLink;
+using Klang.Native;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -16,7 +18,7 @@ namespace Klang.Editor.Studio
         private readonly AcousticOverlay _overlay;
         private readonly RoomPlan _plan;
         private readonly Label _room = Ui.Text("", "klang-dim", "klang-wrap"), _volume, _surface, _rt60;
-        private readonly VisualElement _paths = new VisualElement();
+        private readonly VisualElement _paths = new VisualElement(), _portals = new VisualElement { name = "portals" };
         private readonly List<(string, Vector3, Transform?)> _emitters = new List<(string, Vector3, Transform?)>();
         private readonly StudioState _state;
         private readonly StudioButton _toggle;
@@ -33,11 +35,15 @@ namespace Klang.Editor.Studio
             VisualElement panel = Ui.Panel("Room and occlusion", out VisualElement body, _toggle).Class("klang-panel--fill");
             VisualElement figures = Ui.Row();
             _volume = Ui.Stat(figures, "volume, m³"); _surface = Ui.Stat(figures, "surface, m²"); _rt60 = Ui.Stat(figures, "RT60 1 kHz, s", "Decay time by 60 dB, from the six walls and their absorption");
-            var scroll = new ScrollView().Class("klang-grow").With(figures, _room, _plan, _paths);
+            var scroll = new ScrollView().Class("klang-grow").With(figures, _room, _plan, _paths, _portals);
             body.Add(scroll);
             Add(panel);
             Apply();
         }
+
+        /// <summary>Portals and paths of the engine that is watched, or null.</summary>
+        public LiveData? Live { get => _live; set { _live = value; _overlay.Live = value; _plan.Live = value; } }
+        private LiveData? _live;
 
         public AcousticProbe Probe => _probe;
         public AcousticOverlay Overlay => _overlay;
@@ -84,6 +90,28 @@ namespace Klang.Editor.Studio
             for (int i = 0; i < _probe.Paths.Count; i++) ((PathRow)_paths[i]).Show(_probe.Paths[i]);
             _hint.Show(_probe.Paths.Count == 0);
             if (_hint.parent == null) _paths.parent.Add(_hint);
+            ShowPortals();
+        }
+
+        /// <summary>The ways the engine has found for the chosen voice, and how far each portal is open.</summary>
+        private void ShowPortals()
+        {
+            int lines = 0;
+            if (_live != null)
+            {
+                foreach (KlangLinkPath item in _live.Paths) Line(PortalText.Title(item.Path), PortalText.Describe(item.Path));
+                foreach (NativePortalDesc portal in _live.Portals) if (lines < 24) Line("Portal " + portal.id, PortalText.Openness(portal.openness));
+            }
+
+            while (_portals.childCount > lines) _portals.RemoveAt(_portals.childCount - 1);
+
+            void Line(string title, string detail)
+            {
+                if (_portals.childCount == lines) _portals.Add(new VisualElement().Class("klang-path").With(Ui.Text("", "klang-ellipsis"), Ui.Spacer(), Ui.Number()));
+                VisualElement row = _portals[lines++];
+                ((Label)row[0]).Set(title);
+                ((Label)row[2]).Set(detail);
+            }
         }
 
         private readonly Label _hint = Ui.Text("Select an object in the scene, or play a sound with a position, to see its path to the listener.", "klang-dim", "klang-wrap");
@@ -119,6 +147,7 @@ namespace Klang.Editor.Studio
         private sealed class RoomPlan : StudioCanvas
         {
             private readonly AcousticProbe _probe;
+            public LiveData? Live;
             public RoomPlan(AcousticProbe probe) { _probe = probe; AddToClassList("klang-room"); tooltip = "Plan of the room from above, X to the right and Z up"; }
 
             protected override void Draw(MeshGenerationContext context, Rect area)
@@ -157,6 +186,17 @@ namespace Klang.Editor.Studio
                     if (path.Blocked[0]) { p.Dashed(At(path.Hits[0]), At(path.Emitter), StudioPalette.Fade(color, 0.7f), 1f, 2f); p.Dot(At(path.Hits[0]), 3f, color); }
                     p.Dot(At(path.Emitter), 5f, Palette.Well); p.Dot(At(path.Emitter), 4f, color);
                 }
+                if (Live != null)
+                    foreach (NativePortalDesc portal in Live.Portals)
+                    {
+                        // Two leaves that draw back as the portal opens.
+                        Vector3 middle = PortalText.Center(portal), half = PortalText.Right(portal) * portal.half_width_m;
+                        Vector2 a = At(middle - half), b = At(middle + half), c = (a + b) * 0.5f;
+                        if (!area.Contains(c)) continue;
+                        p.Line(a, Vector2.Lerp(c, a, portal.openness), Palette.Text, 3f);
+                        p.Line(b, Vector2.Lerp(c, b, portal.openness), Palette.Text, 3f);
+                        p.Dot(a, 2.5f, Palette.Text); p.Dot(b, 2.5f, Palette.Text);
+                    }
                 p.Dot(area.center, 6f, Palette.Well); p.Dot(area.center, 5f, Palette.Text);
 
                 float Reach(int i) => _probe.Axes[i].Hit ? _probe.Axes[i].Distance : reach;

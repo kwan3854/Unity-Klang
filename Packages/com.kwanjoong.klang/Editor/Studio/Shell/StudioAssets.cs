@@ -121,6 +121,11 @@ namespace Klang.Editor.Studio
         public float strikeSpeed = 3.2f;
         public bool speedFromPosition;
         public bool showOverlay = true;
+        // Live link. The copy is in memory only: it outlives a script reload, but not the Editor.
+        public string liveHost = "127.0.0.1";
+        public int livePort = 19276;
+        public KlangMixerSO? liveOriginal, liveMixer;
+        public bool showStages = true;
     }
 
     /// <summary>Keeps the state across reloads and in UserSettings, never in an asset, so looking at things does not dirty the repository.</summary>

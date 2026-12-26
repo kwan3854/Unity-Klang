@@ -72,6 +72,8 @@ namespace Klang.Editor.Studio
         {
             foreach (Parameter p in _parameters)
             {
+                // A connected game keeps its own value of everything that was not moved here.
+                if (_session.IsRemote && (p.Bar.IsAuto || p.Bar.Value == p.Bar.Default)) continue;
                 p.Bar.SetWithoutNotify(p.Bar.Default);
                 if (p.Bar.AutoText != null) { p.Bar.IsAuto = true; _session.Preview.ClearGlobalRtpc(KlangRtpcId.From(p.Name)); } else _session.SetParameter(p.Name, p.Bar.Default);
             }
@@ -100,8 +102,10 @@ namespace Klang.Editor.Studio
             Changed();
         }
 
-        private static (float, float) RangeOf(KlangEventSO asset, string name)
+        /// <summary>The defined range of a parameter, or else what the curves cover.</summary>
+        public static (float, float) RangeOf(KlangEventSO asset, string name)
         {
+            if (StudioBank.Parameters()?.parameters.Find(d => d != null && d.name == name) is { } defined && defined.max > defined.min) return (defined.min, defined.max);
             float min = 0f, max = 1f;
             foreach (KlangRtpcCurve c in asset.parameters)
                 if (c.parameter == name && c.curve.length > 1) { min = Mathf.Min(min, c.curve[0].time); max = Mathf.Max(max, c.curve[c.curve.length - 1].time); }

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Klang.Native;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -15,7 +16,10 @@ namespace Klang.Editor.Studio
         private readonly KlangVoiceInfo[] _voices = new KlangVoiceInfo[MaxVoices];
         private readonly List<int> _rows = new List<int>();
         private readonly Func<KlangId, string> _nameOf;
+        private readonly Column _bus, _occlusion, _hdr, _score, _mode, _pick;
         private Vector3 _listener;
+        private LiveData? _live;
+        private float _width = 1000f;
 
         public VoiceTable(Func<KlangId, string> nameOf)
         {
@@ -28,29 +32,58 @@ namespace Klang.Editor.Studio
             itemsSource = _rows;
             makeNoneElement = static () => Ui.Text("No voices. Press Space to audition, or enter Play Mode.", "klang-dim").Class("klang-panel__body");
             Text("Event", 190, true, v => _nameOf(v.Event));
-            Text("Bus", 76, false, static v => MixerGraph.DisplayName(v.Bus));
+            _bus = Text("Bus", 76, false, static v => MixerGraph.DisplayName(v.Bus));
             Number("Audible", 74, static v => PreviewMath.ToDb(v.Audibility) > -100f ? PreviewMath.ToDb(v.Audibility).ToString("0.0", CultureInfo.InvariantCulture) + " dB" : "silent");
-            Number("Occlusion", 74, static v => Units.Percent(v.Occlusion));
+            _hdr = Number("HDR", 62, v => Record(v, out NativeVoiceRecord r) ? Signed(r.hdr_gain_db) + " dB" : "");
+            _score = Number("Score", 56, v => Record(v, out NativeVoiceRecord r) ? r.score.ToString("0", CultureInfo.InvariantCulture) : "");
+            _occlusion = Number("Occlusion", 74, static v => Units.Percent(v.Occlusion));
             Number("Distance", 74, v => HasPosition(v) ? Vector3.Distance(v.Position, _listener).ToString("0.0", CultureInfo.InvariantCulture) + " m" : "2D");
+            _mode = Text("Path", 78, false, v => Record(v, out NativeVoiceRecord r) ? LiveData.SpatialName(r.spatial) : "");
             columns.Add(new Column { title = "State", width = 76, minWidth = 72, makeCell = static () => new StateCell(), bindCell = (e, i) => ((StateCell)e).Show(_voices[i].IsVirtual != 0) });
-            columns.Add(new Column
+            columns.Add(_pick = new Column
             {
                 title = "", width = 108, minWidth = 30, resizable = false,
                 makeCell = () => { StudioButton button = null!; button = new StudioButton(Icon.Target, "Pick in Scene", "Select the nearest object at this voice's position, and look at it", () => Pick((int)button.userData), "klang-button--quiet", "klang-hide-text"); button.style.height = 20; return button; },
                 bindCell = (e, i) => { e.userData = i; e.SetEnabled(HasPosition(_voices[i])); },
             });
             itemsChosen += _ => Pick(selectedIndex);
-            RegisterCallback<GeometryChangedEvent>(e => Fit(e.newRect.width));
+            selectedIndicesChanged += _ =>
+            {
+                Selected = selectedIndex >= 0 && selectedIndex < _rows.Count ? _voices[selectedIndex].Handle : default;
+                Chosen?.Invoke();
+            };
+            RegisterCallback<GeometryChangedEvent>(e => { _width = e.newRect.width; Fit(); });
+            Fit();
         }
 
-        /// <summary>A narrow table keeps every number and gives up the bus and the words on the pick button.</summary>
-        private void Fit(float width)
+        /// <summary>The chosen voice. It stays chosen while the rows change places, and until it ends.</summary>
+        public KlangHandle Selected { get; private set; }
+        public event Action? Chosen;
+
+        /// <summary>
+        /// A narrow table gives up the words on the pick button first, then the bus and what explains a decision. The columns of
+        /// the engine's voice records are there only when it sends them, and occlusion only when it does not.
+        /// </summary>
+        private void Fit()
         {
-            bool narrow = width < 600f;
-            if (columns[1].visible == narrow) columns[1].visible = !narrow;
-            Column pick = columns[columns.Count - 1];
-            float wanted = narrow ? 32f : 108f;
-            if (pick.width.value != wanted) pick.width = wanted;
+            bool narrow = _width < 600f, live = _live != null;
+            Set(_bus, !narrow);
+            Set(_occlusion, !live);
+            Set(_hdr, live);
+            Set(_score, live && !narrow);
+            Set(_mode, live && _width >= 520f);
+            float wanted = _width < (live ? 800f : 600f) ? 32f : 108f;
+            if (_pick.width.value != wanted) _pick.width = wanted;
+
+            static void Set(Column column, bool visible) { if (column.visible != visible) column.visible = visible; }
+        }
+
+        private static string Signed(float v) => v.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
+
+        private bool Record(in KlangVoiceInfo voice, out NativeVoiceRecord record)
+        {
+            record = default;
+            return _live != null && _live.TryFind(voice.Handle, out record);
         }
 
         public int Count => _rows.Count;
@@ -58,17 +91,34 @@ namespace Klang.Editor.Studio
         /// <summary>The contract has no flag for "no position", so the exact origin counts as one.</summary>
         public static bool HasPosition(in KlangVoiceInfo voice) => voice.Position != Vector3.zero;
 
-        private void Text(string title, float width, bool stretch, Func<KlangVoiceInfo, string> text) => columns.Add(new Column { title = title, width = width, minWidth = 50, stretchable = stretch, makeCell = static () => Ui.Text("", "klang-voices__cell"), bindCell = (e, i) => ((Label)e).Set(text(_voices[i])) });
-        private void Number(string title, float width, Func<KlangVoiceInfo, string> text) => columns.Add(new Column { title = title, width = width, minWidth = width, makeCell = static () => Ui.Number("", "klang-voices__cell"), bindCell = (e, i) => ((Label)e).Set(text(_voices[i])) });
+        private Column Text(string title, float width, bool stretch, Func<KlangVoiceInfo, string> text) => Add(new Column { title = title, width = width, minWidth = 50, stretchable = stretch, makeCell = static () => Ui.Text("", "klang-voices__cell"), bindCell = (e, i) => ((Label)e).Set(text(_voices[i])) });
+        private Column Number(string title, float width, Func<KlangVoiceInfo, string> text) => Add(new Column { title = title, width = width, minWidth = width, makeCell = static () => Ui.Number("", "klang-voices__cell"), bindCell = (e, i) => ((Label)e).Set(text(_voices[i])) });
 
-        public void Read(IKlangTelemetry? telemetry, Vector3 listener)
+        private Column Add(Column column) { columns.Add(column); return column; }
+
+        /// <param name="live">Voice records of the same engine, or null when it has none.</param>
+        public void Read(IKlangTelemetry? telemetry, Vector3 listener, LiveData? live = null)
         {
             _listener = listener;
+            if (live != _live) { _live = live; Fit(); }
             int count = telemetry != null ? Mathf.Clamp(telemetry.CopyVoices(_voices), 0, MaxVoices) : 0;
             bool same = count == _rows.Count;
             while (_rows.Count < count) _rows.Add(_rows.Count);
             if (_rows.Count > count) _rows.RemoveRange(count, _rows.Count - count);
+            Follow();
             if (count > 0 || !same) RefreshItems();
+        }
+
+        private void Follow()
+        {
+            if (!Selected.IsAssigned) return;
+            int at = -1;
+            for (int i = 0; i < _rows.Count && at < 0; i++) if (_voices[i].Handle == Selected) at = i;
+            if (at == selectedIndex && at >= 0) return;
+            if (at >= 0) { SetSelectionWithoutNotify(new[] { at }); return; }
+            Selected = default;
+            SetSelectionWithoutNotify(Array.Empty<int>());
+            Chosen?.Invoke();
         }
 
         /// <summary>Selects the closest object within a quarter of a metre, or just looks at the place.</summary>

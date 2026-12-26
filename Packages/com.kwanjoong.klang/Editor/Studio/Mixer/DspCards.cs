@@ -52,7 +52,8 @@ namespace Klang.Editor.Studio
         /// <param name="path">Serialized path of the slot.</param>
         /// <param name="changed">A value changed.</param>
         /// <param name="move">Moves the slot by -1 or +1; 0 removes it.</param>
-        public DspCard(KlangMixerSO mixer, KlangDsp dsp, string path, Action changed, Action rebuild, Action<int> move)
+        /// <param name="isFixed">Only values can be changed, as in a connected game.</param>
+        public DspCard(KlangMixerSO mixer, KlangDsp dsp, string path, Action changed, Action rebuild, Action<int> move, bool isFixed = false)
         {
             _mixer = mixer; _path = path; _changed = changed;
             Dsp = dsp;
@@ -61,9 +62,9 @@ namespace Klang.Editor.Studio
             var lamp = new StudioButton(null, dsp.bypass ? "Off" : "On", "Bypass this effect", () => { StudioAssets.Set(mixer, path + ".bypass", !dsp.bypass); rebuild(); }) { IsOn = !dsp.bypass, name = "bypass" };
             lamp.Class("klang-button--small").style.width = 30;
             Add(new VisualElement().Class("klang-card__head").With(Ui.Text(DspKinds.Name(dsp)), Ui.Spacer(),
-                new StudioButton(null, "‹", "Move left, earlier in the chain", () => move(-1), "klang-button--quiet").Class("klang-button--small"),
-                new StudioButton(null, "›", "Move right, later in the chain", () => move(1), "klang-button--quiet").Class("klang-button--small"),
-                new StudioButton(Icon.Remove, "", "Remove this effect", () => move(0), "klang-button--quiet").Class("klang-button--small"), lamp));
+                isFixed ? null : new StudioButton(null, "‹", "Move left, earlier in the chain", () => move(-1), "klang-button--quiet").Class("klang-button--small"),
+                isFixed ? null : new StudioButton(null, "›", "Move right, later in the chain", () => move(1), "klang-button--quiet").Class("klang-button--small"),
+                isFixed ? null : new StudioButton(Icon.Remove, "", "Remove this effect", () => move(0), "klang-button--quiet").Class("klang-button--small"), lamp));
             VisualElement body = new VisualElement().Class("klang-card__body");
             Add(body);
             if (dsp is KlangEqDsp eq) { this.Class("klang-card--wide"); body.Add(new EqEditor(mixer, eq, path, changed, rebuild)); return; }
@@ -108,6 +109,7 @@ namespace Klang.Editor.Studio
         }
 
         public KlangDsp Dsp { get; }
+        public string Path => _path;
         /// <summary>Live input level and reduction, for the working point of a compressor.</summary>
         public void Feed(float levelDb, float reductionDb) { if (Dsp is KlangCompressorDsp) _curve!.Feed(levelDb, reductionDb); }
     }
