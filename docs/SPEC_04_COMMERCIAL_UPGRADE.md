@@ -1273,7 +1273,7 @@ Loss presets, dB at 125 Hz, 1 kHz, 8 kHz: wood 15, 24, 33; steel 25, 38, 45; gla
 
 A development build runs a small TCP server. Klang Studio connects, receives telemetry and sends parameter overrides. v0.1's read-only `PlayerConnection` profiler stays as the fallback for platforms without sockets (Web).
 
-- The assembly `Klang.LiveLink` has `defineConstraints: ["DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR"]`; Unity 7 has only the second symbol. A release build does not contain it (gate U11.4). Every file is also wrapped in the same `#if`, as a second guard.
+- The assembly `Klang.LiveLink` has `defineConstraints: ["DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR"]`; Unity 7 has only the second symbol. A release build does not contain it (gate U11.4). Every file is also wrapped in the same `#if`, as a second guard, after `#pragma warning disable UAC0009`: Unity 7 warns about the old symbol.
 - Off by default. It starts from the project setting *Live link in development builds*, or with the command line `-klang-livelink`.
 - One client at a time. A second one gets `Bye(busy)`.
 

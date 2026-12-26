@@ -1,4 +1,5 @@
 #nullable enable
+#pragma warning disable UAC0009 // Unity 7 has no DEVELOPMENT_BUILD: there UNITY_ENABLE_CHECKS decides
 #if DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR
 using System.Runtime.InteropServices;
 
