@@ -653,6 +653,27 @@ fn a_destroyed_clip_fades_out_and_is_reported_once_nobody_reads_it() {
     }
 }
 
+/// What is set before the first sample is there from the first sample on.
+#[test]
+fn a_waiting_voice_takes_new_values_at_once() {
+    let mut rig = Rig::new();
+    let pcm = noise(12, 0.2, 9_000);
+    let clip = rig.clip(&pcm);
+    let play = KlangVoiceCommand {
+        gain: 0.1,
+        pitch: 1.5,
+        ..command(clip)
+    };
+    let voice = rig.control.play(&play, None).unwrap();
+    let set = KlangVoiceCommand {
+        param_mask: KLANG_VOICE_PARAM_GAIN | KLANG_VOICE_PARAM_PITCH,
+        ..order(KLANG_VOICE_CMD_SET_PARAMS, voice)
+    };
+    submit(&mut rig, set);
+    rig.render(9_600);
+    same(rig.heard(0, 9_000), &pcm);
+}
+
 #[test]
 fn full_house_replaces_the_least_important_voice() {
     let mut rig = Rig::with(|config| config.max_virtual_voices = 64);

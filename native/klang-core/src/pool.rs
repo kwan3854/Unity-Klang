@@ -429,9 +429,12 @@ impl Pool {
             self.fork(slot, now);
         }
         let steps = quanta(command.ramp_ms, self.kit.sample_rate as f32);
+        let sample_rate = self.kit.sample_rate;
         let Some(voice) = self.voices.get_mut(slot) else {
             return;
         };
+        // Nothing to glide from before the first sample and during a pause.
+        let still = matches!(voice.phase, Phase::Waiting | Phase::Paused);
         let log = |hz: f32| hz.max(1.0).log2();
         let ramps = [
             (KLANG_VOICE_PARAM_GAIN, &mut voice.gain, command.gain),
@@ -465,9 +468,18 @@ impl Pool {
         ];
         for (bit, ramp, value) in ramps {
             if mask & bit != 0 {
-                ramp.to(value, steps);
+                if still {
+                    *ramp = Ramp::at(value);
+                } else {
+                    ramp.to(value, steps);
+                }
                 voice.moving = true;
             }
+        }
+        if still {
+            let step = voice.target_step(sample_rate);
+            voice.head.step = step;
+            voice.aims = [step; 2];
         }
         if mask & KLANG_VOICE_PARAM_PRIORITY != 0 {
             voice.priority = 0.5 * command.priority as f32;

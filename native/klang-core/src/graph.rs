@@ -203,13 +203,17 @@ impl Graph {
         Ok(route)
     }
 
-    /// Creates `bus` if needed and routes it into `parent`.
+    /// Creates `bus` if needed and routes it into `parent`. A parent that does not exist yet comes
+    /// in below Master, so a tree can be built in any order.
     pub fn set_parent(&mut self, bus: u32, parent: u32) -> Result<Route, KlangStatus> {
-        if bus == KLANG_BUS_MASTER || bus >= KLANG_MAX_BUSES || !self.is_active(parent) {
+        if bus == KLANG_BUS_MASTER || bus >= KLANG_MAX_BUSES || parent >= KLANG_MAX_BUSES {
             return Err(KlangStatus::InvalidArgument);
         }
         self.edit(|graph| {
-            graph.active |= 1 << bus;
+            if !graph.is_active(parent) {
+                graph.parent[parent as usize] = KLANG_BUS_MASTER as u8;
+            }
+            graph.active |= 1 << bus | 1 << parent;
             graph.parent[bus as usize] = parent as u8;
         })
     }

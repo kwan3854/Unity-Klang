@@ -94,23 +94,25 @@ impl Patch {
     }
 }
 
+/// Ranges the header states, and generous ones where it states none: [`Modal::strike`] bounds what
+/// it uses.
 pub fn valid_trigger(t: &KlangModalTrigger) -> bool {
     let unit = |x: f32| (0.0..=1.0).contains(&x);
-    let scale = |x: f32| (0.05..=20.0).contains(&x);
+    let scale = |x: f32| x > 0.0 && x <= 1_000.0;
     t.striker_material < KLANG_MATERIAL_COUNT
         && t.target_material < KLANG_MATERIAL_COUNT
         && t.surface_modifier < 6
         && t.max_modes <= KLANG_MAX_MODES
-        && (0.0..=1_000.0).contains(&t.velocity_mps)
+        && (0.0..=1e6).contains(&t.velocity_mps)
         && t.mass_kg > 0.0
         && t.mass_kg <= 1e6
         && unit(t.hardness)
         && unit(t.strike_position)
         && scale(t.size_scale)
         && scale(t.damping_scale)
-        && (0.0..=4.0).contains(&t.brightness)
+        && (0.0..=1_000.0).contains(&t.brightness)
         && unit(t.wetness)
-        && (0.0..=4.0).contains(&t.gain)
+        && (0.0..=1_000.0).contains(&t.gain)
 }
 
 pub fn valid_continuous(p: &KlangContinuousSynthParams) -> bool {
@@ -119,7 +121,7 @@ pub fn valid_continuous(p: &KlangContinuousSynthParams) -> bool {
         && p.body_material < KLANG_MATERIAL_COUNT
         && p.surface_material < KLANG_MATERIAL_COUNT
         && p.flags == 0
-        && (-1_000.0..=1_000.0).contains(&p.slide_speed_mps)
+        && (-1e6..=1e6).contains(&p.slide_speed_mps)
         && (0.0..=1e6).contains(&p.normal_force_n)
         && unit(p.roughness)
         && unit(p.tension)
@@ -127,19 +129,22 @@ pub fn valid_continuous(p: &KlangContinuousSynthParams) -> bool {
         && (0.0..=1e6).contains(&p.splash_litres)
         && (0.0..=1e6).contains(&p.nozzle_pressure_kpa)
         && unit(p.turbulence)
-        && (0.0..=2_000.0).contains(&p.pitch_hz)
-        && (0.0..=20.0).contains(&p.syllable_rate_hz)
-        && (0.0..=4.0).contains(&p.formant_shift)
+        && (0.0..=20_000.0).contains(&p.pitch_hz)
+        && (0.0..=100.0).contains(&p.syllable_rate_hz)
+        && (0.0..=16.0).contains(&p.formant_shift)
         && unit(p.breathiness)
         && p.phrase <= 2
         && p.emotion <= 2
-        && (0.0..=10_000.0).contains(&p.smoothing_ms)
-        && (0.0..=4.0).contains(&p.gain)
+        && (0.0..=1e6).contains(&p.smoothing_ms)
+        && (0.0..=1_000.0).contains(&p.gain)
 }
+
+/// Highest gain of a single hit (+24 dB).
+const LOUDEST: f32 = 16.0;
 
 /// Loudness to expect from a hit, for the voice score before anything was measured.
 pub fn strike_level(trigger: &KlangModalTrigger) -> f32 {
-    0.2 * (trigger.velocity_mps / 6.0).min(1.0).sqrt() * trigger.gain
+    0.2 * (trigger.velocity_mps / 6.0).min(1.0).sqrt() * trigger.gain.min(LOUDEST)
 }
 
 /// Modal bank with its exciter.
@@ -211,12 +216,14 @@ impl Modal {
         self.contact = (-TAU * corner / sample_rate).exp();
 
         let mass = limit(hit.mass_kg, 0.01, 1_000.0);
-        let pitch = limit((patch.mass / mass).cbrt(), 0.25, 4.0) / hit.size_scale.max(0.05);
+        let pitch =
+            limit((patch.mass / mass).cbrt(), 0.25, 4.0) / limit(hit.size_scale, 0.05, 20.0);
         let count = match hit.max_modes as usize {
             0 => patch.count,
             most => patch.count.min(most),
         };
-        let ring = (1.0 - 0.35 * wet) / hit.damping_scale.max(0.05);
+        let ring = (1.0 - 0.35 * wet) / limit(hit.damping_scale, 0.1, 20.0);
+        let force = speed * hit.gain.min(LOUDEST);
         let slope = 0.25 + 0.75 * bright;
         let mut total = 0f32;
         for index in 0..MODES {
@@ -246,7 +253,7 @@ impl Modal {
         }
         self.body = 0.35 * patch.body / total.max(1.0);
         self.click = 0.20 + 0.13 * hard;
-        self.kick += speed * hit.gain;
+        self.kick += force;
         let (overlay, hz, ms) = match hit.surface_modifier {
             0 => (0.0, 2_000.0, 30.0),
             1 => (0.32 * wet, 1_400.0, 90.0),
@@ -255,7 +262,7 @@ impl Modal {
             4 => (0.17, 2_300.0, 70.0),
             _ => (0.11, 950.0, 50.0),
         };
-        self.burst += (overlay + 0.35 * patch.noise) * speed * hit.gain;
+        self.burst += (overlay + 0.35 * patch.noise) * force;
         self.burst_decay = 0.001f32.powf(1.0 / (ms * 0.001 * sample_rate));
         self.band_target = SvfCoefficients::new(SvfKind::BandPass, hz, 0.0, 1.0, sample_rate);
         self.rng = Rng::new(hit.seed ^ self.rng.next_u32());
