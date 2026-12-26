@@ -2,8 +2,11 @@
 #![allow(clippy::unwrap_used)]
 
 use klang_spatial::hrtf::{Filters, HrtfSet, ParametricHead, dual_band, fibonacci, mag_ls};
+use klang_spatial::reflections::{EarlyReflectionEngine, MAX_TAP_S, Spread};
 use klang_spatial::soundfield::*;
-use klang_spatial::{Align, BLOCK, BinauralCues, BinauralPanner, OutputMode, Planar, common_delay};
+use klang_spatial::{
+    Align, BLOCK, BinauralCues, BinauralPanner, EarlyReflection, OutputMode, Planar, common_delay,
+};
 use std::f64::consts::TAU;
 
 const FS: u32 = 48_000;
@@ -158,6 +161,123 @@ fn a_moving_head_turns_the_field_in_steps_too_small_to_hear() {
     Rotation::NONE.apply(&Rotation::NONE, &field[..4], &mut out);
     assert_eq!(out[..4], field[..4]);
     assert!(out[4..].iter().flatten().all(|x| *x == 0.));
+}
+
+/// Six reflections in seconds, with their gains and unit vectors to where they come from.
+type Walls = [(f32, f32, Vec3); 6];
+
+#[test]
+fn reflections_come_from_their_images() {
+    const LATER: f32 = 40.;
+    const EARLY: f32 = 0.8;
+    // 25 ms in whole blocks: 1,200 frames are 18.75 of them.
+    const FADE: usize = 19 * BLOCK;
+    const CHANGE: usize = 100;
+    const BLOCKS: usize = 240;
+
+    let mut random = Random(7);
+    // The last one comes so late that the line has no room for all of the common delay.
+    let mut walls = |seconds: [f32; 6], gains: [f32; 6]| -> Walls {
+        std::array::from_fn(|i| (seconds[i], gains[i], random.unit()))
+    };
+    let before = walls(
+        [0.0031, 0.0052, 0.0113, 0.0204, 0.0407, 0.1199],
+        [0.5, -0.4, 0.3, 0., 0.2, 0.6],
+    );
+    let after = walls(
+        [0.0012, 0.0061, 0.0098, 0.0301, 0.0502, 0.0704],
+        [0.3, 0.6, 0., -0.2, 0.4, 0.1],
+    );
+    let ways = [(); 3].map(|()| harmonics(random.unit()));
+    let mut sound = vec![0f32; BLOCKS * BLOCK];
+    sound.fill_with(|| 0.5 * random.next());
+
+    // The direct sound rests, moves and rests, before, during and after the change of the taps, and
+    // the reflections get softer until there are none.
+    let way = |block: usize| -> Gains {
+        let at = |from: usize| ((block as f32 - from as f32) / 5.).clamp(0., 1.);
+        std::array::from_fn(|i| {
+            let first = ways[0][i] + (ways[1][i] - ways[0][i]) * at(20);
+            first + (ways[2][i] - first) * at(CHANGE + 5)
+        })
+    };
+    let loud = |block: usize| match block {
+        0..150 => 1.,
+        150..160 => 1. - (block - 150) as f32 / 20.,
+        160..200 => 0.5,
+        200..210 => (210 - block) as f32 / 20.,
+        _ => 0.,
+    };
+
+    let set = |engine: &mut EarlyReflectionEngine, walls: &Walls| {
+        let taps = walls.map(|(delay_s, gain, [right, ..])| EarlyReflection {
+            delay_s,
+            gain,
+            pan: right,
+        });
+        engine.set_images(taps, EARLY, &walls.map(|(_, _, image)| image), LATER);
+    };
+    // One sample of one channel, straight from the definition.
+    let reflected = |walls: &Walls, channel: usize, n: usize| -> f64 {
+        let taps = walls.iter().map(|(seconds, gain, [right, up, forward])| {
+            let delay = (seconds * FS as f32 + LATER).min(MAX_TAP_S * FS as f32);
+            let past = n.checked_sub(delay.round() as usize);
+            let x = past.map_or(0., |n| f64::from(sound[n]));
+            let y = [1., -right, *up, *forward][channel];
+            x * f64::from(gain * y * EARLY)
+        });
+        taps.sum()
+    };
+
+    for count in [4, CHANNELS] {
+        let mut engines = [(); 2].map(|()| EarlyReflectionEngine::new(FS).unwrap());
+        for engine in &mut engines {
+            set(engine, &before);
+        }
+        let [engine, speakers] = &mut engines;
+        for (block, x) in sound.as_chunks::<BLOCK>().0.iter().enumerate() {
+            if block == CHANGE {
+                set(engine, &after);
+                set(speakers, &after);
+            }
+            let mut field = [[0f32; BLOCK]; CHANNELS];
+            let mut ears: Planar = [[0f32; BLOCK]; 2];
+            let spread = Spread {
+                channels: &mut field[..count],
+                gain: [loud(block), loud(block + 1)],
+                direct: Some([way(block), way(block + 1)]),
+            };
+            engine.process_images(x, Some(&mut ears), Some(spread));
+
+            for i in 0..BLOCK {
+                let n = block * BLOCK + i;
+                let t = (i + 1) as f32 / BLOCK as f32;
+                let mix = |from: f32, to: f32| f64::from(from + (to - from) * t);
+                let gain = mix(loud(block), loud(block + 1));
+                let new = (n + 1).saturating_sub(CHANGE * BLOCK) as f64 / FADE as f64;
+                let new = new.min(1.);
+                for (channel, got) in field.iter().enumerate() {
+                    let mut exact = 0.;
+                    if channel < count {
+                        exact = f64::from(x[i]) * mix(way(block)[channel], way(block + 1)[channel]);
+                    }
+                    if channel < 4 {
+                        let old = reflected(&before, channel, n);
+                        exact += gain * (old + new * (reflected(&after, channel, n) - old));
+                    }
+                    let error = (f64::from(got[i]) - exact).abs();
+                    assert!(
+                        error < 2e-6,
+                        "{count} channels, {block}, {channel}: {error}"
+                    );
+                }
+            }
+            // The ears hear what they hear without a field.
+            let mut alone: Planar = [[0f32; BLOCK]; 2];
+            speakers.process_block(x, &mut alone);
+            assert_eq!(ears, alone);
+        }
+    }
 }
 
 /// Field of random noise, `count` blocks of nine channels.

@@ -393,19 +393,21 @@ pub struct Field {
 
 impl Part for Field {
     fn succeed(&mut self, mut old: Box<Self>) -> Option<Box<Self>> {
+        // Swapping is not assigning: nothing here can free memory, which the panic proof asks for.
         old.collapse();
         if self.state.is_none() {
-            self.state = old.state.take();
+            core::mem::swap(&mut self.state, &mut old.state);
         }
         if self.head.is_none() {
-            self.head = old.head.take();
+            core::mem::swap(&mut self.head, &mut old.head);
             self.faded = self.fade;
         }
         let changes = old.head.is_some() && self.state.is_some();
         if !changes && self.order > 0 {
             return Some(old);
         }
-        self.old = Some(old);
+        // Empty until now.
+        core::mem::forget(self.old.replace(old));
         None
     }
 
@@ -421,8 +423,8 @@ impl Part for Field {
             return None;
         }
         let mut old = self.old.take()?;
-        old.state = self.state.take();
-        old.head = self.head.take();
+        core::mem::swap(&mut self.state, &mut old.state);
+        core::mem::swap(&mut self.head, &mut old.head);
         Some(old)
     }
 }
@@ -1265,5 +1267,160 @@ impl Soundfield {
             }
             detail.radius = radius;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use klang_spatial::EarlyReflection;
+
+    /// Lanes that play a 3D sound each.
+    fn lanes<const N: usize>(scores: [f32; N]) -> [Lane; N] {
+        scores.map(|score| Lane {
+            voice: 1,
+            mode: KLANG_SPATIAL_HRTF as u8,
+            score,
+            known: true,
+            ranked: true,
+            ..NOBODY
+        })
+    }
+
+    fn direct(lanes: &[Lane]) -> Vec<usize> {
+        let direct = lanes.iter().enumerate().filter(|(_, lane)| lane.direct);
+        direct.map(|(index, _)| index).collect()
+    }
+
+    fn reflecting(lanes: &[Lane]) -> Vec<usize> {
+        let walls = lanes.iter().enumerate().filter(|(_, lane)| lane.reflects);
+        walls.map(|(index, _)| index).collect()
+    }
+
+    #[test]
+    fn a_place_changes_hands_after_a_while() {
+        let mut lanes = lanes([-20.0, -10.0, -30.0, -12.0]);
+        choose(&mut lanes, 2, 0, 5);
+        assert_eq!(direct(&lanes), [1, 3], "free places go at once");
+
+        // Louder, but not by enough, however long that lasts.
+        lanes[0].score = -12.0 + LEAD_DB;
+        for clock in 1..50 {
+            choose(&mut lanes, 2, clock, 5);
+        }
+        assert_eq!(direct(&lanes), [1, 3]);
+        // Enough, but not for long enough: the time starts again after a pause.
+        lanes[0].score = -5.0;
+        for clock in 50..55 {
+            choose(&mut lanes, 2, clock, 5);
+        }
+        assert_eq!(direct(&lanes), [1, 3]);
+        lanes[0].score = -20.0;
+        choose(&mut lanes, 2, 55, 5);
+        lanes[0].score = -5.0;
+        for clock in 56..61 {
+            choose(&mut lanes, 2, clock, 5);
+            assert_eq!(direct(&lanes), [1, 3], "{clock}");
+        }
+        choose(&mut lanes, 2, 61, 5);
+        assert_eq!(direct(&lanes), [0, 1], "the quietest one had to go");
+
+        // The clock may start again from 0 while somebody waits.
+        lanes[3].score = 0.0;
+        for clock in [u32::MAX - 3, u32::MAX - 2, u32::MAX - 1, 0] {
+            choose(&mut lanes, 2, clock, 5);
+            assert_eq!(direct(&lanes), [0, 1]);
+        }
+        choose(&mut lanes, 2, 1, 5);
+        assert_eq!(direct(&lanes), [0, 3]);
+
+        // Fewer places, none, and more than there are voices.
+        choose(&mut lanes, 1, 2, 5);
+        assert_eq!(direct(&lanes), [3]);
+        choose(&mut lanes, 0, 3, 5);
+        assert_eq!(direct(&lanes), []);
+        choose(&mut lanes, PLACES, 4, 5);
+        assert_eq!(direct(&lanes), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_wish_of_the_host_comes_first() {
+        let mut lanes = lanes([-10.0, -20.0, -60.0]);
+        choose(&mut lanes, 1, 0, 100);
+        assert_eq!(direct(&lanes), [0]);
+        lanes[2].mode = KLANG_SPATIAL_HRTF_DIRECT as u8;
+        choose(&mut lanes, 1, 1, 100);
+        assert_eq!(direct(&lanes), [2], "without a wait");
+        // The caller has cleared the place of a voice that may not have one.
+        (lanes[2].mode, lanes[2].direct) = (KLANG_SPATIAL_SOUNDFIELD as u8, false);
+        choose(&mut lanes, 3, 2, 100);
+        assert_eq!(direct(&lanes), [0, 1], "it wants the field");
+    }
+
+    #[test]
+    fn the_loudest_voices_have_reflections() {
+        let mut lanes = lanes([-20.0, -10.0, -30.0, -10.0, -15.0]);
+        reflect(&mut lanes, 5, 5);
+        assert_eq!(reflecting(&lanes), [0, 1, 2, 3, 4]);
+        reflect(&mut lanes, 5, 2);
+        assert_eq!(reflecting(&lanes), [1, 3]);
+        // As above: a little louder is not enough.
+        lanes[4].score = -10.0 + 0.9 * LEAD_DB;
+        reflect(&mut lanes, 5, 2);
+        assert_eq!(reflecting(&lanes), [1, 3]);
+        lanes[4].score = -10.0 + 1.1 * LEAD_DB;
+        reflect(&mut lanes, 5, 2);
+        assert_eq!(
+            reflecting(&lanes),
+            [3, 4],
+            "of equals, the later lane stays"
+        );
+        // Silence and nonsense keep the limit.
+        lanes[0].score = f32::MIN;
+        lanes[1].score = f32::NAN;
+        lanes[2].score = f32::INFINITY;
+        for most in 0..5 {
+            reflect(&mut lanes, 5, most);
+            assert_eq!(reflecting(&lanes).len(), most);
+        }
+        // A tail is not ranked and keeps what it had.
+        lanes[3].ranked = false;
+        let had = lanes[3].reflects;
+        reflect(&mut lanes, 4, 0);
+        assert_eq!(lanes[3].reflects, had);
+    }
+
+    #[test]
+    fn images_are_the_source_behind_the_walls() {
+        let source: Vec3 = [1.0, -0.5, 2.0];
+        let length = |v: Vec3| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        // Distance of the walls from the listener, in the order of the taps.
+        let walls = [4.0f32, 3.0, 2.5, 1.5, 6.0, 5.0];
+        let mirrored: [Vec3; 6] = core::array::from_fn(|index| {
+            let wall = if index % 2 == 0 {
+                walls[index]
+            } else {
+                -walls[index]
+            };
+            let mut image = source;
+            image[index / 2] = 2.0 * wall - source[index / 2];
+            image
+        });
+        let echoes = Echoes {
+            taps: mirrored.map(|image| EarlyReflection {
+                delay_s: (length(image) - length(source)) / SOUND_SPEED_MPS,
+                gain: 0.5,
+                pan: 0.0,
+            }),
+            gain: 1.0,
+        };
+        for (image, exact) in images(source, &echoes).into_iter().zip(mirrored) {
+            for (x, y) in image.into_iter().zip(exact) {
+                assert!((x - y / length(exact)).abs() < 1e-4, "{image:?} {exact:?}");
+            }
+        }
+        // Taps of no length, and a source inside of the head.
+        let nowhere = images([0.0; 3], &Echoes::default());
+        assert_eq!(nowhere, [[0.0; 3]; 6]);
     }
 }

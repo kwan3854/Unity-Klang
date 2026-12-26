@@ -376,10 +376,21 @@ fn race(moving: bool, taps: bool, blocks: usize) -> [BlockTimes; 2] {
     times.map(BlockTimes::of)
 }
 
+/// Blocks for a timing. A debug build only shows that the code runs: there the loops are not SIMD.
+fn blocks(release: usize) -> usize {
+    if cfg!(debug_assertions) {
+        println!("N7.3  not judged in a debug build");
+        release / 100
+    } else {
+        release
+    }
+}
+
 #[test]
 fn n7_3_the_field_takes_a_fraction_of_the_time() {
+    let blocks = blocks(20_000);
     println!(
-        "N7.3  64 voices, 256 frames, 20000 blocks each, load {}",
+        "N7.3  64 voices, 256 frames, {blocks} blocks each, load {}",
         load()
     );
     let mut slow = Vec::new();
@@ -389,7 +400,7 @@ fn n7_3_the_field_takes_a_fraction_of_the_time() {
         (false, false, 5.0),
         (false, true, 4.0),
     ] {
-        let [own, field] = race(moving, taps, 20_000);
+        let [own, field] = race(moving, taps, blocks);
         let ratio = own.p50 / field.p50;
         println!(
             "N7.3  {} {}: own HRTF {:6.2} us, field {:6.2} us, {ratio:.2}x (p95 {:.2} / {:.2})",
@@ -408,7 +419,10 @@ fn n7_3_the_field_takes_a_fraction_of_the_time() {
             slow.push((moving, taps, ratio));
         }
     }
-    assert!(slow.is_empty(), "below the target: {slow:?}");
+    assert!(
+        slow.is_empty() || cfg!(debug_assertions),
+        "below the target: {slow:?}"
+    );
 }
 
 /// Not a gate: what an engine with 64 voices gains as a whole.
@@ -429,7 +443,7 @@ fn n7_3_whole_engine() {
     let mut rigs = [make(false), make(true)];
     let mut out = [0f32; 2 * FRAMES];
     let mut times = [const { Vec::new() }; 2];
-    for _ in 0..8_000 {
+    for _ in 0..blocks(8_000) {
         for (rig, times) in rigs.iter_mut().zip(&mut times) {
             let clock = Instant::now();
             rig.renderer.render_interleaved(&mut out, 2);
@@ -822,7 +836,7 @@ fn memory_comes_on_first_use_and_goes_again() {
 
 /// Rendering never reaches the allocator, whatever a host does to the field.
 #[test]
-fn the_audio_thread_stays_off_the_heap() {
+fn the_audio_thread_does_not_allocate() {
     let mut rig = Rig::new();
     let mut noise = Noise(21);
     let clip = rig.clip(&noise.take(9_600, 0.05));
