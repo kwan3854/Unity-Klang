@@ -483,6 +483,7 @@ impl Controller {
             source: command.source,
             score,
             never_virtual,
+            ray: 0,
             position: spatial.map(|spatial| spatial.position),
         };
         self.next_slot = slot + 1;
@@ -692,6 +693,8 @@ impl Controller {
             return Ok(());
         }
         let slot = self.live(voice)?;
+        let occ = state.direct_occlusion.clamp(0.0, 1.0);
+        self.voices[slot].ray = 1 + (occ * 65534.0).round() as u16;
         let (generation, value) = (self.voices[slot].generation, *state);
         self.ends
             .acoustic

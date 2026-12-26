@@ -271,6 +271,8 @@ pub(crate) struct Issued {
     /// Expected score, until the audio thread has measured one.
     pub score: f32,
     pub never_virtual: bool,
+    /// Latest per-voice acoustic ray direct occlusion (0 = absent, 1..=65535 = 1 + round(occ * 65534)).
+    pub ray: u16,
     /// Where the emitter was last seen. `None` for a voice without a place.
     pub position: Option<[f32; 3]>,
 }
@@ -282,6 +284,7 @@ impl Issued {
         source: 0,
         score: f32::MIN,
         never_virtual: false,
+        ray: 0,
         position: None,
     };
 
