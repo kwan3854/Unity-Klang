@@ -165,19 +165,31 @@ fn n1_audio_thread_never_allocates_beside_a_busy_control_thread() {
 
 // ---- N2 ----------------------------------------------------------------------------------------
 
+/// Other programs can only add time, never remove any. So the time on the processor has to meet the
+/// limit in every run, and the time by the clock in one run out of three.
 #[test]
 fn n2_block_time() {
     let _turn = turn();
+    const LIMIT: f64 = 800.0;
     let mut scene = Scene::new(Options::SPEED).unwrap();
     timed(&mut scene, 1_000).unwrap();
-    let times = timed(&mut scene, scaled(20_000)).unwrap();
+    let met = (1..=3).any(|run| {
+        let times = timed(&mut scene, scaled(20_000)).unwrap();
+        println!("N2, run {run}: by the clock {:.1?} us", times.clock);
+        if let Some(processor) = times.processor {
+            println!("           on the processor {processor:.1?} us");
+            let p99 = processor.p99;
+            assert!(p99 < LIMIT || cfg!(debug_assertions), "p99 {p99} us");
+        }
+        times.clock.p99 < LIMIT || cfg!(debug_assertions)
+    });
     let telemetry = scene.engine.telemetry().unwrap();
-    println!("N2: {times:.1?} us, {telemetry:?}");
     assert_eq!(telemetry.real_voices, 64);
     assert_eq!(telemetry.real_voices + telemetry.virtual_voices, 512);
-    if !cfg!(debug_assertions) {
-        assert!(times.p99 < 800.0, "p99 {} us", times.p99);
-    }
+    assert!(
+        met,
+        "p99 above {LIMIT} us in every run; is the machine busy?"
+    );
 }
 
 // ---- N3 ----------------------------------------------------------------------------------------

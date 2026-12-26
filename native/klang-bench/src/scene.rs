@@ -1,8 +1,8 @@
 //! The scenes that the gates and the listening renders share. Everything in them is a function of the
 //! seed and the frame count, so two runs with the same steps make the same audio.
 
-use crate::BlockTimes;
 use crate::engine::{Engine, Outcome, clip_desc, order, param, play, track_desc};
+use crate::{BlockTimes, processor};
 use klang_core::abi::*;
 use klang_core::defaults;
 use klang_core::rt::Rng;
@@ -12,20 +12,34 @@ use std::time::Instant;
 /// Frames between two game frames: three callbacks of 256, about 62 per second.
 pub const FRAME: usize = 768;
 
+/// How long callbacks took: by the clock, which is what counts, and on the processor, which leaves
+/// out the time other programs took from them. The second is `None` where the system does not tell.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    pub clock: BlockTimes,
+    pub processor: Option<BlockTimes>,
+}
+
 /// Renders `blocks` callbacks of 256 frames with a game frame before every third, and times the
 /// callbacks alone.
-pub fn timed(scene: &mut Scene, blocks: usize) -> Outcome<BlockTimes> {
+pub fn timed(scene: &mut Scene, blocks: usize) -> Outcome<Timing> {
     let mut block = [0f32; 512];
-    let mut times = Vec::with_capacity(blocks);
+    let [mut clock, mut busy] = [const { Vec::new() }; 2];
     for callback in 0..blocks {
         if callback % 3 == 0 {
             scene.step(FRAME)?;
         }
+        let before = processor::time();
         let start = Instant::now();
         scene.engine.render(&mut block)?;
-        times.push(start.elapsed().as_secs_f64() * 1e6);
+        clock.push(start.elapsed().as_secs_f64() * 1e6);
+        let after = processor::time();
+        busy.extend(after.zip(before).map(|(after, before)| after - before));
     }
-    Ok(BlockTimes::of(times))
+    Ok(Timing {
+        clock: BlockTimes::of(clock),
+        processor: (!busy.is_empty()).then(|| BlockTimes::of(busy)),
+    })
 }
 
 /// What a scene consists of.

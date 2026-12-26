@@ -60,8 +60,8 @@ fn speed() -> Done {
         "{}, one core, 256 frames at 48 kHz (5,333 us), {BLOCKS} blocks",
         cpu()
     );
-    println!("| Scene | p50 us | p95 us | p99 us | max us | p99 load |");
-    println!("|---|---|---|---|---|---|");
+    println!("| Scene | p50 us | p95 us | p99 us | max us | p99 load | p99 us on the processor |");
+    println!("|---|---|---|---|---|---|---|");
     let more = Options {
         real: 128,
         ..Options::SPEED
@@ -80,13 +80,15 @@ fn speed() -> Done {
         let mut scene = Scene::new(options).map_err(named)?;
         timed(&mut scene, 1_000).map_err(named)?;
         let times = timed(&mut scene, BLOCKS).map_err(named)?;
+        let (clock, processor) = (times.clock, times.processor);
         println!(
-            "| {name} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} % |",
-            times.p50,
-            times.p95,
-            times.p99,
-            times.max,
-            100.0 * times.p99 / 5_333.3
+            "| {name} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} % | {} |",
+            clock.p50,
+            clock.p95,
+            clock.p99,
+            clock.max,
+            100.0 * clock.p99 / 5_333.3,
+            processor.map_or("unknown".into(), |times| format!("{:.0}", times.p99))
         );
     }
     let info = Engine::new(|_| {}).and_then(|engine| engine.info());
