@@ -1,36 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 318" width="880" height="318" role="img" aria-label="Unity Forced GC Audio Dropout Benchmark">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" width="880" height="330" role="img" aria-label="Unity Forced GC Audio Dropout Benchmark">
   <style>.s{font-family:"Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;}.m{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-variant-numeric:tabular-nums;}</style>
-  <text x="0" y="20" class="s" font-size="14" font-weight="700" fill="#f4f4f5">Forced Full GC Stress Test — Maximum Audio Callback Gap (Lower is Better)</text>
-  <text x="0" y="38" class="s" font-size="11.5" fill="#71717a">Unity 6000.3.30f1 · Apple M4 Max · macOS · 48 kHz · 256 frames (5,333 µs period) · 10 forced GC.Collect() stalls</text>
-  <line x1="0" y1="50" x2="880" y2="50" stroke="#27272a" stroke-width="1"/>
-  <line x1="248.0" y1="68" x2="248.0" y2="256" stroke="#27272a" stroke-width="1"/>
-  <text x="248.0" y="274" text-anchor="middle" class="m" font-size="10.5" fill="#71717a">0 ms</text>
-  <line x1="373.0" y1="68" x2="373.0" y2="256" stroke="#1f1f23" stroke-width="1"/>
-  <text x="373.0" y="274" text-anchor="middle" class="m" font-size="10.5" fill="#71717a">30 ms</text>
-  <line x1="498.0" y1="68" x2="498.0" y2="256" stroke="#1f1f23" stroke-width="1"/>
-  <text x="498.0" y="274" text-anchor="middle" class="m" font-size="10.5" fill="#71717a">60 ms</text>
-  <line x1="623.0" y1="68" x2="623.0" y2="256" stroke="#1f1f23" stroke-width="1"/>
-  <text x="623.0" y="274" text-anchor="middle" class="m" font-size="10.5" fill="#71717a">90 ms</text>
-  <line x1="748.0" y1="68" x2="748.0" y2="256" stroke="#1f1f23" stroke-width="1"/>
-  <text x="748.0" y="274" text-anchor="middle" class="m" font-size="10.5" fill="#71717a">120 ms</text>
-  <line x1="298.0" y1="68" x2="298.0" y2="256" stroke="#ef4423" stroke-width="1" stroke-dasharray="3 3" opacity="0.8"/>
-  <text x="303.0" y="77" class="m" font-size="10" fill="#ef4423">12 ms dropout line</text>
-  <text x="234.0" y="105" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f4f4f5">Klang native mixer plug-in</text>
-  <text x="234.0" y="119" text-anchor="end" class="s" font-size="10.5" fill="#71717a">libaudioplugin_klang · C++ mixer thread</text>
-  <rect x="248.0" y="96" width="24.6" height="20" rx="2" fill="#ef4423"/>
-  <text x="306.0" y="110" class="m" font-size="11.5" font-weight="700" fill="#ef4423">5.9 ms  (0 / 10)</text>
-  <text x="234.0" y="147" text-anchor="end" class="s" font-size="12.5" font-weight="500" fill="#a1a1aa">Native + 1 OnAudioFilterRead</text>
-  <text x="234.0" y="161" text-anchor="end" class="s" font-size="10.5" fill="#71717a">single managed callback taints mixer</text>
-  <rect x="248.0" y="138" width="362.5" height="20" rx="2" fill="#3f3f46"/>
-  <text x="620.5" y="152" class="m" font-size="11.5" font-weight="500" fill="#a1a1aa">87.0 ms  (9 / 10)</text>
-  <text x="234.0" y="189" text-anchor="end" class="s" font-size="12.5" font-weight="500" fill="#a1a1aa">IAudioGenerator + Burst</text>
-  <text x="234.0" y="203" text-anchor="end" class="s" font-size="10.5" fill="#71717a">managed generator audio hook</text>
-  <rect x="248.0" y="180" width="412.5" height="20" rx="2" fill="#3f3f46"/>
-  <text x="670.5" y="194" class="m" font-size="11.5" font-weight="500" fill="#a1a1aa">99.0 ms  (10 / 10)</text>
-  <text x="234.0" y="231" text-anchor="end" class="s" font-size="12.5" font-weight="500" fill="#a1a1aa">OnAudioFilterRead (C#)</text>
-  <text x="234.0" y="245" text-anchor="end" class="s" font-size="10.5" fill="#71717a">standard Unity managed audio</text>
-  <rect x="248.0" y="222" width="458.3" height="20" rx="2" fill="#3f3f46"/>
-  <text x="716.3" y="236" class="m" font-size="11.5" font-weight="500" fill="#a1a1aa">110.0 ms  (9 / 10)</text>
-  <line x1="0" y1="288" x2="880" y2="288" stroke="#27272a" stroke-width="1"/>
-  <text x="0" y="307" class="s" font-size="11" fill="#71717a">Heavy GC check (2,590 ms stop-the-world pause): Klang 0/10 stalls (6.3 ms max) vs OnAudioFilterRead 10/10 stalls (1,907.5 ms gap).</text>
+  <text x="0" y="20" class="s" font-size="14.5" font-weight="700" fill="#f3f4f6">Forced Full GC Stress Test — Maximum Audio Callback Gap (Lower is Better)</text>
+  <text x="0" y="40" class="s" font-size="12" fill="#9ca3af">Unity 6000.3.30f1 · Apple M4 Max · macOS · 48 kHz · 256 frames (5,333 µs period) · 10 forced GC.Collect() stalls</text>
+  <line x1="0" y1="54" x2="880" y2="54" stroke="#30363d" stroke-width="1"/>
+  <line x1="264.0" y1="72" x2="264.0" y2="262" stroke="#30363d" stroke-width="1"/>
+  <text x="264.0" y="282" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">0 ms</text>
+  <line x1="380.5" y1="72" x2="380.5" y2="262" stroke="#21262d" stroke-width="1"/>
+  <text x="380.5" y="282" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">30 ms</text>
+  <line x1="497.0" y1="72" x2="497.0" y2="262" stroke="#21262d" stroke-width="1"/>
+  <text x="497.0" y="282" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">60 ms</text>
+  <line x1="613.5" y1="72" x2="613.5" y2="262" stroke="#21262d" stroke-width="1"/>
+  <text x="613.5" y="282" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">90 ms</text>
+  <line x1="730.0" y1="72" x2="730.0" y2="262" stroke="#21262d" stroke-width="1"/>
+  <text x="730.0" y="282" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">120 ms</text>
+  <line x1="310.6" y1="72" x2="310.6" y2="262" stroke="#ff5c39" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <text x="316.6" y="82" class="m" font-size="10.5" font-weight="600" fill="#ff5c39">12 ms dropout threshold</text>
+  <text x="250.0" y="110" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">Klang native mixer plug-in</text>
+  <text x="250.0" y="125" text-anchor="end" class="s" font-size="11" fill="#9ca3af">libaudioplugin_klang · C++ mixer thread</text>
+  <rect x="264.0" y="100" width="22.9" height="21" rx="2" fill="#ff5c39"/>
+  <text x="320.6" y="115" class="m" font-size="12" font-weight="700" fill="#ff5c39">5.9 ms  (0 / 10)</text>
+  <text x="250.0" y="152" text-anchor="end" class="s" font-size="12.5" font-weight="600" fill="#d1d5db">Native + 1 OnAudioFilterRead</text>
+  <text x="250.0" y="167" text-anchor="end" class="s" font-size="11" fill="#9ca3af">single managed callback taints mixer</text>
+  <rect x="264.0" y="142" width="337.9" height="21" rx="2" fill="#484f58"/>
+  <text x="611.9" y="157" class="m" font-size="12" font-weight="600" fill="#d1d5db">87.0 ms  (9 / 10)</text>
+  <text x="250.0" y="194" text-anchor="end" class="s" font-size="12.5" font-weight="600" fill="#d1d5db">IAudioGenerator + Burst</text>
+  <text x="250.0" y="209" text-anchor="end" class="s" font-size="11" fill="#9ca3af">managed generator audio hook</text>
+  <rect x="264.0" y="184" width="384.4" height="21" rx="2" fill="#484f58"/>
+  <text x="658.5" y="199" class="m" font-size="12" font-weight="600" fill="#d1d5db">99.0 ms  (10 / 10)</text>
+  <text x="250.0" y="236" text-anchor="end" class="s" font-size="12.5" font-weight="600" fill="#d1d5db">OnAudioFilterRead (C#)</text>
+  <text x="250.0" y="251" text-anchor="end" class="s" font-size="11" fill="#9ca3af">standard Unity managed audio</text>
+  <rect x="264.0" y="226" width="427.2" height="21" rx="2" fill="#484f58"/>
+  <text x="701.2" y="241" class="m" font-size="12" font-weight="600" fill="#d1d5db">110.0 ms  (9 / 10)</text>
+  <line x1="0" y1="298" x2="880" y2="298" stroke="#30363d" stroke-width="1"/>
+  <text x="0" y="318" class="s" font-size="11.5" fill="#d1d5db">Heavy GC check (2,590 ms stop-the-world pause): Klang 0/10 stalls (6.3 ms max) vs OnAudioFilterRead 10/10 stalls (1,907.5 ms gap).</text>
 </svg>
