@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Klang.Native;
 using UnityEngine;
 using UnityEngine.Audio;
 
@@ -32,7 +33,7 @@ namespace Klang
     {
         [Tooltip("0 follows the audio device")] public int sampleRate;
         [Range(64, 512)] public int maxVirtualVoices;
-        [Range(64, 128)] public int maxRealVoices;
+        [Range(64, KlangAbi.KLANG_MAX_REAL_VOICES_1_1), Tooltip("Voices that sound at the same time. The others keep their place in time silently. Each one takes time on the audio thread")] public int maxRealVoices;
         [Range(16, 4096), Tooltip("Playing event instances")] public int maxInstances;
         [Range(1, 4096)] public int maxClips;
         [Range(0, 64), Tooltip("Voice-chat streams")] public int maxStreams;
@@ -64,7 +65,7 @@ namespace Klang
         {
             KlangEngineConfig c = this, d = Default;
             c.maxVirtualVoices = Mathf.Clamp(maxVirtualVoices > 0 ? maxVirtualVoices : d.maxVirtualVoices, 64, 512);
-            c.maxRealVoices = Mathf.Clamp(maxRealVoices > 0 ? maxRealVoices : d.maxRealVoices, 64, Mathf.Min(128, c.maxVirtualVoices));
+            c.maxRealVoices = Mathf.Clamp(maxRealVoices > 0 ? maxRealVoices : d.maxRealVoices, 64, Mathf.Min((int)KlangAbi.KLANG_MAX_REAL_VOICES_1_1, c.maxVirtualVoices));
             c.maxInstances = Mathf.Clamp(maxInstances > 0 ? maxInstances : d.maxInstances, 16, 4096);
             c.maxClips = Mathf.Clamp(maxClips > 0 ? maxClips : d.maxClips, 1, 4096);
             c.maxStreams = Mathf.Clamp(maxStreams, 0, 64);

@@ -361,6 +361,14 @@ impl Voice {
         generation_of(self.id)
     }
 
+    /// A fade is over at `end`, and something follows from it.
+    pub fn turns(&self, end: u64) -> bool {
+        [&self.stop, &self.edge]
+            .into_iter()
+            .flatten()
+            .any(|edge| edge.done(end))
+    }
+
     pub fn curve(&self) -> Fade {
         self.edge.map_or(Fade::EqualPower, |edge| edge.curve)
     }

@@ -8,7 +8,7 @@ pub mod engine;
 mod fuzz;
 #[cfg(test)]
 mod gates;
-mod processor;
+pub mod processor;
 pub mod scene;
 
 use klang_core::dsp::{LoudnessMeter, TruePeakDetector, gain_to_db};

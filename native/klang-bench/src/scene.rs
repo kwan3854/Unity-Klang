@@ -52,6 +52,11 @@ pub struct Options {
     pub everything: bool,
     /// Gain of one looping voice.
     pub gain: f32,
+    /// How many of the looping voices, the nearest first, hear the walls of a room.
+    pub reflections: usize,
+    /// Sound field of order 2 with eight voices left out of it, if this build has one. Without it
+    /// every voice keeps its own HRTF, which costs more.
+    pub soundfield: bool,
 }
 
 impl Options {
@@ -62,6 +67,15 @@ impl Options {
         real: 64,
         everything: false,
         gain: 0.25,
+        reflections: 0,
+        soundfield: false,
+    };
+    /// The scene of gate N9.3: twice as many voices sound, and 64 of them have reflections.
+    pub const CROWD: Self = Self {
+        real: 128,
+        reflections: 64,
+        soundfield: true,
+        ..Self::SPEED
     };
     pub const EVERYTHING: Self = Self {
         everything: true,
@@ -118,6 +132,10 @@ pub struct Scene {
     extras: Option<Extras>,
     steps: u32,
     events: Vec<KlangEvent>,
+    /// Looping voices with walls around them.
+    walled: Vec<usize>,
+    /// The voices share a sound field.
+    pub soundfield: bool,
     /// Events seen of each kind.
     pub seen: [u32; 16],
 }
@@ -177,6 +195,9 @@ impl Scene {
             config.max_real_voices = options.real;
             config.max_virtual_voices = options.voices.max(options.real as usize) as u32;
         })?;
+        let soundfield = options.soundfield
+            && engine.info()?.capabilities & u64::from(KLANG_CAP_SOUNDFIELD) != 0
+            && engine.set_soundfield(2, 8, options.reflections as u32)?;
         let mut rng = Rng::new(0x5EED);
         // Mono and stereo, 32 and 16 bit, with and without the high-quality copies.
         let long = clip_desc(1, 0);
@@ -229,6 +250,8 @@ impl Scene {
             extras: None,
             steps: 0,
             events: vec![KlangEvent::default(); 256],
+            walled: Vec::new(),
+            soundfield,
             seen: [0; 16],
         };
         let taken = if options.everything {
@@ -250,6 +273,18 @@ impl Scene {
             let voice = scene.start(index)?;
             scene.voices.push(voice);
         }
+        let distance = |index: &usize| {
+            let emitter = &scene.emitters[*index];
+            emitter.radius.hypot(emitter.height)
+        };
+        let mut nearest: Vec<usize> = (0..scene.voices.len()).collect();
+        nearest.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        nearest.truncate(options.reflections);
+        for index in &nearest {
+            let walls = room(*index as u32);
+            scene.engine.set_acoustics(scene.voices[*index], &walls)?;
+        }
+        scene.walled = nearest;
         Ok(scene)
     }
 
@@ -440,6 +475,12 @@ impl Scene {
             head_radius_m: 0.0875,
             ..Default::default()
         })?;
+        // Probes report a few rooms in every game frame.
+        for turn in 0..self.walled.len().min(4) {
+            let index = self.walled[(4 * self.steps as usize + turn) % self.walled.len()];
+            let walls = room(self.steps + index as u32);
+            self.engine.set_acoustics(self.voices[index], &walls)?;
+        }
         if self.options.everything {
             self.churn(frames)?;
         }
@@ -654,6 +695,33 @@ impl Scene {
             })?;
         }
         Ok(())
+    }
+}
+
+/// Six walls around a voice, which move with `phase`.
+fn room(phase: u32) -> KlangAcousticState {
+    let shift = |period: u32| sweep(phase, period, 0.0, 4.0);
+    KlangAcousticState {
+        wall_distance_m: [4.0, 5.0, 2.0, 1.7, 6.0, 7.0],
+        wall_absorption: [0.2; 6],
+        room_volume_m3: 200.0,
+        rt60_s: 0.8,
+        transmission_lpf_hz: 20_000.0,
+        tap_delay_ms: [
+            11.0 + shift(97),
+            13.0 + shift(71),
+            17.0 + shift(83),
+            19.0 + shift(113),
+            23.0 + shift(61),
+            29.0 + shift(131),
+        ],
+        tap_gain: [0.3, 0.25, 0.25, 0.2, 0.15, 0.1],
+        tap_pan: [-0.8, 0.8, 0.0, 0.0, -0.4, 0.4],
+        early_gain: 0.5,
+        late_gain: 0.5,
+        hf_ratio: 0.5,
+        blend_ms: 100.0,
+        ..Default::default()
     }
 }
 

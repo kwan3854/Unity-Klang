@@ -8,14 +8,14 @@ mod foley;
 
 use klang_bench::engine::{Engine, Outcome, clip_desc, param, play, track_desc};
 use klang_bench::scene::{FRAME, Options, Scene, timed};
-use klang_bench::{AudioReport, write_wav};
+use klang_bench::{AudioReport, processor, write_wav};
 use klang_core::abi::*;
 use klang_core::defaults;
 use klang_core::rt::Rng;
 use std::f32::consts::TAU;
 use std::io::BufWriter;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 const RATE: usize = 48_000;
 const BLOCKS: usize = 20_000;
@@ -45,27 +45,16 @@ fn named(status: KlangStatus) -> String {
     format!("the engine answered {status:?}")
 }
 
-fn cpu() -> String {
-    Command::new("sysctl")
-        .args(["-n", "machdep.cpu.brand_string"])
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| std::env::consts::ARCH.to_owned())
-}
-
-/// Block times of three scenes.
+/// Block times of five scenes.
 fn speed() -> Done {
     println!(
         "{}, one core, 256 frames at 48 kHz (5,333 us), {BLOCKS} blocks",
-        cpu()
+        processor::machine()
     );
     println!("| Scene | p50 us | p95 us | p99 us | max us | p99 load | p99 us on the processor |");
     println!("|---|---|---|---|---|---|---|");
-    let more = Options {
-        real: 128,
+    let more = |real| Options {
+        real,
         ..Options::SPEED
     };
     for (name, options) in [
@@ -77,12 +66,17 @@ fn speed() -> Done {
             "the same with every effect, synth, stream and music",
             Options::EVERYTHING,
         ),
-        ("512 voices, 128 real, 8 EQs, reverb, master", more),
+        ("512 voices, 128 real, 8 EQs, reverb, master", more(128)),
+        ("512 voices, 256 real, 8 EQs, reverb, master", more(256)),
+        (
+            "512 voices, 128 real, 64 with reflections (gate N9.3)",
+            Options::CROWD,
+        ),
     ] {
         let mut scene = Scene::new(options).map_err(named)?;
         timed(&mut scene, 1_000).map_err(named)?;
         let times = timed(&mut scene, BLOCKS).map_err(named)?;
-        let (clock, processor) = (times.clock, times.processor);
+        let (clock, busy) = (times.clock, times.processor);
         println!(
             "| {name} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} % | {} |",
             clock.p50,
@@ -90,7 +84,7 @@ fn speed() -> Done {
             clock.p99,
             clock.max,
             100.0 * clock.p99 / 5_333.3,
-            processor.map_or("unknown".into(), |times| format!("{:.0}", times.p99))
+            busy.map_or("unknown".into(), |times| format!("{:.0}", times.p99))
         );
     }
     let info = Engine::new(|_| {}).and_then(|engine| engine.info());

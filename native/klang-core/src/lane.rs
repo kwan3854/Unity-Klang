@@ -1,12 +1,18 @@
 //! Sound of one voice (section 4): source, filters, edges, spatial stage, sends.
 //!
 //! Only real voices and fading tails own a [`Lane`], which is all the state needed to make sound.
+//!
+//! A voice takes three steps in every quantum: [`begin`] makes its sound and puts it into a [`Take`],
+//! [`Batch::filter`] filters the takes of several voices side by side, and [`deliver`] does the rest
+//! for one take after the other.
 
 use crate::abi::*;
+use crate::batch::{Filter, Filters, Group, LANES, alone, settle};
 use crate::clip::{ClipFeed, SAMPLE_LIMIT};
-use crate::dsp::{HalfBand, StereoSvf, SvfCoefficients, SvfKind};
+use crate::dsp::{HalfBand, SvfCoefficients, SvfKind};
 use crate::encoded::{Place, Reader};
 use crate::events::Outbox;
+use crate::kernels::{Kernels, Simd};
 use crate::live::Stage;
 use crate::mixer::{Mixer, apply_matrix, matrix, mix};
 use crate::parts::{Parts, Shape};
@@ -16,8 +22,8 @@ use crate::source::{Modal, Patch, Synth, strike_level};
 use crate::spatial_stage::{Curves, Listener, Outlet, SpatialLane};
 use crate::store::Assets;
 use crate::stream::{StreamFeed, StreamPlan, apply_fade};
-use crate::voice::{Edge, NEVER, NEW_VOICE, Sound, Voice};
-use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, SQRT_2, TAU};
+use crate::voice::{Edge, NEVER, NEW_VOICE, NO_LANE, Sound, Voice};
+use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI, SQRT_2, TAU};
 
 /// Frames between two looks at positions, loudness and priorities.
 pub(crate) const TICK: u64 = 256;
@@ -79,9 +85,11 @@ pub(crate) struct Lane {
     /// Modulation and HDR of this quantum.
     pub shape: Shape,
     pub resampler: Resampler,
-    pub low: StereoSvf,
-    pub high: StereoSvf,
+    /// Low-pass and high-pass.
+    pub filters: [Filter; 2],
     pub filtering: [bool; 2],
+    /// Cutoffs in octaves that the filters stand at.
+    octaves: [f32; 2],
     pub space: SpatialLane,
     /// Has to be silent at the end of this quantum.
     pub hurry: bool,
@@ -103,9 +111,9 @@ impl Lane {
             levels: None,
             shape: Shape::NEUTRAL,
             resampler: Resampler::default(),
-            low: StereoSvf::default(),
-            high: StereoSvf::default(),
+            filters: [Filter::low(), Filter::high()],
             filtering: [false; 2],
+            octaves: [0.0; 2],
             space: SpatialLane::new(sample_rate),
             hurry: false,
             peak: 0.0,
@@ -128,6 +136,12 @@ impl Lane {
         self.synth = synth;
         self.rumble = 0.0;
         self.gate = 0.0;
+    }
+
+    /// The filters that run in this quantum.
+    fn filters(&mut self, on: [bool; 2]) -> Filters<'_> {
+        let [low, high] = &mut self.filters;
+        [on[0].then_some(low), on[1].then_some(high)]
     }
 
     /// Something in here still rings after the source has ended.
@@ -195,8 +209,9 @@ pub(crate) fn strike(body: &mut Modal, voice: &mut Voice, patch: &Patch, hit: &H
     voice.sinking = 0.001f32.powf(1.0 / ticks.max(1.0));
 }
 
-/// One quantum of the source of a voice and the number of its channels, or `None` if there is
-/// nothing to hear.
+/// Writes one quantum of the source of a voice to `audio`, which is silent, and returns the number of
+/// its channels, or `None` if there is nothing to hear.
+#[allow(clippy::too_many_arguments)]
 fn sound(
     lane: &mut Lane,
     voice: &mut Voice,
@@ -205,9 +220,9 @@ fn sound(
     offset: usize,
     kit: &mut Kit,
     cx: &mut Context<'_>,
-) -> Option<(Stereo, usize)> {
+    audio: &mut Stereo,
+) -> Option<usize> {
     let now = cx.now;
-    let mut audio = SILENCE;
     let mut channels = 1;
     let cursor = Cursor {
         head: voice.head,
@@ -235,20 +250,20 @@ fn sound(
                 let Some(feed) = feed else {
                     // As for a stream that rests.
                     lane.resampler.reset();
-                    return lane.levels.map(|_| (audio, channels));
+                    return lane.levels.map(|_| channels);
                 };
                 lane.resampler.render(
                     &feed,
                     &cursor,
                     &kit.half_band,
                     &mut kit.scratch,
-                    &mut audio,
+                    audio,
                     offset,
                 );
                 if let Some(fade) = feed.fade {
-                    apply_fade(&mut audio, fade);
+                    apply_fade(audio, fade);
                 }
-                return Some((audio, channels));
+                return Some(channels);
             }
             let feed = ClipFeed {
                 clip,
@@ -261,7 +276,7 @@ fn sound(
                 &cursor,
                 &kit.half_band,
                 &mut kit.scratch,
-                &mut audio,
+                audio,
                 offset,
             );
         }
@@ -270,7 +285,7 @@ fn sound(
             channels = source.channels();
             if plan.is_some_and(|plan| !plan.running) {
                 // Filters and walls ring on while the stream rests.
-                return lane.levels.map(|_| (audio, channels));
+                return lane.levels.map(|_| channels);
             }
             let feed = StreamFeed {
                 source,
@@ -281,15 +296,15 @@ fn sound(
                 &cursor,
                 &kit.half_band,
                 &mut kit.scratch,
-                &mut audio,
+                audio,
                 offset,
             );
             let gate = plan.map_or(lane.gate, |plan| plan.gate);
             if source.voice_chat {
-                chat(lane, gate, kit.rumble, &mut audio);
+                chat(lane, gate, kit.rumble, audio);
             }
             if let Some(fade) = plan.and_then(|plan| plan.fade) {
-                apply_fade(&mut audio, fade);
+                apply_fade(audio, fade);
             }
         }
         Sound::Modal => {
@@ -307,7 +322,7 @@ fn sound(
                 let until = next.as_ref().map_or(QUANTUM, |hit| {
                     (hit.at.saturating_sub(now) as usize).max(done).min(QUANTUM)
                 });
-                let [left, _] = &mut audio;
+                let [left, _] = &mut *audio;
                 if let Some(part) = left.get_mut(done..until) {
                     body.render(ratio, part);
                 }
@@ -326,12 +341,12 @@ fn sound(
             let Synth::Continuous(synth) = &mut lane.synth else {
                 return None;
             };
-            let [left, _] = &mut audio;
+            let [left, _] = &mut *audio;
             synth.render(&voice.params, &voice.elapsed, voice.ratio(), left, offset);
             voice.pitch_hz = synth.pitch_hz;
         }
     }
-    Some((audio, channels))
+    Some(channels)
 }
 
 /// `value` moved by an offset of the modulation, which keeps it within `low..=high`.
@@ -344,8 +359,90 @@ fn moved(value: f32, by: f32, low: f32, high: f32) -> f32 {
     }
 }
 
-/// One quantum of sound, from the source to the buses.
-pub(crate) fn render_lane(
+/// Where the filters of a voice go in this quantum. Returns which of them have to run.
+///
+/// Each one glides in from and out to its own all-pass setting.
+fn aim(lane: &mut Lane, voice: &Voice, sample_rate: f32) -> [bool; 2] {
+    let shape = lane.shape;
+    let (bottom, top) = (HIGHPASS_OFF.log2(), LOWPASS_OFF.log2());
+    let low = moved(voice.lowpass.value, shape.lowpass, bottom + 1.0, top);
+    let high = moved(voice.highpass.value, shape.highpass, bottom, top);
+    let first = lane.levels.is_none();
+    let aim = |kind, on: bool, octave: f32, index: usize| {
+        let filter = &mut lane.filters[index];
+        let was = core::mem::replace(&mut lane.filtering[index], on);
+        let stood = core::mem::replace(&mut lane.octaves[index], octave);
+        if on && was {
+            // Most filters stand still, and of the others only the cutoff moves.
+            if octave != stood {
+                filter.sweep(sweep(octave.exp2(), sample_rate));
+            }
+        } else if on || was {
+            let setting =
+                SvfCoefficients::new(kind, octave.exp2(), 0.0, FRAC_1_SQRT_2, sample_rate);
+            if !was {
+                filter.reset(if first { setting } else { setting.through() });
+            }
+            filter.glide(if on { setting } else { setting.through() });
+        }
+        on || was
+    };
+    let mut aim = aim;
+    [
+        aim(SvfKind::LowPass, low < top - 1e-3, low, 0),
+        aim(SvfKind::HighPass, high > bottom + 1e-3, high, 1),
+    ]
+}
+
+/// The `g` of [`SvfCoefficients::new`] for a low-pass or a high-pass.
+fn sweep(hz: f32, sample_rate: f32) -> f32 {
+    (PI * limit(hz, 10.0, sample_rate * 0.49) / sample_rate).tan()
+}
+
+/// One quantum of a voice on its way from the source to the buses.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Take {
+    audio: Stereo,
+    /// None if there is nothing to hear.
+    channels: usize,
+    /// Filters that have to run.
+    on: [bool; 2],
+    /// Its place in the pool.
+    pub lane: u16,
+    /// Slot of the voice, unless the lane fades out on its own.
+    pub slot: Option<u16>,
+    /// When the sound was over, if it ends in this quantum.
+    pub ended: Option<u64>,
+}
+
+impl Take {
+    const EMPTY: Self = Self {
+        audio: SILENCE,
+        channels: 0,
+        on: [false; 2],
+        lane: NO_LANE,
+        slot: None,
+        ended: None,
+    };
+
+    /// Nothing to hear, and no lane.
+    pub fn mute(&mut self) {
+        *self = Self::EMPTY;
+    }
+
+    /// Filter channels.
+    fn width(&self) -> usize {
+        if self.on == [false; 2] {
+            0
+        } else {
+            self.channels
+        }
+    }
+}
+
+/// First step: the sound of the source, and where the filters go.
+#[expect(clippy::too_many_arguments, reason = "internal, two callers")]
+pub(crate) fn begin(
     lane: &mut Lane,
     voice: &mut Voice,
     plan: Option<&StreamPlan>,
@@ -353,54 +450,161 @@ pub(crate) fn render_lane(
     offset: usize,
     kit: &mut Kit,
     cx: &mut Context<'_>,
+    take: &mut Take,
 ) {
-    let (now, sample_rate) = (cx.now, kit.sample_rate as f32);
-    let mut audio = SILENCE;
-    let mut channels = 1;
+    *take = Take {
+        lane: lane.index,
+        channels: 1,
+        ..Take::EMPTY
+    };
     if lane.owner != Owner::Echo {
-        match sound(lane, voice, plan, hits, offset, kit, cx) {
-            Some(heard) => (audio, channels) = heard,
-            None => return,
+        let heard = sound(lane, voice, plan, hits, offset, kit, cx, &mut take.audio);
+        take.channels = heard.unwrap_or(0);
+        if heard.is_none() {
+            return;
         }
     }
     // Borrowed clips and renderers from outside may hold anything. The filters below must not.
-    let wild = guard(audio.get_mut(..channels).unwrap_or_default());
+    let wild = guard(take.audio.get_mut(..take.channels).unwrap_or_default());
     cx.mixer.sanitized += u64::from(wild);
+    take.on = aim(lane, voice, kit.sample_rate as f32);
     cx.parts.lap(Stage::Sources);
-    let shape = lane.shape;
+}
 
-    // Filters. Each one glides in from and out to its own all-pass setting.
-    let (bottom, top) = (HIGHPASS_OFF.log2(), LOWPASS_OFF.log2());
-    let low_octave = moved(voice.lowpass.value, shape.lowpass, bottom + 1.0, top);
-    let high_octave = moved(voice.highpass.value, shape.highpass, bottom, top);
-    let low = low_octave < top - 1e-3;
-    let high = high_octave > bottom + 1e-3;
-    let first = lane.levels.is_none();
-    let aim = |on: bool, kind, octave: f32, filter: &mut StereoSvf, was: &mut bool| {
-        if !on && !*was {
-            return None;
+/// Takes that wait for the filters. They leave in the order in which they came, so voices mix and
+/// report in the same order whether they are filtered together or alone.
+#[derive(Debug)]
+pub(crate) struct Batch {
+    takes: [Take; TAKES],
+    count: usize,
+    /// Lanes that the waiting takes need.
+    width: usize,
+    group: Group,
+    /// Silence for lanes that nobody needs.
+    spare: [Block; LANES],
+}
+
+/// Enough for a full group with as many voices without filters in between.
+const TAKES: usize = 2 * LANES;
+/// Fewer lanes are not worth a group.
+const FEW: usize = 3;
+
+impl Batch {
+    pub fn new() -> Box<Self> {
+        Box::new(Self {
+            takes: [Take::EMPTY; TAKES],
+            count: 0,
+            width: 0,
+            group: Group::default(),
+            spare: [[0.0; QUANTUM]; LANES],
+        })
+    }
+
+    /// The take that comes next. It does not count before [`Self::push`].
+    pub fn next(&mut self) -> Option<&mut Take> {
+        self.takes.get_mut(self.count)
+    }
+
+    pub fn push(&mut self) {
+        self.width += self.takes.get(self.count).map_or(0, Take::width);
+        self.count += 1;
+    }
+
+    /// A group is full, or there is no room for another take.
+    pub fn is_full(&self) -> bool {
+        self.count >= TAKES || self.width >= LANES
+    }
+
+    pub fn takes(&mut self) -> &mut [Take] {
+        self.takes.get_mut(..self.count).unwrap_or_default()
+    }
+
+    pub fn clear(&mut self) {
+        (self.count, self.width) = (0, 0);
+    }
+
+    /// Second step: filters all waiting takes.
+    pub fn filter(&mut self, kernels: &Kernels, lanes: &mut [Lane]) {
+        let mut rest = self.takes.get_mut(..self.count).unwrap_or_default();
+        while !rest.is_empty() {
+            // Stereo voices may need one lane more than there is.
+            let mut width = 0;
+            let fits = |take: &&Take| {
+                width += take.width();
+                width <= LANES
+            };
+            let count = rest.iter().take_while(fits).count().max(1);
+            let width: usize = rest.iter().take(count).map(Take::width).sum();
+            let Some((part, others)) = rest.split_at_mut_checked(count) else {
+                return;
+            };
+            rest = others;
+            if width >= FEW && kernels.simd() != Simd::Scalar {
+                together(part, lanes, &mut self.group, &mut self.spare, kernels);
+            } else if width > 0 {
+                one_by_one(part, lanes);
+            }
         }
-        let setting = SvfCoefficients::new(kind, octave.exp2(), 0.0, FRAC_1_SQRT_2, sample_rate);
-        if !*was {
-            filter.reset(if first { setting } else { setting.through() });
+    }
+}
+
+fn together(
+    takes: &mut [Take],
+    lanes: &mut [Lane],
+    group: &mut Group,
+    spare: &mut [Block; LANES],
+    kernels: &Kernels,
+) {
+    group.clear();
+    let mut planar = spare.each_mut();
+    for take in takes.iter_mut() {
+        let width = take.width();
+        let Some(lane) = lanes.get_mut(usize::from(take.lane)) else {
+            continue;
+        };
+        let filters = lane.filters(take.on);
+        for (channel, block) in take.audio.iter_mut().enumerate().take(width) {
+            if let Some(entry) = planar.get_mut(group.enter(channel, &filters)) {
+                *entry = block;
+            }
         }
-        *was = on;
-        Some(if on { setting } else { setting.through() })
-    };
-    let [low_was, high_was] = &mut lane.filtering;
-    let low = aim(low, SvfKind::LowPass, low_octave, &mut lane.low, low_was);
-    let high = aim(
-        high,
-        SvfKind::HighPass,
-        high_octave,
-        &mut lane.high,
-        high_was,
-    );
-    let filters = [(&mut lane.low, low), (&mut lane.high, high)];
-    if channels == 2 {
-        filter(filters, &mut audio);
-    } else if let Some(mono) = audio.first_chunk_mut::<1>() {
-        filter(filters, mono);
+    }
+    group.filters(kernels, &mut planar);
+    let mut place = 0;
+    for take in takes {
+        let width = take.width();
+        let Some(lane) = lanes.get_mut(usize::from(take.lane)) else {
+            continue;
+        };
+        let mut filters = lane.filters(take.on);
+        for channel in 0..width {
+            group.leave(place, channel, &mut filters);
+            place += 1;
+        }
+        settle(&mut filters);
+    }
+}
+
+fn one_by_one(takes: &mut [Take], lanes: &mut [Lane]) {
+    for take in takes {
+        let Some(lane) = lanes.get_mut(usize::from(take.lane)) else {
+            continue;
+        };
+        let filters = lane.filters(take.on);
+        match (take.width(), &mut take.audio) {
+            (0, _) => {}
+            (1, [mono, _]) => alone(filters, core::array::from_mut(mono)),
+            (_, stereo) => alone(filters, stereo),
+        }
+    }
+}
+
+/// Third step: edges, the spatial stage and the buses.
+pub(crate) fn deliver(lane: &mut Lane, voice: &mut Voice, take: &mut Take, cx: &mut Context<'_>) {
+    let now = cx.now;
+    let (audio, channels, shape) = (&mut take.audio, take.channels, lane.shape);
+    if channels == 0 {
+        return;
     }
     let used = audio.get_mut(..channels).unwrap_or_default();
 
@@ -460,7 +664,7 @@ pub(crate) fn render_lane(
     let from = lane.levels.replace(to).unwrap_or(to);
     let mut out = SILENCE;
     if from.flat != [0.0; 4] || to.flat != [0.0; 4] {
-        out = audio;
+        out = *audio;
         spread_out(&mut out, channels, from.flat, to.flat);
     }
     let mut reflected = SILENCE;
@@ -469,12 +673,12 @@ pub(crate) fn render_lane(
         && (from.space != 0.0 || to.space != 0.0)
     {
         if channels == 2 {
-            let [left, right] = &mut audio;
+            let [left, right] = &mut *audio;
             for (l, r) in left.iter_mut().zip(right) {
                 *l = 0.5 * (*l + *r);
             }
         }
-        let [mono, _] = &mut audio;
+        let [mono, _] = &mut *audio;
         let mut direct = SILENCE;
         let mut outlet = Outlet {
             parts: cx.parts,
@@ -525,20 +729,6 @@ pub(crate) fn render_lane(
         lane.peak = loudest(&out).max(loudest(&reflected) * to.space);
     }
     cx.parts.lap(Stage::Spatial);
-}
-
-/// Runs the filters that have a target.
-fn filter<const C: usize>(
-    filters: [(&mut StereoSvf, Option<SvfCoefficients>); 2],
-    audio: &mut [Block; C],
-) {
-    match filters {
-        [(low, Some(a)), (high, Some(b))] => StereoSvf::chain([(low, a), (high, b)], audio),
-        [(one, Some(target)), _] | [_, (one, Some(target))] => {
-            StereoSvf::chain([(one, target)], audio);
-        }
-        _ => {}
-    }
 }
 
 /// Caps runaway samples and replaces NaN by silence. Returns how many there were.
@@ -601,5 +791,23 @@ pub(crate) fn chat(lane: &mut Lane, gate: f32, rumble: f32, audio: &mut Stereo) 
         let open = from + step * (index + 1) as f32;
         let shape = |x: f32| 0.9 * crate::dsp::soft_clip((x - lane.rumble) / 0.9) * open;
         (*l, *r) = (shape(*l), shape(*r));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sweep_goes_where_the_full_design_of_the_filter_would() {
+        for rate in [22_050.0, 48_000.0, 192_000.0] {
+            for step in 0..2_000 {
+                let hz = (step as f32 * (15.0 / 2_000.0)).exp2();
+                for kind in [SvfKind::LowPass, SvfKind::HighPass] {
+                    let full = SvfCoefficients::new(kind, hz, 0.0, FRAC_1_SQRT_2, rate);
+                    assert_eq!(sweep(hz, rate).to_bits(), full.g.to_bits(), "{hz} Hz");
+                }
+            }
+        }
     }
 }

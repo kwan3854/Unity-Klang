@@ -290,6 +290,18 @@ impl Engine {
         ok(unsafe { klang_engine_set_acoustic_state(self.0, voice, state) })
     }
 
+    /// Puts all voices but the loudest `direct` into one field. Returns whether it is on.
+    pub fn set_soundfield(&self, order: u32, direct: u32, reflections: u32) -> Outcome<bool> {
+        let mut config = KlangSoundfieldConfig::default();
+        // SAFETY: see above.
+        ok(unsafe { klang_soundfield_config_default(&mut config) })?;
+        config.order = order;
+        config.direct_voices = direct;
+        config.reflection_voices = reflections;
+        // SAFETY: see above.
+        ok(unsafe { klang_engine_set_soundfield(self.0, &config) }).map(|()| order > 0)
+    }
+
     pub fn set_parent(&self, bus: KlangBusId, parent: KlangBusId) -> Outcome {
         ok(klang_bus_set_parent(self.0, bus, parent))
     }
