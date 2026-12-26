@@ -22,6 +22,16 @@ pub fn clean(x: f32) -> f32 {
     }
 }
 
+/// `a * b + c`, in one step where that is one instruction and in two elsewhere.
+#[inline(always)]
+pub fn fused(a: f32, b: f32, c: f32) -> f32 {
+    if cfg!(any(target_arch = "aarch64", target_feature = "fma")) {
+        a.mul_add(b, c)
+    } else {
+        a * b + c
+    }
+}
+
 #[inline]
 pub fn input(x: f32) -> f32 {
     clean(x).clamp(-16., 16.)
@@ -61,7 +71,7 @@ pub fn peak(fs: f32, hz: f32, q: f32, db: f32) -> [f32; 3] {
 
 /// Transposed direct form II. Its first state is kept as the difference of `first` and `fed`,
 /// which leaves two operations in the feedback path.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Eq {
     first: f32,
     fed: f32,
@@ -222,8 +232,13 @@ impl Line {
     }
 
     fn put(&mut self, at: usize, part: &[f32]) {
-        for (to, x) in self.data.iter_mut().skip(at).zip(part) {
-            *to = *x;
+        let place = self.data.get_mut(at..).unwrap_or_default();
+        if let (Some(place), Some(whole)) = (place.first_chunk_mut(), part.first_chunk::<BLOCK>()) {
+            *place = *whole;
+        } else {
+            for (to, x) in place.iter_mut().zip(part) {
+                *to = *x;
+            }
         }
         if at < MIRROR {
             let copy = self.data.iter_mut().skip(self.len + at);

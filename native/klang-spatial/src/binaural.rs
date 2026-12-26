@@ -1,4 +1,4 @@
-use crate::{BinauralCues, HrtfParams, dsp::*, speaker_gains};
+use crate::{BinauralCues, HrtfParams, MAX_ITD_S, dsp::*, speaker_gains};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OutputMode {
@@ -11,6 +11,82 @@ pub enum OutputMode {
 const PAST: usize = 144;
 /// Delay of both ears, so that the interpolation can look ahead.
 const BASE: usize = 2;
+
+/// Whole frames that the interpolation can reach back from the first sample of a block.
+const REACH: f32 = (PAST - BASE - 2) as f32;
+
+/// Least and most that the ears can wait together: there has to be room for half the longest delay
+/// between them on either side.
+fn reach(sample_rate: u32) -> [f32; 2] {
+    let half = 0.5 * MAX_ITD_S * sample_rate as f32;
+    [half, (REACH - half).max(half)]
+}
+
+/// Delay that a decoded soundfield and the voices beside it share, in frames: 40 at 48 kHz. Both
+/// ears go to either side of it. Above 115 kHz the memory of the panner allows less.
+pub fn common_delay(sample_rate: u32) -> u32 {
+    let [_, most] = reach(sample_rate);
+    let frames = (sample_rate as f32 / 1_200.).round();
+    frames.min(most.floor() + BASE as f32) as u32
+}
+
+/// Moves both ears to a common delay with half the time between them on either side, where a
+/// soundfield has them. Without it the near ear comes first and the far ear late.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Align {
+    /// How far the move has got at the start and at the end of a block, 0 to 1.
+    pub share: [f32; 2],
+    /// The common delay at both ends, without the [`BASE`] that every sound takes.
+    frames: [f32; 2],
+}
+
+impl Align {
+    /// As without a soundfield.
+    pub const NONE: Self = Self {
+        share: [0.; 2],
+        frames: [0.; 2],
+    };
+
+    /// On the way to `latency` frames in total, as far as the panner can go. The latency itself may
+    /// change during the block.
+    pub fn toward(latency: [f32; 2], sample_rate: u32, share: [f32; 2]) -> Self {
+        let [least, most] = reach(sample_rate);
+        Self {
+            share,
+            frames: latency.map(|latency| (latency - BASE as f32).min(most).max(least)),
+        }
+    }
+
+    /// All the way to [`common_delay`].
+    pub fn full(sample_rate: u32) -> Self {
+        let latency = common_delay(sample_rate) as f32;
+        Self::toward([latency; 2], sample_rate, [1.; 2])
+    }
+
+    /// The same between two points on the way through the block.
+    fn part(&self, from: f32, to: f32) -> Self {
+        let at = |[a, b]: [f32; 2]| [from, to].map(|t| a + (b - a) * t);
+        Self {
+            share: at(self.share),
+            frames: at(self.frames),
+        }
+    }
+
+    /// Delay of the left and the right ear at both ends if the left one is `itd` frames later.
+    fn ears(&self, itd: [f32; 2]) -> [[f32; 2]; 2] {
+        let mut ears = [[0.; 2]; 2];
+        let ends = self.share.iter().zip(&self.frames).zip(itd);
+        for (end, ((share, frames), itd)) in ends.enumerate() {
+            let near = share * (frames - 0.5 * itd.abs());
+            for (ear, late) in ears.iter_mut().zip([itd, -itd]) {
+                if let Some(ear) = ear.get_mut(end) {
+                    *ear = near + late.max(0.);
+                }
+            }
+        }
+        ears
+    }
+}
 
 // Fields of the ramp.
 const ITD: usize = 0;
@@ -179,7 +255,7 @@ impl BinauralPanner {
         }
         let mut planar = [[0.; BLOCK]; 2];
         for (mono, stereo) in mono.chunks(BLOCK).zip(stereo.chunks_mut(BLOCK)) {
-            self.block(mono, &mut planar);
+            self.block(mono, &Align::NONE, &mut planar);
             let [left, right] = &planar;
             for ((out, l), r) in stereo.iter_mut().zip(left).zip(right) {
                 *out = [*l, *r];
@@ -190,10 +266,20 @@ impl BinauralPanner {
 
     /// [`Self::process`] for a whole block.
     pub fn process_block(&mut self, mono: &[f32; BLOCK], out: &mut Planar) {
-        self.block(mono, out);
+        self.block(mono, &Align::NONE, out);
     }
 
-    fn block(&mut self, mono: &[f32], out: &mut Planar) {
+    /// [`Self::process_block`] beside a soundfield.
+    pub fn process_aligned(&mut self, mono: &[f32; BLOCK], align: &Align, out: &mut Planar) {
+        self.block(mono, align, out);
+    }
+
+    /// Halfway between headphones and speakers.
+    pub fn is_switching(&self) -> bool {
+        !self.ramp.settled() && !matches!(self.ramp.value.get(MIX), Some(&0. | &1.))
+    }
+
+    fn block(&mut self, mono: &[f32], align: &Align, out: &mut Planar) {
         self.started |= !mono.is_empty();
         let mut dry = [0f32; BLOCK];
         for (x, sample) in dry.iter_mut().zip(mono) {
@@ -207,7 +293,11 @@ impl BinauralPanner {
             let dry = dry.get(..count).unwrap_or(dry);
             let [left, right] = out.each_mut();
             let ears = [left, right].map(|ear| ear.get_mut(done..).unwrap_or_default());
-            if slope.rests(MIX, 0.) {
+            if align.share != [0.; 2] {
+                let whole = mono.len().max(1) as f32;
+                let part = align.part(done as f32 / whole, (done + count) as f32 / whole);
+                self.aligned(dry, &slope, &part, ears);
+            } else if slope.rests(MIX, 0.) {
                 // Expire headphone history while bypassed. Otherwise a
                 // switch back could replay a stale transient at the far ear.
                 self.silence();
@@ -218,13 +308,64 @@ impl BinauralPanner {
                     }
                 }
             } else {
-                self.headphones(dry, &slope, ears);
+                self.headphones(dry, &slope, None, ears);
             }
             done += count.max(1);
         }
     }
 
-    fn headphones(&mut self, dry: &[f32], slope: &Slope<14>, ears: [&mut [f32]; 2]) {
+    /// Beside a soundfield the way from headphones to speakers is one of the cues, not a crossfade:
+    /// sounds with different delays would cancel each other halfway.
+    fn aligned(&mut self, dry: &[f32], slope: &Slope<14>, align: &Align, ears: [&mut [f32]; 2]) {
+        let count = dry.len().max(1);
+        let [start, end] = [0, count].map(|at| {
+            let mut cues = slope.at(at, std::array::from_fn::<_, 14, _>(|field| field));
+            let mix = cues[MIX];
+            for field in [ITD, EQ[0], EQ[1], EQ[4]] {
+                cues[field] *= mix;
+            }
+            for field in SHADOW {
+                cues[field] = 1. - mix * (1. - cues[field]);
+            }
+            for field in SPEAKERS {
+                cues[field] = mix + (1. - mix) * cues[field];
+            }
+            cues[MIX] = 1.;
+            cues
+        });
+        let step = std::array::from_fn(|field| (end[field] - start[field]) / count as f32);
+        let tuned = Slope { start, step };
+
+        // A speaker without delay has no history to read from. One block leads into it and out.
+        let bypassed = slope.rests(MIX, 0.);
+        let [from, to] = align
+            .share
+            .map(|share| if bypassed && share <= 0. { 0. } else { 1. });
+        if from == 0. {
+            // Nobody kept what came before. The first sample is as close as it gets.
+            self.silence();
+            self.past = [dry.first().copied().unwrap_or_default(); PAST];
+        }
+        let [left, right] = ears;
+        self.headphones(dry, &tuned, Some(align), [&mut *left, &mut *right]);
+        if (from, to) != (1., 1.) {
+            let way = (to - from) / count as f32;
+            for (ear, field) in [left, right].into_iter().zip(SPEAKERS) {
+                for (i, (y, x)) in ear.iter_mut().zip(dry).enumerate() {
+                    let [gain] = slope.at(i, [field]);
+                    *y += (1. - (from + way * (i + 1) as f32)) * (clean(x * gain) - *y);
+                }
+            }
+        }
+    }
+
+    fn headphones(
+        &mut self,
+        dry: &[f32],
+        slope: &Slope<14>,
+        align: Option<&Align>,
+        ears: [&mut [f32]; 2],
+    ) {
         self.empty = false;
         // Bass of near sources and the outer ear, in front of the split. Room to index with a mask.
         let mut line = [0f32; 256];
@@ -233,10 +374,22 @@ impl BinauralPanner {
         }
         let (mut bass, mut notch, mut presence) = (self.bass, self.notch, self.presence);
         let after = line.iter_mut().skip(PAST);
-        for ((to, x), [boost, n0, n1, n2, p0, p1, p2]) in after.zip(dry).zip(slope.walk(EQ)) {
-            let x = x + boost * low(&mut bass, *x, self.bass_pole);
-            let x = notch.tick(x, [n0, n1, n2]);
-            *to = presence.tick(x, [p0, p1, p2]);
+        let plain = align.is_some()
+            && [EQ[0], EQ[1], EQ[4]]
+                .iter()
+                .all(|gain| slope.rests(*gain, 0.))
+            && [notch, presence] == [Eq::default(); 2];
+        if plain {
+            for (to, x) in after.zip(dry) {
+                *to = *x;
+            }
+            bass = 0.;
+        } else {
+            for ((to, x), [boost, n0, n1, n2, p0, p1, p2]) in after.zip(dry).zip(slope.walk(EQ)) {
+                let x = x + boost * low(&mut bass, *x, self.bass_pole);
+                let x = notch.tick(x, [n0, n1, n2]);
+                *to = presence.tick(x, [p0, p1, p2]);
+            }
         }
         notch.flush();
         presence.flush();
@@ -244,12 +397,16 @@ impl BinauralPanner {
 
         let [start] = slope.at(0, [ITD]);
         let [end] = slope.at(dry.len(), [ITD]);
+        let waits = align.map(|align| align.ears([start, end]));
         for (index, ear) in ears.into_iter().enumerate() {
             let ear = ear.get_mut(..dry.len()).unwrap_or_default();
             // A positive difference delays the left ear.
             let sign = if index == 0 { 1. } else { -1. };
             let (from, to) = (sign * start, sign * end);
-            if from <= 0. && to <= 0. {
+            if let Some([left, right]) = waits {
+                let [from, to] = if index == 0 { left } else { right };
+                delayed(&line, from, (to - from) / dry.len().max(1) as f32, ear);
+            } else if from <= 0. && to <= 0. {
                 for (y, x) in ear.iter_mut().zip(line.iter().skip(PAST - BASE)) {
                     *y = *x;
                 }
@@ -284,6 +441,11 @@ impl BinauralPanner {
                 let gains = slope.walk([MIX, SPEAKERS[index & 1]]);
                 for ((y, x), [mix, gain]) in ear.iter_mut().zip(dry).zip(gains) {
                     *y = mix * *y + (1. - mix) * x * gain;
+                }
+            }
+            if align.is_some() && !slope.rests(SPEAKERS[index & 1], 1.) {
+                for (y, [gain]) in ear.iter_mut().zip(slope.walk([SPEAKERS[index & 1]])) {
+                    *y *= gain;
                 }
             }
             flush(ear);

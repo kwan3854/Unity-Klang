@@ -14,12 +14,12 @@ use crate::delay::Delay;
 use crate::dsp::HalfBand;
 use crate::dynamics::Dynamics;
 use crate::eq::Eq4;
-use crate::field::{Rotation, Settled};
+use crate::field::Settled;
 use crate::graph::{NO_BUS, Pool, Route};
 use crate::live::Stage;
 use crate::parts::Parts;
 use crate::reverb::Reverb;
-use crate::rt::{QUANTUM, Rng, SILENCE, Stereo, at, quanta, sanitize};
+use crate::rt::{Block, QUANTUM, Rng, SILENCE, Stereo, at, quanta, sanitize};
 use crate::snapshots::{Params, Target};
 use crate::spatial_stage::Listener;
 
@@ -570,29 +570,21 @@ impl Mixer {
             self.update_solo();
         }
         let gate_step = 2.0 * self.fade_step;
-        let rotation = parts.field.get().map(|_| Rotation::of(around.listener));
+        let mut keys = 0;
+        if let Some(field) = parts.field.get_mut() {
+            field.turn(around.listener);
+            keys = self.keys();
+        }
         for index in self.route.buses() {
             let Some(mut audio) = self.audio.get(index).copied() else {
                 continue;
             };
-            if let (Some(field), Some(rotation)) = (parts.field.get_mut(), &rotation)
-                && field.settle(index, &self.route, params) == Settled::Here
-            {
-                field.decode(index, rotation, &mut audio);
-                // The rack takes its dry signal from here.
-                if let Some(input) = self.audio.get_mut(index) {
-                    *input = audio;
-                }
-                parts.lap(Stage::Decode);
-            }
             let moves = self
                 .pending
                 .is_some_and(|next| at(&next.parent, index) != at(&self.route.parent, index));
-            self.rack(index, &mut audio, params, at(changed, index), around);
             let Some(bus) = self.buses.get_mut(index) else {
                 continue;
             };
-
             let value = |field| params.get(Target::Bus { bus: index, field });
             let matrix = matrix(value(KLANG_BUS_P_WIDTH), value(KLANG_BUS_P_BALANCE));
             let old_matrix = core::mem::replace(&mut bus.matrix, matrix);
@@ -601,14 +593,52 @@ impl Mixer {
             bus.link = if moves { 0.0 } else { 1.0 };
             let fader = value(KLANG_BUS_P_GAIN) * bus.gate * bus.link;
             let old_fader = core::mem::replace(&mut bus.fader, fader);
+
+            // A bus that does nothing to its sound but fade it leaves the field to its parent.
+            let mut passes = false;
+            if let Some(field) = parts.field.get_mut()
+                && field.sounds(index)
+            {
+                let plain = bus.used == 0
+                    && keys >> index & 1 == 0
+                    && [old_matrix, matrix] == [IDENTITY; 2]
+                    && !bus.sends.iter().any(|send| send.taps_fader(index, params));
+                let up = self.route.parent(index).filter(|_| plain);
+                let settled = field.settle(index, up, [old_fader, fader], &mut audio);
+                passes = settled == Settled::Forwarded;
+                // The rack takes its dry signal from here.
+                if let Some(input) = self.audio.get_mut(index) {
+                    *input = audio;
+                }
+                parts.lap(Stage::Decode);
+            }
+            self.rack(index, &mut audio, params, at(changed, index), around);
+            let Some(bus) = self.buses.get_mut(index) else {
+                continue;
+            };
+            // Stands for the field that went past, where one channel has to do.
+            let passing = parts.field.get().filter(|_| passes);
+            let plain = passing.and_then(|field| field.plain(index));
+            if let Some(plain) = plain {
+                bus.meter.add_plain(plain, [old_fader, fader]);
+            }
             if bus.asleep {
                 // Gains keep following, so waking up starts from the right place.
                 if let Some(out) = self.audio.get_mut(index) {
                     *out = SILENCE;
                 }
                 for send in &mut bus.sends {
-                    send.follow(index, params);
+                    let gains = send.follow(index, params);
+                    let to = usize::from(send.to);
+                    if let Some(plain) = plain
+                        && to != index
+                        && let Some(out) = self.audio.get_mut(to)
+                    {
+                        send_plain(out, plain, gains, [gate, bus.gate]);
+                    }
                 }
+                bus.meter.quanta += u32::from(passes);
+                bus.asleep = !passes;
                 continue;
             }
             if matrix != IDENTITY || old_matrix != IDENTITY {
@@ -628,7 +658,7 @@ impl Mixer {
                     }
                 }
             }
-            bus.meter.add(&audio);
+            bus.meter.add(&audio, !passes);
             for send in &mut bus.sends {
                 let gate = if send.pre { [gate, bus.gate] } else { [1.0; 2] };
                 let source = if send.pre { &before } else { &audio };
@@ -639,6 +669,9 @@ impl Mixer {
                     && let Some(out) = self.audio.get_mut(to)
                 {
                     mix(out, source, [from_gain * gate[0], to_gain * gate[1]]);
+                    if let Some(plain) = plain {
+                        send_plain(out, plain, [from_gain, to_gain], gate);
+                    }
                 }
             }
             if let Some(parent) = self.route.parent(index)
@@ -662,7 +695,24 @@ impl Mixer {
             self.route = next;
             self.solo_stale = true;
         }
+        if let Some(field) = parts.field.get_mut() {
+            field.end(&mut parts.stats.field);
+        }
         parts.lap(Stage::Buses);
+    }
+
+    /// Buses that a module listens to, one bit each.
+    fn keys(&self) -> u32 {
+        let mut keys = 0;
+        for bus in self.buses.iter().filter(|bus| bus.used != 0) {
+            for slot in &bus.slots {
+                let old = slot.old.map_or(NO_BUS, |(.., key)| key);
+                for key in [slot.wanted.key, slot.applied.1, old] {
+                    keys |= 1u32.checked_shl(u32::from(key)).unwrap_or(0);
+                }
+            }
+        }
+        keys
     }
 
     /// Runs the slots of one bus and decides whether it may sleep.
@@ -824,6 +874,19 @@ impl Mixer {
 }
 
 impl SendState {
+    /// It takes something from behind the fader in this quantum.
+    fn taps_fader(&self, bus: usize, params: &Params) -> bool {
+        let (to, pre) = match self.next {
+            Some(next) if self.gain == 0.0 => next,
+            _ => (self.to, self.pre),
+        };
+        let to = Target::Send {
+            bus,
+            to: usize::from(to),
+        };
+        !pre && self.to != NO_BUS && (self.gain != 0.0 || params.get(to) != 0.0)
+    }
+
     /// Moves the gain to this quantum's value and returns both ends.
     #[inline]
     fn follow(&mut self, bus: usize, params: &Params) -> [f32; 2] {
@@ -846,9 +909,32 @@ impl SendState {
     }
 }
 
+/// Adds a mono sound to the input of a return.
+fn send_plain(out: &mut Stereo, x: &Block, gain: [f32; 2], gate: [f32; 2]) {
+    let gain = [gain[0] * gate[0], gain[1] * gate[1]];
+    if gain != [0.0; 2] {
+        mix(out, &[*x; 2], gain);
+    }
+}
+
 impl Meter {
+    /// Takes in a field that goes to the parent. It is the same on both sides and has no peak,
+    /// because nobody knows yet what the ears will make of it. [`Self::add`] counts the time.
+    fn add_plain(&mut self, x: &Block, [from, to]: [f32; 2]) {
+        let step = (to - from) * (1.0 / QUANTUM as f32);
+        let mut energy = 0.0;
+        for (index, x) in x.iter().enumerate() {
+            let x = x * (from + step * (index + 1) as f32);
+            energy += x * x;
+        }
+        for sum in &mut self.energy {
+            *sum += energy;
+        }
+        self.reported_silence = false;
+    }
+
     #[inline]
-    fn add(&mut self, audio: &Stereo) {
+    fn add(&mut self, audio: &Stereo, has_peak: bool) {
         for ((energy, peak), x) in self.energy.iter_mut().zip(&mut self.peak).zip(audio) {
             // Eight running sums, so the loop vectorises.
             let mut sums = [0f32; 8];
@@ -860,7 +946,9 @@ impl Meter {
                 }
             }
             *energy += sums.iter().sum::<f32>();
-            *peak = peaks.iter().fold(*peak, |a, b| a.max(*b));
+            if has_peak {
+                *peak = peaks.iter().fold(*peak, |a, b| a.max(*b));
+            }
         }
         self.quanta += 1;
         self.reported_silence = false;

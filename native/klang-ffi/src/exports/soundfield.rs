@@ -11,8 +11,7 @@ pub unsafe extern "C" fn klang_soundfield_config_default(
     out_config: *mut KlangSoundfieldConfig,
 ) -> KlangStatus {
     // SAFETY: forwarded contract.
-    let zeroed = unsafe { put(out_config, KlangSoundfieldConfig::default()) };
-    status(zeroed.and(Err(KlangStatus::NotImplemented)))
+    status(unsafe { put(out_config, klang_core::defaults::soundfield()) })
 }
 
 #[unsafe(no_mangle)]
