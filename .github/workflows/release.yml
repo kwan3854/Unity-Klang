@@ -24,9 +24,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
-        pattern: native-*
-        path: artifacts
-        merge-multiple: true
+        with:
+          pattern: native-*
+          path: artifacts
+          merge-multiple: true
       - name: Assemble and validate desktop UPM tarball
         id: pkg
         shell: bash
