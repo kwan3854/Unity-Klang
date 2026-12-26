@@ -255,9 +255,10 @@ def verify(paths, args):
                     entries = {path / row["file"]: row for row in corpus["assets"]}
                     if len(entries) != len(corpus["assets"]):
                         errors.append(f"{manifest}: duplicate asset names")
-                    if corpus["sample_rate"] != args.rate or corpus["encoding"] != "PCM_S24LE":
+                    depth = {"PCM_S16LE": 16, "PCM_S24LE": 24}.get(corpus["encoding"])
+                    if corpus["sample_rate"] != args.rate or depth is None:
                         errors.append(f"{manifest}: unexpected rate or encoding")
-                    expected.update(entries)
+                    expected.update({file: (row, depth) for file, row in entries.items()})
                     if found != set(entries):
                         errors.append(f"{path}: inventory mismatch {sorted(map(str, found ^ set(entries)))}")
                 except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -268,14 +269,14 @@ def verify(paths, args):
     for path in sorted(files):
         try:
             rate, bits, channels = read_wav(path)
-            row = expected.get(path)
+            row, expected_bits = expected.get(path, (None, None))
             stem = path.name.startswith("music_120_stem_")
             loop = args.loop or stem or path.stem.lower().startswith("loop_") or bool(row and row["loop"])
             result = measure(str(path), channels, rate, bits, loop, args)
             if row:
                 if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
                     result["errors"].append("manifest SHA-256")
-                if (len(channels), len(channels[0]), bits) != (row["channels"], row["frames"], 24):
+                if (len(channels), len(channels[0]), bits) != (row["channels"], row["frames"], expected_bits):
                     result["errors"].append("manifest channels, frames or bits")
             if stem and row:
                 if (rate, len(channels), len(channels[0])) != (48000, 2, 384000):

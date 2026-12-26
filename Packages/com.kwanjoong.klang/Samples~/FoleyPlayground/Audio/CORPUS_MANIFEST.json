@@ -2,11 +2,9 @@
   "title": "Klang Foley Playground",
   "license": "CC0-1.0",
   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "provenance": "Original procedural synthesis and score. No external recordings or samples.",
-  "generator": "tools/generate_corpus.py",
-  "generator_license": "MIT",
+  "provenance": "Edited microphone recordings from Freesound HQ Vorbis previews, VS Chamber Orchestra 2 Community Edition and Versilian Community Sample Library. Original music arrangement. The source hashes cover the downloaded Ogg or WAV files before editing.",
   "sample_rate": 48000,
-  "encoding": "PCM_S24LE",
+  "encoding": "PCM_S16LE",
   "music": {
     "bpm": 120,
     "beats_per_bar": 4,
@@ -18,407 +16,1114 @@
       "chords",
       "melody"
     ],
-    "unity_mix_lufs": -16
+    "unity_mix_lufs": -16,
+    "key": "C major"
   },
   "assets": [
     {
       "file": "foot_wood_01.wav",
-      "frames": 29760,
+      "frames": 24000,
       "channels": 1,
       "loop": false,
-      "sha256": "a005edcbb080a0043ec99540b049835cc87315bdae65b36cc31f424c1593b967"
+      "sha256": "fcd6580c21aa297223f23cff59c9ee3d9d63961e81b45830ed77161b2e0b4f71",
+      "sources": [
+        "FS331447"
+      ]
     },
     {
       "file": "foot_wood_02.wav",
-      "frames": 29760,
+      "frames": 24000,
       "channels": 1,
       "loop": false,
-      "sha256": "25adf79336fb23f75588c44760fc3e4b0fc372a3e71001e0c062d3ce6c76f5ab"
+      "sha256": "45bd92f9b2c604b463c992f0e6f5c2b67a21512d0e08676f16a726b6fe77b54e",
+      "sources": [
+        "FS331447"
+      ]
     },
     {
       "file": "foot_wood_03.wav",
-      "frames": 29760,
+      "frames": 23995,
       "channels": 1,
       "loop": false,
-      "sha256": "6c2302079897ca4fb71180f712f317c25373427d811e85c704dac84b02601e2c"
+      "sha256": "f2baa59455560c98a1a12153760b3b6b902a8d6b29d6c5f4733d3f0e3c9cce69",
+      "sources": [
+        "FS331447"
+      ]
     },
     {
       "file": "foot_wood_04.wav",
-      "frames": 29760,
+      "frames": 22854,
       "channels": 1,
       "loop": false,
-      "sha256": "15f1db4f9ccbb22f6b43a29233d1ee65592c99b1c6bc327cefcf75fcaa6a30f1"
+      "sha256": "74b485a0cfbb1850dd8cae4fad4eac79e39cc945ca02588ab3d9b279f98b168b",
+      "sources": [
+        "FS331447"
+      ]
     },
     {
       "file": "foot_stairs_01.wav",
-      "frames": 38880,
+      "frames": 25647,
       "channels": 1,
       "loop": false,
-      "sha256": "71650a8b66d79f77f9ceca6439f9f8f8e0a39c5d75c4d111bf1d010476b05f5d"
+      "sha256": "0e7bbbfe1149329ebed981450c6b4ecc646f7cf9ca4b583ef4a3e105307fc77d",
+      "sources": [
+        "FS649241"
+      ]
     },
     {
       "file": "foot_stairs_02.wav",
-      "frames": 38880,
+      "frames": 25902,
       "channels": 1,
       "loop": false,
-      "sha256": "c3edc0189392519bf328f3afaa2f890fc1ff4251b81b2f9418f12399f05032fe"
+      "sha256": "a5d38c8848c18cd44b70b814693a33c2159ab0d77715b35c16e40c18d67877bb",
+      "sources": [
+        "FS649241"
+      ]
     },
     {
       "file": "foot_stairs_03.wav",
-      "frames": 38880,
+      "frames": 25611,
       "channels": 1,
       "loop": false,
-      "sha256": "5bf4e6ac8686ffd52cc2cf66a23bdf1bbd45a4916794e483a96823fd244552f4"
+      "sha256": "d018ddce4cb4c139633f1d9b889bb59d9fb145dde3410421a968b8a42819dc33",
+      "sources": [
+        "FS649241"
+      ]
     },
     {
       "file": "foot_stairs_04.wav",
-      "frames": 38880,
+      "frames": 25464,
       "channels": 1,
       "loop": false,
-      "sha256": "dd391a9246d95e814698b9cfc652c91eb832c1b63c409614fa3ffdc75adace51"
+      "sha256": "d516a5851287588bb0fa0964ce6fa7cbfbef573730e9eee443cae323d81453cd",
+      "sources": [
+        "FS649241"
+      ]
     },
     {
       "file": "foot_grass_01.wav",
-      "frames": 29760,
+      "frames": 21120,
       "channels": 1,
       "loop": false,
-      "sha256": "5db5d3f3f97e3978aa9fe43ca7481708d86e4875a5e9b4a75c1e99a60347ad7e"
+      "sha256": "25ae9957ef943f9bafb32c36996e40af95c9c4b6508da85d31cc7d8b1cd4edea",
+      "sources": [
+        "FS149233"
+      ]
     },
     {
       "file": "foot_grass_02.wav",
-      "frames": 29760,
+      "frames": 21120,
       "channels": 1,
       "loop": false,
-      "sha256": "7d5686cdaaec0d60e73f5f8fb07ebcb073075d22eecc3f20ee9f89348bf8a155"
+      "sha256": "84a75a5b93e383488d7f3955efa5b7e616557054d7074a9f91a11a7f2817e373",
+      "sources": [
+        "FS149233"
+      ]
     },
     {
       "file": "foot_grass_03.wav",
-      "frames": 29760,
+      "frames": 21120,
       "channels": 1,
       "loop": false,
-      "sha256": "c1999b0f07ac27ba41fef08eae424719cc489469ede998e2ca5a9d2c907997dd"
+      "sha256": "d5893ba3fef02de096ed96274e9992ecbb2cb009a028baa9f4594498a1018b8f",
+      "sources": [
+        "FS149233"
+      ]
     },
     {
       "file": "foot_grass_04.wav",
-      "frames": 29760,
+      "frames": 21120,
       "channels": 1,
       "loop": false,
-      "sha256": "4f51aa7ade65c0387baa6c43f33e219e9873475f7db74e20513cee7c7f9738f2"
+      "sha256": "e6cc22d230ee0735a6aae798f53b9ca47f38f1f58503785904ef30dfa0ed734e",
+      "sources": [
+        "FS149233"
+      ]
     },
     {
       "file": "foot_gravel_01.wav",
-      "frames": 29760,
+      "frames": 23005,
       "channels": 1,
       "loop": false,
-      "sha256": "65d21c66ec85d9293430d1bd205224ae3a67cdd235692cb5eca266482822acc0"
+      "sha256": "6ee96667f4282a6aab0d0de3af6576e855114573dca4c6316445c9e2dcea9f86",
+      "sources": [
+        "FS166511",
+        "FS625684"
+      ]
     },
     {
       "file": "foot_gravel_02.wav",
-      "frames": 29760,
+      "frames": 22409,
       "channels": 1,
       "loop": false,
-      "sha256": "23def6a94f28088edecf7d9f9d2efea94571ce834425216ce520b7ba28a036e1"
+      "sha256": "96bfd511adb9551fa95c9994b7a64ea8147ae269626c46c33df9c8b43bc048c4",
+      "sources": [
+        "FS166510",
+        "FS625684"
+      ]
     },
     {
       "file": "foot_gravel_03.wav",
-      "frames": 29760,
+      "frames": 22634,
       "channels": 1,
       "loop": false,
-      "sha256": "a942aca818faaccc719e4e94919c5aae4c4a7357e566d1238800c9bc40137c26"
+      "sha256": "f8f07a56e5adf37ca77f2762d61d64fbe4f7a9b36163474362b66fcdbfd5cea3",
+      "sources": [
+        "FS223154",
+        "FS625684"
+      ]
     },
     {
       "file": "foot_gravel_04.wav",
-      "frames": 29760,
+      "frames": 23055,
       "channels": 1,
       "loop": false,
-      "sha256": "e49af25269cb5375fb59e1caef575c4f13bdf692d184761b4e168c8a04fae492"
+      "sha256": "54872d14b35b627750fd582bb81de31d07a3882410b1d5ba1e7e9bce1012a9e0",
+      "sources": [
+        "FS223153",
+        "FS625684"
+      ]
     },
     {
       "file": "foot_concrete_01.wav",
-      "frames": 29760,
+      "frames": 19178,
       "channels": 1,
       "loop": false,
-      "sha256": "c6d4dfc4b02eb5836acf36ce865bd27cdf8827922f8e1a0cb0274731568eb76d"
+      "sha256": "2061ee2c23b090ff271b0ff19d7885fdd73b985137882180ca7ddcf52894412c",
+      "sources": [
+        "FS205748"
+      ]
     },
     {
       "file": "foot_concrete_02.wav",
-      "frames": 29760,
+      "frames": 19088,
       "channels": 1,
       "loop": false,
-      "sha256": "379a0b318b565928af5f3a87fc3ae4a50838b2d9feee5c5fe70a74addacb94c4"
+      "sha256": "13127e6f15831277907351f072c0d1d46131b3637182a8b91d9d065935de7167",
+      "sources": [
+        "FS205748"
+      ]
     },
     {
       "file": "foot_concrete_03.wav",
-      "frames": 29760,
+      "frames": 20008,
       "channels": 1,
       "loop": false,
-      "sha256": "09f992c4e6d3b94acea04cc706dc16c58800855779c06073461b0b3741a30f7b"
+      "sha256": "cdc3cc77019b3849c0297307b279409090a0cbb4733a4d9931e9af5132521852",
+      "sources": [
+        "FS205748"
+      ]
     },
     {
       "file": "foot_concrete_04.wav",
-      "frames": 29760,
+      "frames": 19590,
       "channels": 1,
       "loop": false,
-      "sha256": "719a1b9c9836bd6fec21990be463cb843db5e71f98926557c1a13a8b1484c83e"
+      "sha256": "5cfe4f1cff610ae2fd70620333878bad5ec6ec0b0c62d4e5eb9ce56783133386",
+      "sources": [
+        "FS205748"
+      ]
     },
     {
       "file": "foot_puddle_01.wav",
-      "frames": 38880,
+      "frames": 22796,
       "channels": 1,
       "loop": false,
-      "sha256": "2a35bd3a1d826e6597f66134638654b643eacc11053a55d5211ed0b8a053deb2"
+      "sha256": "925727d7cad15cfa46af4ddd1d6709ce3e056a16627f471cc4e1042f760b948b",
+      "sources": [
+        "FS454623"
+      ]
     },
     {
       "file": "foot_puddle_02.wav",
-      "frames": 38880,
+      "frames": 23026,
       "channels": 1,
       "loop": false,
-      "sha256": "e5dce8b68a64a109aab6f385ec977c603744b7c9dbd5105de8c9c389c4e6b598"
+      "sha256": "f6ededbaed5c0f055b3e1462b569c29572de1daa8e97a7f238efeb32e2ecd20d",
+      "sources": [
+        "FS454623"
+      ]
     },
     {
       "file": "foot_puddle_03.wav",
-      "frames": 38880,
+      "frames": 23520,
       "channels": 1,
       "loop": false,
-      "sha256": "ab7b41fe1a515c50219c557fab9741831a5ecf3bc9b3e81b5c9474ea29ca521e"
+      "sha256": "dfabd2aa3657fc8f551696b2f71feb240b0c7d957db2a27875796ea060e404dc",
+      "sources": [
+        "FS454623"
+      ]
     },
     {
       "file": "foot_puddle_04.wav",
-      "frames": 38880,
+      "frames": 23159,
       "channels": 1,
       "loop": false,
-      "sha256": "9948d5f013282b2c476440b4d81e6af0c5a7c85b3d62dbb543e2e995596dedd4"
+      "sha256": "bc67306696e73bb224559c4c9552fc239d4d8a925b54d40416d6316520280940",
+      "sources": [
+        "FS454623"
+      ]
     },
     {
       "file": "hit_bald_slap_01.wav",
-      "frames": 31200,
+      "frames": 26521,
       "channels": 1,
       "loop": false,
-      "sha256": "957b3b22a890831097674cd98251a664a2669a3321ab250edccf072ad15ef416"
+      "sha256": "bd37927be50d2576f8e4858590c606a098a64260d2974e99e07b60f6381b6964",
+      "sources": [
+        "FS346931"
+      ]
     },
     {
       "file": "hit_bald_slap_02.wav",
-      "frames": 31200,
+      "frames": 26155,
       "channels": 1,
       "loop": false,
-      "sha256": "a497e9c6570d7203e70b65b274776733ab1ffafa7729e396bdb56fc7ae780261"
+      "sha256": "cdee6b2278eb0af0856df88f523a4f25c4b3b9f33fae8361d7589d3a064d00ed",
+      "sources": [
+        "FS346931"
+      ]
     },
     {
       "file": "hit_bald_slap_03.wav",
-      "frames": 31200,
+      "frames": 26602,
       "channels": 1,
       "loop": false,
-      "sha256": "b3bcce4e2d2aaab36992de4bcfb2a2f6850600a35362646b3d0cc1bc8e949672"
+      "sha256": "0cd77282abc53b300ffdadc7639162664923718fbd3ff276389be2fc7ed790d8",
+      "sources": [
+        "FS346931"
+      ]
     },
     {
       "file": "hit_enamel_pot_01.wav",
-      "frames": 105600,
+      "frames": 48787,
       "channels": 1,
       "loop": false,
-      "sha256": "231b7accfe85aa53466c3b056908a734d6ce0e84c0dcdf351cf7aae39cfa01b5"
+      "sha256": "854b1eb1a5e946473a53f9faa837193bc5010f70dfd348a1565264575c1c0e05",
+      "sources": [
+        "FS272244"
+      ]
     },
     {
       "file": "hit_enamel_pot_02.wav",
-      "frames": 105600,
+      "frames": 56663,
       "channels": 1,
       "loop": false,
-      "sha256": "672ee681acd7aa04981aec1e69727cd1ecdffb8a6b0309a8b84aa6ffc2307871"
+      "sha256": "6d6b927f1405029df4e14ceba833d7b999c3bf06c6969c2685f08d1cbad90c20",
+      "sources": [
+        "FS272244"
+      ]
     },
     {
       "file": "hit_enamel_pot_03.wav",
-      "frames": 105600,
+      "frames": 71776,
       "channels": 1,
       "loop": false,
-      "sha256": "fba320a7564bdce7d91a24d313f76f45eedbe327cf3041d342f31997fccdc8a9"
+      "sha256": "dc47acab237cdb985d286571fb2b45e074c432a94cf6d4d199b537ca6785b104",
+      "sources": [
+        "FS272244"
+      ]
     },
     {
       "file": "hit_hard_hat_01.wav",
-      "frames": 31200,
+      "frames": 11692,
       "channels": 1,
       "loop": false,
-      "sha256": "e04d546dcfa9db7390d7607042567378352902ed7ded3b098cc530932eb5311a"
+      "sha256": "79c913fd2ea43f09db501c3f1a9a2a84a486d84dcc7f221b428a02710b23a4d3",
+      "sources": [
+        "FS829233"
+      ]
     },
     {
       "file": "hit_hard_hat_02.wav",
-      "frames": 31200,
+      "frames": 17106,
       "channels": 1,
       "loop": false,
-      "sha256": "7e7f75be8e26486fd46bf3cb5abb192f6256477cf37e8f669f0f01156e0d17e8"
+      "sha256": "65cec06b45d0bb2351590b0c592aa4e9daf339ac3bd1ed1013f2729f52dd4b3f",
+      "sources": [
+        "FS829233"
+      ]
     },
     {
       "file": "hit_hard_hat_03.wav",
-      "frames": 31200,
+      "frames": 7719,
       "channels": 1,
       "loop": false,
-      "sha256": "6b5d3225934f948399eed57ffafbb714c3915aefe943b48d3d9074a93cfa7925"
+      "sha256": "7033d3785cd61b799a1741e169166e178a834753e4644b8aeb9fe948eb3a648d",
+      "sources": [
+        "FS829233"
+      ]
     },
     {
       "file": "hit_colander_01.wav",
-      "frames": 56160,
+      "frames": 43878,
       "channels": 1,
       "loop": false,
-      "sha256": "eb0d9319f561d8eb288c2690c4e9930a1fdf2b5ee6dba5819dcfe4b2c97a3fe4"
+      "sha256": "e08221d7c913c0e2c85f75501a02e926e148ec9757785a6e437bf70bd254c846",
+      "sources": [
+        "FS161124"
+      ]
     },
     {
       "file": "hit_colander_02.wav",
-      "frames": 56160,
+      "frames": 59380,
       "channels": 1,
       "loop": false,
-      "sha256": "afd8d34579d17f7a6b3caaaab992148e00174b80d49aedc57830268b0da49c35"
+      "sha256": "ab40636e7000022b5d0dc9bfa309f14c06a87d63f0e1c0642babd18316a598b3",
+      "sources": [
+        "FS161124"
+      ]
     },
     {
       "file": "hit_colander_03.wav",
-      "frames": 56160,
+      "frames": 78666,
       "channels": 1,
       "loop": false,
-      "sha256": "badf7c641829eaa978aa08cd4c11175a7fbcde7c009a47fe09d3d37752f43679"
+      "sha256": "31c98fc022d789a61bd0005b7d2c0fc9d272d66d5e32de3b384d004d889f75f3",
+      "sources": [
+        "FS161124"
+      ]
     },
     {
       "file": "hit_plunger_pop_01.wav",
-      "frames": 31200,
+      "frames": 18372,
       "channels": 1,
       "loop": false,
-      "sha256": "26c07a7caf3e4f6c02c0ff902f782be93f6f4fcdc01b4c8444a1d3dbcf2085c3"
+      "sha256": "5f2be5821a8eb25d53078a1ccf07109a3968421b57685834a431be2cf0a6766b",
+      "sources": [
+        "FS342815"
+      ]
     },
     {
       "file": "hit_plunger_pop_02.wav",
-      "frames": 31200,
+      "frames": 20157,
       "channels": 1,
       "loop": false,
-      "sha256": "ab43e1900e911177b5f9aef8451edf3d4dbee16c7d41c69328a3f147b8fe82de"
+      "sha256": "8335e25e6194e4bc33d2cef2827d8d6014f6175bd4d9ca458ed5fd64db391dc6",
+      "sources": [
+        "FS342815"
+      ]
     },
     {
       "file": "hit_plunger_pop_03.wav",
-      "frames": 31200,
+      "frames": 18348,
       "channels": 1,
       "loop": false,
-      "sha256": "e30f2df5992804e8b77445bd8c5c8e96637fd71c65eaaa50076c4a47db173188"
+      "sha256": "b94ed2ec6ae3c5fe35efc5efa630587092fb26ad05c36ce8859f0fecba1e6ac2",
+      "sources": [
+        "FS342815"
+      ]
     },
     {
       "file": "hit_wood_plank_01.wav",
-      "frames": 31200,
+      "frames": 13685,
       "channels": 1,
       "loop": false,
-      "sha256": "3a046dd7d1f906a79189fa4d89983fa5d33e2fce0afc67d2ff01ab7a4e918b4a"
+      "sha256": "9dc06ec0ebbb0aab466573265d3cf9ca45161c225d4f381a159a352b4f828e31",
+      "sources": [
+        "FS103998",
+        "FS537755"
+      ]
     },
     {
       "file": "hit_wood_plank_02.wav",
-      "frames": 31200,
+      "frames": 13824,
       "channels": 1,
       "loop": false,
-      "sha256": "c3a97a426f263f4fb7cd19c54eca8a6f3d7a584c35eab29cbc33dc5a4f4acfb2"
+      "sha256": "b69775d8c963c28e4869b117c27d8168c4cdf3675842935b1f6655b9cf922b01",
+      "sources": [
+        "FS103998",
+        "FS537755"
+      ]
     },
     {
       "file": "hit_wood_plank_03.wav",
-      "frames": 31200,
+      "frames": 24850,
       "channels": 1,
       "loop": false,
-      "sha256": "46a1066786d1a8a0833f4ce5ca62414020f3ea6481c2585ba0adeb904bb07008"
+      "sha256": "8f95455fad92ad6358243cc78c0fcfea283cbfc242e80e4d6f87fab5a5dc8c17",
+      "sources": [
+        "FS103998",
+        "FS537755"
+      ]
     },
     {
       "file": "hit_glass_clink_01.wav",
-      "frames": 74400,
+      "frames": 60126,
       "channels": 1,
       "loop": false,
-      "sha256": "c7c4810cdebc6a5444f49c94a2b9be0d295cfad9544a0f84576cf837b1144eb6"
+      "sha256": "2d6200ae2b68b3721aad008d34619456b7c76ff7fc6a0b4ce6364cba048d6580",
+      "sources": [
+        "FS870719"
+      ]
     },
     {
       "file": "hit_glass_clink_02.wav",
-      "frames": 74400,
+      "frames": 59773,
       "channels": 1,
       "loop": false,
-      "sha256": "c56b3094300fa659480aedd1fa9f1c19e28ae8ac4243419e9b3ce2d95a1dbba0"
+      "sha256": "b1ede3530ada3e4631ee6612e46e1324897bfbdb2120bd0c90cd1a9a6562c6f5",
+      "sources": [
+        "FS870719"
+      ]
     },
     {
       "file": "hit_glass_clink_03.wav",
-      "frames": 74400,
+      "frames": 60353,
       "channels": 1,
       "loop": false,
-      "sha256": "f85d7e0314b8f27b642dc87d79738b28790c8fb585c81d36986cb88d79986cb1"
+      "sha256": "da287402e3002fc49be2bb373b988f91423bbcff004e87809cf30154b5d6bf82",
+      "sources": [
+        "FS870719"
+      ]
     },
     {
       "file": "hit_cloth_thump_01.wav",
-      "frames": 31200,
+      "frames": 25182,
       "channels": 1,
       "loop": false,
-      "sha256": "655248e8dad86340826c4f9a4ad549c2f6b2eb21c26952d841e7bcc4e994bc0d"
+      "sha256": "961429c43f68f6764b67b5680477b35189c55f1fe345d75439fb96dd82d6c557",
+      "sources": [
+        "FS388031"
+      ]
     },
     {
       "file": "hit_cloth_thump_02.wav",
-      "frames": 31200,
+      "frames": 28226,
       "channels": 1,
       "loop": false,
-      "sha256": "e6f6166898a6eeea5a70c2f72f51adc0eb539da738b7371c51a978d57af670cc"
+      "sha256": "eb92d3e7450ddbf1c8e326396c8565d00228f0bb081ca26e186ec4f92d0fb518",
+      "sources": [
+        "FS388035"
+      ]
     },
     {
       "file": "hit_cloth_thump_03.wav",
-      "frames": 31200,
+      "frames": 31171,
       "channels": 1,
       "loop": false,
-      "sha256": "990c2d4072451b850caa7a00bd56df68661dd8b3399860455ade1ce451fbc079"
+      "sha256": "f3c0331bfe984c710547b86b6cba66ef2fedc73f4a8380b0599ac61a46e0ce48",
+      "sources": [
+        "FS388021"
+      ]
     },
     {
       "file": "loop_wood_scrape.wav",
-      "frames": 192000,
+      "frames": 106560,
       "channels": 1,
       "loop": true,
-      "sha256": "45559785f93814e6540a59e0110ac9fc4e697403d1bc2105d00b2753f3e16404"
+      "sha256": "fd4a24e0502a02996c50934af404b5ea5803fa836ea2c760a098b96da0513f3f",
+      "sources": [
+        "FS104013"
+      ]
     },
     {
       "file": "loop_rope_creak.wav",
-      "frames": 192000,
+      "frames": 288000,
       "channels": 1,
       "loop": true,
-      "sha256": "ec858fbd1f042293e3fb1130cb8b791414b5e8b0d0f585b985395a819e98fe29"
+      "sha256": "f22efde171d26b0bdf1daa6f68bf98e9a289d4975b06b55c4f1874df8bba1c5d",
+      "sources": [
+        "FS231438"
+      ]
     },
     {
       "file": "loop_water_flow.wav",
-      "frames": 192000,
+      "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "b6f8666480a81fe51d7392a3e90f31976894fbd9fe3da2a6c69e4d29160a724c"
+      "sha256": "3f7487a1ac2904f6f66d0c574ca7706ac36a607857917c9678a93adaa79115cd",
+      "sources": [
+        "FS703167"
+      ]
     },
     {
       "file": "loop_room_tone_warm.wav",
-      "frames": 192000,
+      "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "d9ca142dd7746f779758487cfdd940f2f690c296ecee66eeeb1358c71b334cce"
+      "sha256": "56a9b03ae9f03ea993efb8f6f39e278a3ba715259e2c95e5391a845ef18f3bcb",
+      "sources": [
+        "FS744447"
+      ]
     },
     {
       "file": "music_120_stem_bass.wav",
       "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "6744b392f8c566f65b410f556c3d5853d6cda92e3d65c60c2c2ac17cbf394240"
+      "sha256": "a785556f206cd529e0045bc5ba6c49f8f8de3e4ae2d11b45ffb23bdb5e592df7",
+      "sources": [
+        "BKCtbss_Pizz_A1_v1_rr1.wav",
+        "BKCtbss_Pizz_A1_v1_rr2.wav",
+        "BKCtbss_Pizz_C1_v1_rr1.wav",
+        "BKCtbss_Pizz_C1_v1_rr2.wav",
+        "BKCtbss_Pizz_D1_v1_rr1.wav",
+        "BKCtbss_Pizz_D1_v1_rr2.wav",
+        "BKCtbss_Pizz_G0_v1_rr2.wav"
+      ]
     },
     {
       "file": "music_120_stem_drums.wav",
       "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "3bebdfcbf5edb9c7677111076eb309a94128d0330c9f1896286a2e493aedb0f8"
+      "sha256": "5a96ca995aa884632c43c50d1ae1e83fcb95855f460c69e810e66303a33dc56f",
+      "sources": [
+        "Claves1_Hit_v1_rr1_Mid.wav",
+        "Conga_HitFM_v2_rr1_Sum.wav",
+        "Conga_HitFM_v2_rr2_Sum.wav",
+        "Conga_HitN_v2_rr1_Sum.wav",
+        "Conga_HitN_v2_rr2_Sum.wav",
+        "HDrumL_HitMuted_v2_rr1_Sum.wav",
+        "HDrumL_HitMuted_v2_rr2_Sum.wav",
+        "LShaker_Shake1D_rr2_Mid.wav",
+        "LShaker_Shake1D_rr3_Mid.wav",
+        "LShaker_Shake1U_rr1_Mid.wav",
+        "LShaker_Shake1U_rr4_Mid.wav"
+      ]
     },
     {
       "file": "music_120_stem_chords.wav",
       "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "20bacdbed23f98cf5fbcf3b945748ba58ef347dec7b4cf760f3ba7de44fab4b5"
+      "sha256": "244b6f148acea4ad44ecde3e06f36d81a2a8ffc55d7070e403fba0a15b2db270",
+      "sources": [
+        "JHPiano_NoSus_Close_A#3_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_C4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_D4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_E3_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_E4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_F#3_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_F#4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_G#3_vl2_rr1.wav"
+      ]
     },
     {
       "file": "music_120_stem_melody.wav",
       "frames": 384000,
       "channels": 2,
       "loop": true,
-      "sha256": "a29eace06a5bcfffbeabb8ecddadd2854c8d64d03fbd1c13eb82ddda9a8e2974"
+      "sha256": "e41dd2a13e27ff1ba2a50fed2d5d6e62c42a40de6dca33ad69d9dad84abebe14",
+      "sources": [
+        "LLVln_Pizz_A4_f_RR1.wav",
+        "LLVln_Pizz_A4_f_RR2.wav",
+        "LLVln_Pizz_C5_f_RR1.wav",
+        "LLVln_Pizz_C5_f_RR2.wav",
+        "LLVln_Pizz_E5_f_RR1.wav",
+        "LLVln_Pizz_E5_f_RR2.wav",
+        "LLVln_Pizz_G4_f_RR1.wav",
+        "LLVln_Pizz_G4_f_RR2.wav",
+        "Vibes_soft_B3_v2_rr1_Main.wav",
+        "Vibes_soft_D4_v2_rr1_Main.wav",
+        "Vibes_soft_F4_v2_rr1_Main.wav",
+        "Vibes_soft_G3_v2_rr1_Main.wav"
+      ]
     },
     {
       "file": "music_120_stinger_win.wav",
-      "frames": 112800,
+      "frames": 103200,
       "channels": 2,
       "loop": false,
-      "sha256": "840168cb203872fc8f0de225b44d3eae64f041e03571d20ed17883614d7fef59"
+      "sha256": "81f17a07f0a49cd4f7ad8224747c928c081340cdcbf17d886b336c6dfb0c225b",
+      "sources": [
+        "BKCtbss_Pizz_A1_v1_rr1.wav",
+        "BKCtbss_Pizz_C1_v1_rr1.wav",
+        "BKCtbss_Pizz_C1_v1_rr2.wav",
+        "Claves1_Hit_v1_rr1_Mid.wav",
+        "Conga_HitFM_v2_rr1_Sum.wav",
+        "Conga_HitN_v2_rr1_Sum.wav",
+        "HDrumL_HitMuted_v2_rr1_Sum.wav",
+        "JHPiano_NoSus_Close_C4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_D4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_E3_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_F#4_vl2_rr1.wav",
+        "JHPiano_NoSus_Close_G#3_vl2_rr1.wav",
+        "LLVln_Pizz_A4_f_RR1.wav",
+        "LLVln_Pizz_C5_f_RR1.wav",
+        "LLVln_Pizz_E5_f_RR1.wav",
+        "LLVln_Pizz_G4_f_RR1.wav",
+        "Vibes_soft_A4_v2_rr1_Main.wav",
+        "Vibes_soft_B3_v2_rr1_Main.wav",
+        "Vibes_soft_F4_v2_rr1_Main.wav",
+        "Vibes_soft_G3_v2_rr1_Main.wav"
+      ]
     }
-  ]
+  ],
+  "sources": {
+    "BKCtbss_Pizz_A1_v1_rr1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "c88e632ac4f716d4e85112d6ea5bbe2d27d67019296787c25d27178a9e5f18ac"
+    },
+    "BKCtbss_Pizz_A1_v1_rr2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr2.wav",
+      "license": "CC0-1.0",
+      "sha256": "e7aaefac5eb3986fcec86040e1f7310e84ea38be5d13abe2b3de101c41f43b2b"
+    },
+    "BKCtbss_Pizz_C1_v1_rr1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "5591160a867b21ba193d601390c9e1f35ec8d5deb0de686a410d25a98a103b06"
+    },
+    "BKCtbss_Pizz_C1_v1_rr2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr2.wav",
+      "license": "CC0-1.0",
+      "sha256": "d880b29cafc4b537a5097c9b65a7e20d1be15d60efaf7ceb15e20517b6ad455b"
+    },
+    "BKCtbss_Pizz_D1_v1_rr1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "c4db29ae6949cb6c0d24201bb444c1d5b3806505bae47785cb199f5f0f4f02d2"
+    },
+    "BKCtbss_Pizz_D1_v1_rr2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr2.wav",
+      "license": "CC0-1.0",
+      "sha256": "4f17f7c828a9d9123c8c6498a27aa6b7a2772a5b937183f3d622f41f56ce21ce"
+    },
+    "BKCtbss_Pizz_G0_v1_rr2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_G0_v1_rr2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_G0_v1_rr2.wav",
+      "license": "CC0-1.0",
+      "sha256": "805a41b3a153a8601c9308a106c33604030ff7f3c0c944a92b25663a1baa7873"
+    },
+    "Claves1_Hit_v1_rr1_Mid.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Claves/Claves1_Hit_v1_rr1_Mid.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Claves/Claves1_Hit_v1_rr1_Mid.wav",
+      "license": "CC0-1.0",
+      "sha256": "19379cc794b9e50d4dc55200238e27091bedab63b7370eb625490c7a96631b34"
+    },
+    "Conga_HitFM_v2_rr1_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Conga/Conga_HitFM_v2_rr1_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitFM_v2_rr1_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "1a24a11a7dae6fdc05405a706768a5b6d96ad534c95bee5d451aa49eedd84855"
+    },
+    "Conga_HitFM_v2_rr2_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Conga/Conga_HitFM_v2_rr2_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitFM_v2_rr2_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "f1d21c33c0cf8a5f22c18376c4bae481345b12177a243fc5571591ef7d29b51b"
+    },
+    "Conga_HitN_v2_rr1_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Conga/Conga_HitN_v2_rr1_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitN_v2_rr1_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "13d322c0e7a830cdbcbdc5a6e05566dfe3f5a073b7b82a3262d3f6fc10f96764"
+    },
+    "Conga_HitN_v2_rr2_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Conga/Conga_HitN_v2_rr2_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitN_v2_rr2_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "4f52f6619fd12d1d0e1e942e67cdf77fcad06fef6de44eba8bab6df99ade4acd"
+    },
+    "FS103998": {
+      "author": "RutgerMuller",
+      "title": "Wood_Knocks.aif",
+      "url": "https://freesound.org/people/RutgerMuller/sounds/103998/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/103/103998_179538-hq.ogg",
+      "sha256": "aec2e18a4976154142b22a4e884a0451b437c60d58ee5bd988345b5ccda07533"
+    },
+    "FS104013": {
+      "author": "RutgerMuller",
+      "title": "Wood Plank Scraping Close-Mic Long.aif",
+      "url": "https://freesound.org/people/RutgerMuller/sounds/104013/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/104/104013_179538-hq.ogg",
+      "sha256": "37e2342c4b2c260c83a570da67dc9a79100b0f93e796e4accc86d48083e97b02"
+    },
+    "FS149233": {
+      "author": "conleec",
+      "title": "FOLEY_Footsteps_Grass_001.wav",
+      "url": "https://freesound.org/people/conleec/sounds/149233/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/149/149233_221578-hq.ogg",
+      "sha256": "33f4d693a461bf83c32272022eb500d2c31cbe95ffb1d016c8c11c8c16b31e80"
+    },
+    "FS161124": {
+      "author": "reelworldstudio",
+      "title": "Bing!.wav",
+      "url": "https://freesound.org/people/reelworldstudio/sounds/161124/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/161/161124_2750714-hq.ogg",
+      "sha256": "6aef3cc2f72265b3fcc4826cda857afe8e3c68ad806d2d5a40b682528f9ebaef"
+    },
+    "FS166510": {
+      "author": "Yoyodaman234",
+      "title": "dirt/gravel footstep 2",
+      "url": "https://freesound.org/people/Yoyodaman234/sounds/166510/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/166/166510_2792951-hq.ogg",
+      "sha256": "29b9c5dec26b3eec022dd9252c329edb0f06b0231d362e6b780eb587b4c7235b"
+    },
+    "FS166511": {
+      "author": "Yoyodaman234",
+      "title": "dirt/gravel footstep 1",
+      "url": "https://freesound.org/people/Yoyodaman234/sounds/166511/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/166/166511_2792951-hq.ogg",
+      "sha256": "741522f3314cb1892499045ddc4aa8989d40e03cd52d332e58b0295ef8c59bc6"
+    },
+    "FS205748": {
+      "author": "Yuval",
+      "title": "footsteps concrete",
+      "url": "https://freesound.org/people/Yuval/sounds/205748/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/205/205748_770707-hq.ogg",
+      "sha256": "5a8010ff098d0acb13f4fa7fe5e5b2de68f86acc142e3195fe2c007b90bf00ed"
+    },
+    "FS223153": {
+      "author": "Yoyodaman234",
+      "title": "dirt/gravel footstep 4",
+      "url": "https://freesound.org/people/Yoyodaman234/sounds/223153/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/223/223153_2792951-hq.ogg",
+      "sha256": "08845c2c1df01a46c66d1a672856ca1ae1adba177a75eb6d6b3377373ed6810e"
+    },
+    "FS223154": {
+      "author": "Yoyodaman234",
+      "title": "dirt/gravel footstep 3",
+      "url": "https://freesound.org/people/Yoyodaman234/sounds/223154/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/223/223154_2792951-hq.ogg",
+      "sha256": "5d96a4cac12f40ae956ca603422ac10dc6d425469f95a13aa1a94a0b18de6225"
+    },
+    "FS231438": {
+      "author": "6polnic",
+      "title": "hamp rope creaks",
+      "url": "https://freesound.org/people/6polnic/sounds/231438/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/231/231438_2016452-hq.ogg",
+      "sha256": "7c05b31887af10542e2cbdc3fe84a29bf3f60d610448bf3f1fbf52a7d670eeed"
+    },
+    "FS272244": {
+      "author": "spanrucker",
+      "title": "pan hit place down",
+      "url": "https://freesound.org/people/spanrucker/sounds/272244/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/272/272244_220835-hq.ogg",
+      "sha256": "d71178a78d06cff4c1fee6fa80013989c9287d035559a9a77d07343b28a6cd1c"
+    },
+    "FS331447": {
+      "author": "ralph.whitehead",
+      "title": "Walking On A Wooden Floor",
+      "url": "https://freesound.org/people/ralph.whitehead/sounds/331447/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/331/331447_1971023-hq.ogg",
+      "sha256": "0ab4aff2d01477507774bf025fcf111d529000d6e477b577ffa533789fc25d55"
+    },
+    "FS342815": {
+      "author": "ralph.whitehead",
+      "title": "Plunger Pop",
+      "url": "https://freesound.org/people/ralph.whitehead/sounds/342815/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/342/342815_1971023-hq.ogg",
+      "sha256": "f699d1c521f9259798a7ccf28ce57487fc82da2fbe1e6dd2e08a90676af96dd0"
+    },
+    "FS346931": {
+      "author": "dav0r",
+      "title": "Slap on Skin",
+      "url": "https://freesound.org/people/dav0r/sounds/346931/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/346/346931_1303681-hq.ogg",
+      "sha256": "05316cf0963ee943226c39d5801f4641ba320169b2f6f620e81ce70c2dcf3677"
+    },
+    "FS388021": {
+      "author": "saturdaysoundguy",
+      "title": "Big Pillow Hit.wav",
+      "url": "https://freesound.org/people/saturdaysoundguy/sounds/388021/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/388/388021_7280678-hq.ogg",
+      "sha256": "f95dab41f5ba5342c8d5fd1a9f752ad4cb3458f105f983324fc6886357dad90c"
+    },
+    "FS388031": {
+      "author": "saturdaysoundguy",
+      "title": "Medium Pillow Hit.wav",
+      "url": "https://freesound.org/people/saturdaysoundguy/sounds/388031/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/388/388031_7280678-hq.ogg",
+      "sha256": "d3bcb0ad3dc4a41d1aa761d546e45f0800d02b91dc43a0c80368a0e05584e0e0"
+    },
+    "FS388035": {
+      "author": "saturdaysoundguy",
+      "title": "Loud Pillow Hit 2.wav",
+      "url": "https://freesound.org/people/saturdaysoundguy/sounds/388035/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/388/388035_7280678-hq.ogg",
+      "sha256": "508f4056e7d591390b809d1c24cbe60e7554f9362fd5c941bc0a7dfc51b5c54c"
+    },
+    "FS454623": {
+      "author": "EricsSoundschmiede",
+      "title": "boots_water_step_creaky_dirt_gravel.wav",
+      "url": "https://freesound.org/people/EricsSoundschmiede/sounds/454623/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/454/454623_1106446-hq.ogg",
+      "sha256": "3877107776cd6675c538dc5c8966c251a33261a7a2e620398ea01a8261e67d84"
+    },
+    "FS537755": {
+      "author": "Tim_Verberne",
+      "title": "Wooden Planks 01.wav",
+      "url": "https://freesound.org/people/Tim_Verberne/sounds/537755/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/537/537755_4838691-hq.ogg",
+      "sha256": "cb0e52f6134ff60f02294e884970680b2b0422511fbbc435e3322a733cc72871"
+    },
+    "FS625684": {
+      "author": "simplysonicuk",
+      "title": "Gravel Footsteps",
+      "url": "https://freesound.org/people/simplysonicuk/sounds/625684/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/625/625684_4891417-hq.ogg",
+      "sha256": "f4bbe1b46069c7ddc7b1fce089be0bddaa9d79fe03633c64373b17a60fbbab95"
+    },
+    "FS649241": {
+      "author": "Fedor_Ogon",
+      "title": "steps on wooden stairs and floor 2.wav",
+      "url": "https://freesound.org/people/Fedor_Ogon/sounds/649241/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/649/649241_8111269-hq.ogg",
+      "sha256": "a0dd70ce2fa9e81c591e663caed794a7bc98b0c9257d09b59f7d21098a8b1aa3"
+    },
+    "FS703167": {
+      "author": "Funky_Audio",
+      "title": "WATRFlow_small stream babbling CU_Funky Audio_FASS.wav",
+      "url": "https://freesound.org/people/Funky_Audio/sounds/703167/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/703/703167_14953219-hq.ogg",
+      "sha256": "ec2859ac9e19800cbe3d73f38fb8512b367b8b8af7d4cc9b250741ddf7b92a96"
+    },
+    "FS744447": {
+      "author": "callmethefoo",
+      "title": "Soft Room Tone",
+      "url": "https://freesound.org/people/callmethefoo/sounds/744447/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/744/744447_14793871-hq.ogg",
+      "sha256": "ff2bf7764dbfc8d717708b7c1b64a48fc2bdefb76f377c4556c71a403ee5257e"
+    },
+    "FS829233": {
+      "author": "j1987",
+      "title": "plastic_bowl",
+      "url": "https://freesound.org/people/j1987/sounds/829233/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/829/829233_367313-hq.ogg",
+      "sha256": "7e83f738c6e52062a3476fe7815f664fccfef9fb729b05b420af5c0b9111293d"
+    },
+    "FS870719": {
+      "author": "CHallSmith",
+      "title": "Glasses Clink, Several Takes",
+      "url": "https://freesound.org/people/CHallSmith/sounds/870719/",
+      "license": "CC0-1.0",
+      "preview_url": "https://cdn.freesound.org/previews/870/870719_18412227-hq.ogg",
+      "sha256": "78dc466f75d4550d9a8e5912c153b05b46170cf07420e5c8a4f71daa2306dc9a"
+    },
+    "HDrumL_HitMuted_v2_rr1_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Frame Drum/HDrumL_HitMuted_v2_rr1_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v2_rr1_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "fb08d2a29537fb6da0852ad8318709b8cbc312633237ca969e6e8f95ab5ca075"
+    },
+    "HDrumL_HitMuted_v2_rr2_Sum.wav": {
+      "author": "Versilian Studios",
+      "title": "Membranophones/Struck Membranophones/Frame Drum/HDrumL_HitMuted_v2_rr2_Sum.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v2_rr2_Sum.wav",
+      "license": "CC0-1.0",
+      "sha256": "f9ed09653a870811a2f2843e0fa7fa860293a206629d47414bb7ae7039d3bcef"
+    },
+    "JHPiano_NoSus_Close_A#3_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_A#3_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_A%233_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "beac32193fe1d5ed0e8e33d2f526a232f9cd744557addf7c8c1932261a805847"
+    },
+    "JHPiano_NoSus_Close_C4_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_C4_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_C4_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "9c2020587943a86dec7a8b7178cdac1c254c4f3dfc016bb27acdef1af292827f"
+    },
+    "JHPiano_NoSus_Close_D4_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_D4_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_D4_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "583cc59c22286511ef2964520bfb256caadcc33fe21d2bad5b30b8e7e3cc18a0"
+    },
+    "JHPiano_NoSus_Close_E3_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_E3_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_E3_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "3fe1ebfe49e96a33909089284f4d3ca988e9c76578df3c59fb17a6f7e981dabe"
+    },
+    "JHPiano_NoSus_Close_E4_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_E4_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_E4_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "df2dcee59e5a5d4f8a816eec041e876eab901ac4aa60c408fe82f873cb292bb5"
+    },
+    "JHPiano_NoSus_Close_F#3_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_F#3_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_F%233_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "4a2b66d066aba3a0688421cdf3d168fa13fe91c62a42d7159f8084c8f1c99fd1"
+    },
+    "JHPiano_NoSus_Close_F#4_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_F#4_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_F%234_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "c296451071e80e936f4b582cd5e1133fe617f7f9a5ca396ad0144d72a3f6f2f5"
+    },
+    "JHPiano_NoSus_Close_G#3_vl2_rr1.wav": {
+      "author": "Versilian Studios",
+      "title": "Chordophones/Zithers/Grand Piano, Steinway B/NoSus/JHPiano_NoSus_Close_G#3_vl2_rr1.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_G%233_vl2_rr1.wav",
+      "license": "CC0-1.0",
+      "sha256": "6b518361c4db76e2ae996e5a3bf93fec3ee861da5f7973271b0fef7ca12edf94"
+    },
+    "LLVln_Pizz_A4_f_RR1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_A4_f_RR1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_A4_f_RR1.wav",
+      "license": "CC0-1.0",
+      "sha256": "bf68ed22022538e70f6b04098a03a224dc0acb7b35334bce3af0b3196bc24455"
+    },
+    "LLVln_Pizz_A4_f_RR2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_A4_f_RR2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_A4_f_RR2.wav",
+      "license": "CC0-1.0",
+      "sha256": "4d74eb16c8c55e983ff86c1a9cb20b58675278132d560ac582f4f337dd191e78"
+    },
+    "LLVln_Pizz_C5_f_RR1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_C5_f_RR1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_C5_f_RR1.wav",
+      "license": "CC0-1.0",
+      "sha256": "df52150f00c233e6d270d7c557d90e741ef856577571f3a875b2868a5047b6a0"
+    },
+    "LLVln_Pizz_C5_f_RR2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_C5_f_RR2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_C5_f_RR2.wav",
+      "license": "CC0-1.0",
+      "sha256": "28046880d71a116098059dceb98c4973926a3c2134325368eddcdbbf0b66ee52"
+    },
+    "LLVln_Pizz_E5_f_RR1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_E5_f_RR1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_E5_f_RR1.wav",
+      "license": "CC0-1.0",
+      "sha256": "5704be5d372702464b44fecf10669c8181001ffc9ad29f63397f3634405d2f07"
+    },
+    "LLVln_Pizz_E5_f_RR2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_E5_f_RR2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_E5_f_RR2.wav",
+      "license": "CC0-1.0",
+      "sha256": "b917c66686118628c23a997c7c25534644236d4ddf7df03ed6cbf3df9a22baae"
+    },
+    "LLVln_Pizz_G4_f_RR1.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_G4_f_RR1.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_G4_f_RR1.wav",
+      "license": "CC0-1.0",
+      "sha256": "006bd7c4ae323a1b2076895ca74350a3cd7e2c82acfef3fcb1fb1b6f601c40dd"
+    },
+    "LLVln_Pizz_G4_f_RR2.wav": {
+      "author": "Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell",
+      "title": "Strings/Solo Violin/Pizz/LLVln_Pizz_G4_f_RR2.wav",
+      "url": "https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_G4_f_RR2.wav",
+      "license": "CC0-1.0",
+      "sha256": "fed514fb316eda3691b2e11dd3ca89b9f64d28ca9863762fcfa609fefce8d475"
+    },
+    "LShaker_Shake1D_rr2_Mid.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Shaker, Large/LShaker_Shake1D_rr2_Mid.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1D_rr2_Mid.wav",
+      "license": "CC0-1.0",
+      "sha256": "e83a95d7f1f493246afc77c2709d8093112342486efa92150e6fcf0a345871cb"
+    },
+    "LShaker_Shake1D_rr3_Mid.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Shaker, Large/LShaker_Shake1D_rr3_Mid.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1D_rr3_Mid.wav",
+      "license": "CC0-1.0",
+      "sha256": "afd3562238b1ce31a39e07adc4eed0ca5b69e10d6275a7cb9c4be16b55d4f741"
+    },
+    "LShaker_Shake1U_rr1_Mid.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Shaker, Large/LShaker_Shake1U_rr1_Mid.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1U_rr1_Mid.wav",
+      "license": "CC0-1.0",
+      "sha256": "f6bbd4b897a18af5d567cf7925d402a8b854a8f31c1cf3c706f91bf96815b7c7"
+    },
+    "LShaker_Shake1U_rr4_Mid.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Shaker, Large/LShaker_Shake1U_rr4_Mid.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1U_rr4_Mid.wav",
+      "license": "CC0-1.0",
+      "sha256": "b07a454696598c9aed241e13af9383f5d160a760455f9b7b03ae46b634189619"
+    },
+    "Vibes_soft_A4_v2_rr1_Main.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_A4_v2_rr1_Main.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_A4_v2_rr1_Main.wav",
+      "license": "CC0-1.0",
+      "sha256": "fb507c5cb2f2023289fdf1384092f3c5e13f03a2b5b1c39f6792cc57aa77d58d"
+    },
+    "Vibes_soft_B3_v2_rr1_Main.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_B3_v2_rr1_Main.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_B3_v2_rr1_Main.wav",
+      "license": "CC0-1.0",
+      "sha256": "9d2466c4d3375f2eb24c57f17e15736052a5492d6c84b876c1d0a4997eea99a0"
+    },
+    "Vibes_soft_D4_v2_rr1_Main.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_D4_v2_rr1_Main.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_D4_v2_rr1_Main.wav",
+      "license": "CC0-1.0",
+      "sha256": "aa5626038a653de08057e1dae8a7160b12f2ce26c85a525bc545b8d14843ce80"
+    },
+    "Vibes_soft_F4_v2_rr1_Main.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_F4_v2_rr1_Main.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_F4_v2_rr1_Main.wav",
+      "license": "CC0-1.0",
+      "sha256": "76c2813ea1e87870dfbf3035360af46aee54214eda5e95b03bffb83f64a89b1c"
+    },
+    "Vibes_soft_G3_v2_rr1_Main.wav": {
+      "author": "Versilian Studios",
+      "title": "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_G3_v2_rr1_Main.wav",
+      "url": "https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_G3_v2_rr1_Main.wav",
+      "license": "CC0-1.0",
+      "sha256": "ecd350b0fec96ce465a185c44a9c3b2ee966d6b56784c27c17d42e9b5d887882"
+    }
+  }
 }

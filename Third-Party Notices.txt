@@ -10,14 +10,142 @@ for their own notices.
 
 Foley Playground audio
 ----------------------
-The original WAVs under Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio
-are dedicated under CC0 1.0 Universal (CC0-1.0).
+The 57 WAVs in Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio
+use recordings dedicated under Creative Commons CC0 1.0 Universal (CC0-1.0).
+The edits, mixes and original musical arrangement are also offered under CC0-1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 
-CORPUS_MANIFEST.json in that directory records the files, SHA-256 hashes,
-format and provenance. The generator in tools/generate_corpus.py uses
-procedural synthesis and an original score. No external samples, soundfonts
-or recordings were used. The generator itself is MIT licensed.
+The rows below map each target to every recording used. Freesound pages
+identify the recordist and license. Audio/CORPUS_MANIFEST.json includes the
+exact high-quality Vorbis preview URLs, unedited source hashes and final WAV
+hashes. The editors trimmed, filtered, layered, retuned, crossfaded and
+levelled the recordings as appropriate for each cue.
+
+Footsteps, props and textures
+
+Target WAV | Author | Original title | Source URL | License
+foot_concrete_01.wav | Yuval | footsteps concrete | https://freesound.org/people/Yuval/sounds/205748/ | CC0-1.0
+foot_concrete_02.wav | Yuval | footsteps concrete | https://freesound.org/people/Yuval/sounds/205748/ | CC0-1.0
+foot_concrete_03.wav | Yuval | footsteps concrete | https://freesound.org/people/Yuval/sounds/205748/ | CC0-1.0
+foot_concrete_04.wav | Yuval | footsteps concrete | https://freesound.org/people/Yuval/sounds/205748/ | CC0-1.0
+foot_grass_01.wav | conleec | FOLEY_Footsteps_Grass_001.wav | https://freesound.org/people/conleec/sounds/149233/ | CC0-1.0
+foot_grass_02.wav | conleec | FOLEY_Footsteps_Grass_001.wav | https://freesound.org/people/conleec/sounds/149233/ | CC0-1.0
+foot_grass_03.wav | conleec | FOLEY_Footsteps_Grass_001.wav | https://freesound.org/people/conleec/sounds/149233/ | CC0-1.0
+foot_grass_04.wav | conleec | FOLEY_Footsteps_Grass_001.wav | https://freesound.org/people/conleec/sounds/149233/ | CC0-1.0
+foot_gravel_01.wav | Yoyodaman234 | dirt/gravel footstep 1 | https://freesound.org/people/Yoyodaman234/sounds/166511/ | CC0-1.0
+foot_gravel_01.wav | simplysonicuk | Gravel Footsteps | https://freesound.org/people/simplysonicuk/sounds/625684/ | CC0-1.0
+foot_gravel_02.wav | Yoyodaman234 | dirt/gravel footstep 2 | https://freesound.org/people/Yoyodaman234/sounds/166510/ | CC0-1.0
+foot_gravel_02.wav | simplysonicuk | Gravel Footsteps | https://freesound.org/people/simplysonicuk/sounds/625684/ | CC0-1.0
+foot_gravel_03.wav | Yoyodaman234 | dirt/gravel footstep 3 | https://freesound.org/people/Yoyodaman234/sounds/223154/ | CC0-1.0
+foot_gravel_03.wav | simplysonicuk | Gravel Footsteps | https://freesound.org/people/simplysonicuk/sounds/625684/ | CC0-1.0
+foot_gravel_04.wav | Yoyodaman234 | dirt/gravel footstep 4 | https://freesound.org/people/Yoyodaman234/sounds/223153/ | CC0-1.0
+foot_gravel_04.wav | simplysonicuk | Gravel Footsteps | https://freesound.org/people/simplysonicuk/sounds/625684/ | CC0-1.0
+foot_puddle_01.wav | EricsSoundschmiede | boots_water_step_creaky_dirt_gravel.wav | https://freesound.org/people/EricsSoundschmiede/sounds/454623/ | CC0-1.0
+foot_puddle_02.wav | EricsSoundschmiede | boots_water_step_creaky_dirt_gravel.wav | https://freesound.org/people/EricsSoundschmiede/sounds/454623/ | CC0-1.0
+foot_puddle_03.wav | EricsSoundschmiede | boots_water_step_creaky_dirt_gravel.wav | https://freesound.org/people/EricsSoundschmiede/sounds/454623/ | CC0-1.0
+foot_puddle_04.wav | EricsSoundschmiede | boots_water_step_creaky_dirt_gravel.wav | https://freesound.org/people/EricsSoundschmiede/sounds/454623/ | CC0-1.0
+foot_stairs_01.wav | Fedor_Ogon | steps on wooden stairs and floor 2.wav | https://freesound.org/people/Fedor_Ogon/sounds/649241/ | CC0-1.0
+foot_stairs_02.wav | Fedor_Ogon | steps on wooden stairs and floor 2.wav | https://freesound.org/people/Fedor_Ogon/sounds/649241/ | CC0-1.0
+foot_stairs_03.wav | Fedor_Ogon | steps on wooden stairs and floor 2.wav | https://freesound.org/people/Fedor_Ogon/sounds/649241/ | CC0-1.0
+foot_stairs_04.wav | Fedor_Ogon | steps on wooden stairs and floor 2.wav | https://freesound.org/people/Fedor_Ogon/sounds/649241/ | CC0-1.0
+foot_wood_01.wav | ralph.whitehead | Walking On A Wooden Floor | https://freesound.org/people/ralph.whitehead/sounds/331447/ | CC0-1.0
+foot_wood_02.wav | ralph.whitehead | Walking On A Wooden Floor | https://freesound.org/people/ralph.whitehead/sounds/331447/ | CC0-1.0
+foot_wood_03.wav | ralph.whitehead | Walking On A Wooden Floor | https://freesound.org/people/ralph.whitehead/sounds/331447/ | CC0-1.0
+foot_wood_04.wav | ralph.whitehead | Walking On A Wooden Floor | https://freesound.org/people/ralph.whitehead/sounds/331447/ | CC0-1.0
+hit_bald_slap_01.wav | dav0r | Slap on Skin | https://freesound.org/people/dav0r/sounds/346931/ | CC0-1.0
+hit_bald_slap_02.wav | dav0r | Slap on Skin | https://freesound.org/people/dav0r/sounds/346931/ | CC0-1.0
+hit_bald_slap_03.wav | dav0r | Slap on Skin | https://freesound.org/people/dav0r/sounds/346931/ | CC0-1.0
+hit_cloth_thump_01.wav | saturdaysoundguy | Medium Pillow Hit.wav | https://freesound.org/people/saturdaysoundguy/sounds/388031/ | CC0-1.0
+hit_cloth_thump_02.wav | saturdaysoundguy | Loud Pillow Hit 2.wav | https://freesound.org/people/saturdaysoundguy/sounds/388035/ | CC0-1.0
+hit_cloth_thump_03.wav | saturdaysoundguy | Big Pillow Hit.wav | https://freesound.org/people/saturdaysoundguy/sounds/388021/ | CC0-1.0
+hit_colander_01.wav | reelworldstudio | Bing!.wav | https://freesound.org/people/reelworldstudio/sounds/161124/ | CC0-1.0
+hit_colander_02.wav | reelworldstudio | Bing!.wav | https://freesound.org/people/reelworldstudio/sounds/161124/ | CC0-1.0
+hit_colander_03.wav | reelworldstudio | Bing!.wav | https://freesound.org/people/reelworldstudio/sounds/161124/ | CC0-1.0
+hit_enamel_pot_01.wav | spanrucker | pan hit place down | https://freesound.org/people/spanrucker/sounds/272244/ | CC0-1.0
+hit_enamel_pot_02.wav | spanrucker | pan hit place down | https://freesound.org/people/spanrucker/sounds/272244/ | CC0-1.0
+hit_enamel_pot_03.wav | spanrucker | pan hit place down | https://freesound.org/people/spanrucker/sounds/272244/ | CC0-1.0
+hit_glass_clink_01.wav | CHallSmith | Glasses Clink, Several Takes | https://freesound.org/people/CHallSmith/sounds/870719/ | CC0-1.0
+hit_glass_clink_02.wav | CHallSmith | Glasses Clink, Several Takes | https://freesound.org/people/CHallSmith/sounds/870719/ | CC0-1.0
+hit_glass_clink_03.wav | CHallSmith | Glasses Clink, Several Takes | https://freesound.org/people/CHallSmith/sounds/870719/ | CC0-1.0
+hit_hard_hat_01.wav | j1987 | plastic_bowl | https://freesound.org/people/j1987/sounds/829233/ | CC0-1.0
+hit_hard_hat_02.wav | j1987 | plastic_bowl | https://freesound.org/people/j1987/sounds/829233/ | CC0-1.0
+hit_hard_hat_03.wav | j1987 | plastic_bowl | https://freesound.org/people/j1987/sounds/829233/ | CC0-1.0
+hit_plunger_pop_01.wav | ralph.whitehead | Plunger Pop | https://freesound.org/people/ralph.whitehead/sounds/342815/ | CC0-1.0
+hit_plunger_pop_02.wav | ralph.whitehead | Plunger Pop | https://freesound.org/people/ralph.whitehead/sounds/342815/ | CC0-1.0
+hit_plunger_pop_03.wav | ralph.whitehead | Plunger Pop | https://freesound.org/people/ralph.whitehead/sounds/342815/ | CC0-1.0
+hit_wood_plank_01.wav | RutgerMuller | Wood_Knocks.aif | https://freesound.org/people/RutgerMuller/sounds/103998/ | CC0-1.0
+hit_wood_plank_01.wav | Tim_Verberne | Wooden Planks 01.wav | https://freesound.org/people/Tim_Verberne/sounds/537755/ | CC0-1.0
+hit_wood_plank_02.wav | RutgerMuller | Wood_Knocks.aif | https://freesound.org/people/RutgerMuller/sounds/103998/ | CC0-1.0
+hit_wood_plank_02.wav | Tim_Verberne | Wooden Planks 01.wav | https://freesound.org/people/Tim_Verberne/sounds/537755/ | CC0-1.0
+hit_wood_plank_03.wav | RutgerMuller | Wood_Knocks.aif | https://freesound.org/people/RutgerMuller/sounds/103998/ | CC0-1.0
+hit_wood_plank_03.wav | Tim_Verberne | Wooden Planks 01.wav | https://freesound.org/people/Tim_Verberne/sounds/537755/ | CC0-1.0
+loop_room_tone_warm.wav | callmethefoo | Soft Room Tone | https://freesound.org/people/callmethefoo/sounds/744447/ | CC0-1.0
+loop_rope_creak.wav | 6polnic | hamp rope creaks | https://freesound.org/people/6polnic/sounds/231438/ | CC0-1.0
+loop_water_flow.wav | Funky_Audio | WATRFlow_small stream babbling CU_Funky Audio_FASS.wav | https://freesound.org/people/Funky_Audio/sounds/703167/ | CC0-1.0
+loop_wood_scrape.wav | RutgerMuller | Wood Plank Scraping Close-Mic Long.aif | https://freesound.org/people/RutgerMuller/sounds/104013/ | CC0-1.0
+
+Music and stinger
+
+The following table refers to individual instrument takes by ID. The
+recording index below gives the original file and pinned URL for each ID.
+
+VSCO 2 Community Edition (VSCO)
+Versilian Studios / Sam Gossner and Ivy Audio / Simon Dalzell
+Sample editing by Elan Hickler / Soundemote
+https://versilian-studios.com/vsco-community/
+https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/LICENSE
+
+Versilian Community Sample Library (VCSL)
+Versilian Studios
+https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/LICENSE
+
+Target WAV | Recorded instruments | Recording IDs | License
+music_120_stem_bass.wav | Pizzicato double bass | M01, M02, M03, M04, M05, M06, M07 | CC0-1.0
+music_120_stem_drums.wav | Frame drum, congas, shaker, claves | M08, M09, M10, M11, M12, M13, M14, M31, M32, M33, M34 | CC0-1.0
+music_120_stem_chords.wav | Steinway B grand piano | M15, M16, M17, M18, M19, M20, M21, M22 | CC0-1.0
+music_120_stem_melody.wav | Pizzicato violin, vibraphone | M23, M24, M25, M26, M27, M28, M29, M30, M36, M37, M38, M39 | CC0-1.0
+music_120_stinger_win.wav | Double bass, violin, piano, vibraphone, frame drum, congas, claves | M01, M03, M04, M08, M09, M11, M13, M16, M17, M18, M21, M22, M23, M25, M27, M29, M35, M36, M38, M39 | CC0-1.0
+
+Recording ID | Source collection | Original filename | Source URL | License
+M01 | VSCO | BKCtbss_Pizz_A1_v1_rr1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr1.wav | CC0-1.0
+M02 | VSCO | BKCtbss_Pizz_A1_v1_rr2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr2.wav | CC0-1.0
+M03 | VSCO | BKCtbss_Pizz_C1_v1_rr1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr1.wav | CC0-1.0
+M04 | VSCO | BKCtbss_Pizz_C1_v1_rr2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr2.wav | CC0-1.0
+M05 | VSCO | BKCtbss_Pizz_D1_v1_rr1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr1.wav | CC0-1.0
+M06 | VSCO | BKCtbss_Pizz_D1_v1_rr2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_D1_v1_rr2.wav | CC0-1.0
+M07 | VSCO | BKCtbss_Pizz_G0_v1_rr2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_G0_v1_rr2.wav | CC0-1.0
+M08 | VCSL | Claves1_Hit_v1_rr1_Mid.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Claves/Claves1_Hit_v1_rr1_Mid.wav | CC0-1.0
+M09 | VCSL | Conga_HitFM_v2_rr1_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitFM_v2_rr1_Sum.wav | CC0-1.0
+M10 | VCSL | Conga_HitFM_v2_rr2_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitFM_v2_rr2_Sum.wav | CC0-1.0
+M11 | VCSL | Conga_HitN_v2_rr1_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitN_v2_rr1_Sum.wav | CC0-1.0
+M12 | VCSL | Conga_HitN_v2_rr2_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Conga/Conga_HitN_v2_rr2_Sum.wav | CC0-1.0
+M13 | VCSL | HDrumL_HitMuted_v2_rr1_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v2_rr1_Sum.wav | CC0-1.0
+M14 | VCSL | HDrumL_HitMuted_v2_rr2_Sum.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck%20Membranophones/Frame%20Drum/HDrumL_HitMuted_v2_rr2_Sum.wav | CC0-1.0
+M15 | VCSL | JHPiano_NoSus_Close_A#3_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_A%233_vl2_rr1.wav | CC0-1.0
+M16 | VCSL | JHPiano_NoSus_Close_C4_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_C4_vl2_rr1.wav | CC0-1.0
+M17 | VCSL | JHPiano_NoSus_Close_D4_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_D4_vl2_rr1.wav | CC0-1.0
+M18 | VCSL | JHPiano_NoSus_Close_E3_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_E3_vl2_rr1.wav | CC0-1.0
+M19 | VCSL | JHPiano_NoSus_Close_E4_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_E4_vl2_rr1.wav | CC0-1.0
+M20 | VCSL | JHPiano_NoSus_Close_F#3_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_F%233_vl2_rr1.wav | CC0-1.0
+M21 | VCSL | JHPiano_NoSus_Close_F#4_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_F%234_vl2_rr1.wav | CC0-1.0
+M22 | VCSL | JHPiano_NoSus_Close_G#3_vl2_rr1.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/NoSus/JHPiano_NoSus_Close_G%233_vl2_rr1.wav | CC0-1.0
+M23 | VSCO | LLVln_Pizz_A4_f_RR1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_A4_f_RR1.wav | CC0-1.0
+M24 | VSCO | LLVln_Pizz_A4_f_RR2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_A4_f_RR2.wav | CC0-1.0
+M25 | VSCO | LLVln_Pizz_C5_f_RR1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_C5_f_RR1.wav | CC0-1.0
+M26 | VSCO | LLVln_Pizz_C5_f_RR2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_C5_f_RR2.wav | CC0-1.0
+M27 | VSCO | LLVln_Pizz_E5_f_RR1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_E5_f_RR1.wav | CC0-1.0
+M28 | VSCO | LLVln_Pizz_E5_f_RR2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_E5_f_RR2.wav | CC0-1.0
+M29 | VSCO | LLVln_Pizz_G4_f_RR1.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_G4_f_RR1.wav | CC0-1.0
+M30 | VSCO | LLVln_Pizz_G4_f_RR2.wav | https://github.com/sgossner/VSCO-2-CE/blob/52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo%20Violin/Pizz/LLVln_Pizz_G4_f_RR2.wav | CC0-1.0
+M31 | VCSL | LShaker_Shake1D_rr2_Mid.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1D_rr2_Mid.wav | CC0-1.0
+M32 | VCSL | LShaker_Shake1D_rr3_Mid.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1D_rr3_Mid.wav | CC0-1.0
+M33 | VCSL | LShaker_Shake1U_rr1_Mid.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1U_rr1_Mid.wav | CC0-1.0
+M34 | VCSL | LShaker_Shake1U_rr4_Mid.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Shaker%2C%20Large/LShaker_Shake1U_rr4_Mid.wav | CC0-1.0
+M35 | VCSL | Vibes_soft_A4_v2_rr1_Main.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_A4_v2_rr1_Main.wav | CC0-1.0
+M36 | VCSL | Vibes_soft_B3_v2_rr1_Main.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_B3_v2_rr1_Main.wav | CC0-1.0
+M37 | VCSL | Vibes_soft_D4_v2_rr1_Main.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_D4_v2_rr1_Main.wav | CC0-1.0
+M38 | VCSL | Vibes_soft_F4_v2_rr1_Main.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_F4_v2_rr1_Main.wav | CC0-1.0
+M39 | VCSL | Vibes_soft_G3_v2_rr1_Main.wav | https://github.com/sgossner/VCSL/blob/7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_G3_v2_rr1_Main.wav | CC0-1.0
 
 Unity dependencies
 ------------------
