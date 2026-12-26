@@ -156,6 +156,11 @@ impl Pool {
             .map(|slot| usize::from(*slot))
     }
 
+    /// Voices that have not ended, in no order. For telemetry.
+    pub(crate) fn living(&self) -> impl Iterator<Item = &Voice> + '_ {
+        self.slots().filter_map(|slot| self.voices.get(slot))
+    }
+
     /// Slot of a voice that is still alive.
     fn find(&self, id: u64) -> Option<usize> {
         let slot = slot_of(id);
