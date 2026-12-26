@@ -45,5 +45,16 @@ namespace Klang.Authoring
 
         public List<Bus> buses = new List<Bus>();
         public List<DuckRule> ducking = new List<DuckRule>();
+
+        /// <summary>Duck rules have no order. Buses keep theirs: it is the order of the strips.</summary>
+        public override bool Canonicalize()
+        {
+            bool renamed = base.Canonicalize();
+            return Sort(ducking, static (a, b) => Order(a).CompareTo(Order(b))) || renamed;
+        }
+
+        private static int Order(DuckRule? rule) => rule == null ? int.MaxValue : ((int)rule.trigger << 8) | (int)rule.target;
+
+        protected override void CollectIssues(KlangReport report) => KlangMixerRules.Check(this, report);
     }
 }

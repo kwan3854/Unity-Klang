@@ -27,5 +27,20 @@ namespace Klang.Authoring
         public List<Segment> segments = new List<Segment>();
         [Tooltip("An empty 'from' or 'to' matches any segment; the most specific rule wins")] public List<Transition> transitions = new List<Transition>();
         public List<Stinger> stingers = new List<Stinger>();
+
+        /// <summary>Stems, segments and stingers keep their order: it means something. Exit bars and rules do not.</summary>
+        public override bool Canonicalize()
+        {
+            bool changed = base.Canonicalize();
+            foreach (Segment? segment in segments)
+                if (segment != null) changed |= Sort(segment.exitBars, static (a, b) => a.CompareTo(b));
+            return Sort(transitions, static (a, b) =>
+            {
+                int order = string.CompareOrdinal(a.from ?? "", b.from ?? "");
+                return order != 0 ? order : string.CompareOrdinal(a.to ?? "", b.to ?? "");
+            }) || changed;
+        }
+
+        protected override void CollectIssues(KlangReport report) => KlangMusicRules.Check(this, report);
     }
 }

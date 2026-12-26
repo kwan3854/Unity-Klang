@@ -27,5 +27,64 @@ namespace Klang.Authoring
         [Header("Graph")] public int rootId = 1;
         [SerializeReference] public List<KlangNode> nodes = new List<KlangNode>();
         public List<KlangRtpcCurve> parameters = new List<KlangRtpcCurve>();
+
+        // Saved, so that the id of a deleted node is not handed out again.
+        [SerializeField, HideInInspector] private int _nextNodeId = 1;
+
+        /// <summary>A node id that this event has never used.</summary>
+        public int AllocateNodeId()
+        {
+            int id = Math.Max(_nextNodeId, HighestNodeId() + 1);
+            _nextNodeId = id + 1;
+            return id;
+        }
+
+        public KlangNode? FindNode(int id)
+        {
+            foreach (KlangNode? node in nodes)
+                if (node != null && node.id == id) return node;
+            return null;
+        }
+
+        /// <summary>
+        /// Gives the node an id and adds it to the graph: under <paramref name="parent"/>, or as the root when that is null.
+        /// Lists with one entry per child get a neutral entry (weight 1, an empty switch value, the next blend position).
+        /// </summary>
+        public T AddNode<T>(T node, KlangNode? parent = null) where T : KlangNode
+        {
+            node.id = AllocateNodeId();
+            nodes.Add(node);
+            if (parent == null) { rootId = node.id; return node; }
+
+            parent.children.Add(node.id);
+            switch (parent)
+            {
+                case KlangRandomNode random when random.weights.Count > 0: random.weights.Add(1f); break;
+                case KlangSwitchNode change: change.values.Add(node.label); break;
+                case KlangBlendNode blend: blend.positions.Add(blend.positions.Count == 0 ? 0f : blend.positions[blend.positions.Count - 1] + 1f); break;
+            }
+
+            return node;
+        }
+
+        public override bool Canonicalize()
+        {
+            bool changed = base.Canonicalize();
+            int next = Math.Max(_nextNodeId, HighestNodeId() + 1);
+            changed |= next != _nextNodeId;
+            _nextNodeId = next;
+            changed |= Sort(nodes, static (a, b) => (a?.id ?? int.MaxValue).CompareTo(b?.id ?? int.MaxValue));
+            return Sort(parameters, KlangRtpcCurve.Compare) || changed;
+        }
+
+        protected override void CollectIssues(KlangReport report) => KlangEventRules.Check(this, report);
+
+        private int HighestNodeId()
+        {
+            int highest = 0;
+            foreach (KlangNode? node in nodes)
+                if (node != null) highest = Math.Max(highest, node.id);
+            return highest;
+        }
     }
 }
