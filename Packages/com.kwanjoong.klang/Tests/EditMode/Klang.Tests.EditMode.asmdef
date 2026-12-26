@@ -1,0 +1,35 @@
+{
+  "name": "Klang.Tests.EditMode",
+  "rootNamespace": "Klang.Tests",
+  "references": [
+    "Klang.Editor",
+    "Klang.Runtime",
+    "Unity.Burst",
+    "Unity.Collections",
+    "Unity.Mathematics",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "Unity.PerformanceTesting"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.test-framework.performance",
+      "expression": "3.0.0",
+      "define": "KLANG_PERFORMANCE_TESTS"
+    }
+  ],
+  "noEngineReferences": false
+}

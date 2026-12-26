@@ -1,0 +1,39 @@
+{
+  "name": "com.kwanjoong.klang",
+  "version": "0.1.0-preview.1",
+  "displayName": "Klang Audio",
+  "description": "Open-source audio middleware for Unity 6: event authoring, material-pair Foley, physical-modeling impacts and scrapes, room acoustics, binaural spatialization, interactive music and a live mixer. Native Rust DSP core, zero-allocation C# API, no external authoring app.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "author": {
+    "name": "Kwanjoong Lee",
+    "url": "https://github.com/kwan3854"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kwan3854/Unity-Klang.git",
+    "directory": "Packages/com.kwanjoong.klang"
+  },
+  "documentationUrl": "https://github.com/kwan3854/Unity-Klang",
+  "keywords": [
+    "audio",
+    "middleware",
+    "sound",
+    "foley",
+    "physical modeling",
+    "spatial audio",
+    "hrtf",
+    "interactive music",
+    "mixer",
+    "dsp"
+  ],
+  "dependencies": {
+    "com.unity.burst": "1.8.18",
+    "com.unity.collections": "2.5.1",
+    "com.unity.mathematics": "1.3.2",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0"
+  }
+}
