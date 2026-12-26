@@ -79,11 +79,12 @@ namespace Klang.LiveLink
     [StructLayout(LayoutKind.Sequential)]
     internal struct KlangLinkPath { public ulong Voice; public NativePathInfo Path; }
 
-    internal enum KlangLinkNameKind : ushort { Event = 0, Snapshot = 1, Parameter = 2 }
+    internal enum KlangLinkNameKind : ushort { Event = 0, Snapshot = 1, Parameter = 2, Engine = 3 }
 
     /// <summary>
     /// Followed by the text, which is empty when only the number is known. The player numbers its snapshots with these. The
-    /// client numbers the parameters it is going to set.
+    /// client numbers the parameters it is going to set. The one of an engine has the sample rate as its id: the greeting may
+    /// have been sent before the game had an engine, and a game may start another one later.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct KlangLinkName { public ulong Id; public KlangLinkNameKind Kind; public ushort Index; public ushort Bytes, Reserved; }

@@ -298,7 +298,8 @@ namespace Klang.LiveLink
         {
             _nameAt = 0;
             int events = bank != null ? bank.events.Count : 0, snapshots = engine.LiveSnapshotCount;
-            _names = new KlangLinkWriter((events + snapshots) * (sizeof(KlangLinkName) + MaxNameBytes));
+            _names = new KlangLinkWriter((events + snapshots + 1) * (sizeof(KlangLinkName) + MaxNameBytes));
+            _names.Write(new KlangLinkName { Id = (ulong)engine.SampleRate, Kind = KlangLinkNameKind.Engine });
             for (int i = 0; i < events; i++) if (bank!.events[i] is { } item && item != null) AddName(KlangLinkNameKind.Event, i, item.Id, item.Key);
             for (int i = 0; i < snapshots; i++)
             {

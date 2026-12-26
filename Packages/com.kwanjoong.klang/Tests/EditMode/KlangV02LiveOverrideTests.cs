@@ -94,11 +94,11 @@ namespace Klang.Tests
             while (!payload.IsEmpty)
             {
                 var name = MemoryMarshal.Read<KlangLinkName>(payload);
-                seen.Add(name.Kind + " " + name.Index + " " + System.Text.Encoding.UTF8.GetString(payload.Slice(16, name.Bytes).ToArray()));
+                seen.Add(name.Kind + " " + name.Index + " " + (name.Kind == KlangLinkNameKind.Engine ? name.Id.ToString() : System.Text.Encoding.UTF8.GetString(payload.Slice(16, name.Bytes).ToArray())));
                 payload = payload.Slice(16 + name.Bytes);
             }
 
-            Assert.That(seen, Is.EqualTo(new[] { "Event 0 Live/Tone", "Snapshot 0 Live/Quiet" }));
+            Assert.That(seen, Is.EqualTo(new[] { "Engine 0 " + KlangV02LiveRig.Rate, "Event 0 Live/Tone", "Snapshot 0 Live/Quiet" }));
         }
 
         [Test] public void TelemetryStopsWhenNobodyListens()
@@ -264,6 +264,26 @@ namespace Klang.Tests
             uint asked = rig.Client!.Send(KlangLinkMessage.SetBusFlags, new KlangLinkSetBusFlags { Bus = 2 });
             for (int i = 0; i < 100 && !rig.Results.ContainsKey(asked); i++) { rig.Client.Pump(); rig.Session.EndFrame(); System.Threading.Thread.Sleep(2); }
             Assert.That(rig.Results[asked], Is.EqualTo(KlangAbi.KLANG_STATUS_INVALID_ENGINE));
+        }
+
+        [Test] public void AParameterTheGameDoesNotHaveIsRefused_AndTheFaderNextToItMoves()
+        {
+            KlangV02LiveRig rig = Playing();
+            rig.Client!.Set(KlangAbi.Param(KlangAbi.KLANG_TARGET_RTPC, 0, 0, 40), 0.5f); // nobody has named number 40
+            rig.Client.Set(Fader(KlangBusKind.Sfx), 0.1f);
+            rig.Until(() => Mathf.Abs(rig.Rms - 0.1f * Tone) < 0.003f, "the fader");
+            Assert.That(rig.Results.Values, Has.Member(KlangAbi.KLANG_STATUS_INVALID_ARGUMENT), "the client is told about the other one");
+        }
+
+        [Test] public void ANumberThatIsNoneRefusesTheWholeMessage([Values(float.NaN, float.PositiveInfinity)] float value)
+        {
+            KlangV02LiveRig rig = Playing();
+            rig.Client!.Set(Fader(KlangBusKind.Music), value);
+            rig.Client.Set(Fader(KlangBusKind.Sfx), 0.1f);
+            rig.Until(() => rig.Results.ContainsValue(KlangAbi.KLANG_STATUS_INVALID_ARGUMENT), "the refusal");
+            rig.Run(0.2);
+            Assert.That(rig.Rms, Is.EqualTo(Tone).Within(0.02f));
+            Assert.That(rig.Session.Overrides.IsEmpty);
         }
 
         [Test] public void OnlyTheNewestValueOfAFaderIsSent()

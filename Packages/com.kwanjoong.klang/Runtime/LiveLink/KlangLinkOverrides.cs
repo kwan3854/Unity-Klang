@@ -69,15 +69,16 @@ namespace Klang.LiveLink
             var head = MemoryMarshal.Read<KlangLinkSetParams>(payload);
             ReadOnlySpan<NativeParamValue> values = MemoryMarshal.Cast<byte, NativeParamValue>(payload.Slice(sizeof(KlangLinkSetParams)));
             if (values.Length != head.Count || !(head.RampMs >= 0f && head.RampMs <= 60000f)) return KlangAbi.KLANG_STATUS_INVALID_ARGUMENT;
-            int count = 0;
+            foreach (NativeParamValue item in values) if (!float.IsFinite(item.value)) return KlangAbi.KLANG_STATUS_INVALID_ARGUMENT;
+            int count = 0, refused = KlangAbi.KLANG_STATUS_OK;
             foreach (NativeParamValue item in values)
             {
-                if (!float.IsFinite(item.value)) return KlangAbi.KLANG_STATUS_INVALID_ARGUMENT;
                 if (item.param >> 24 != KlangAbi.KLANG_TARGET_RTPC) _batch[count++] = item;
-                else if (!SetParameter(engine, item.param & 0xFFFFFFu, item.value)) return KlangAbi.KLANG_STATUS_INVALID_ARGUMENT;
+                // A parameter that this game does not have is no reason to leave out the fader next to it.
+                else if (!SetParameter(engine, item.param & 0xFFFFFFu, item.value)) refused = KlangAbi.KLANG_STATUS_INVALID_ARGUMENT;
             }
 
-            if (count == 0) return KlangAbi.KLANG_STATUS_OK;
+            if (count == 0) return refused;
             if (_params.Count + count > MaxParams && !Knows(count)) return KlangAbi.KLANG_STATUS_CAPACITY_EXCEEDED;
             int status;
             fixed (NativeParamValue* batch = _batch) status = engine.Api.SetParams(engine.NativeHandle, batch, (uint)count, head.RampMs);
@@ -90,7 +91,7 @@ namespace Klang.LiveLink
                 IsEmpty = false;
             }
 
-            return status;
+            return status != KlangAbi.KLANG_STATUS_OK ? status : refused;
         }
 
         private bool Knows(int count)
