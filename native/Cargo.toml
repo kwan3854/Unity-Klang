@@ -4,7 +4,8 @@ members = [
     "klang-core",
     "klang-ffi",
     "klang-bench",
-    # Phase 1 merge adds "klang-synth", "klang-spatial"
+    "klang-synth",
+    "klang-spatial",
 ]
 
 [workspace.package]
