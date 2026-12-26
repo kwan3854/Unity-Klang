@@ -20,6 +20,7 @@ use core::ffi::c_void;
 use core::mem::transmute;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// Writes `frames * channels` interleaved samples to `out` and returns 0. Any other result, such as
@@ -74,6 +75,10 @@ pub struct HostBridge {
     rendering: AtomicBool,
     last_caller: AtomicU64,
     last_tick: AtomicU64,
+    // How evenly the mixer calls: nanoseconds since `epoch`, 0 for never. `bind` sets the epoch.
+    epoch: OnceLock<Instant>,
+    last_start: AtomicU64,
+    longest_gap: AtomicU64,
 }
 
 impl HostBridge {
@@ -85,6 +90,29 @@ impl HostBridge {
             rendering: AtomicBool::new(false),
             last_caller: AtomicU64::new(NO_CALLER),
             last_tick: AtomicU64::new(0),
+            epoch: OnceLock::new(),
+            last_start: AtomicU64::new(0),
+            longest_gap: AtomicU64::new(0),
+        }
+    }
+
+    /// Longest time between the starts of two mixer ticks that rendered the engine, since the last
+    /// call or the last `bind`. A steady mixer gives one buffer period; more than the queue of the
+    /// device can bridge is a dropout. Zero before the second tick. A paused mixer counts as a gap.
+    pub fn take_longest_gap(&self) -> Duration {
+        Duration::from_nanos(self.longest_gap.swap(0, Ordering::Relaxed))
+    }
+
+    /// Audio thread, at the start of a tick. Reads the clock, which is no system call.
+    fn note_start(&self) {
+        let Some(epoch) = self.epoch.get() else {
+            return;
+        };
+        let now = (epoch.elapsed().as_nanos() as u64).max(1);
+        let last = self.last_start.swap(now, Ordering::Relaxed);
+        if last != 0 {
+            self.longest_gap
+                .fetch_max(now.saturating_sub(last), Ordering::Relaxed);
         }
     }
 
@@ -116,6 +144,9 @@ impl HostBridge {
                             .store(render_fn as *mut c_void, Ordering::Relaxed);
                         self.user_data.store(user_data, Ordering::Relaxed);
                         self.last_caller.store(NO_CALLER, Ordering::Relaxed);
+                        self.epoch.get_or_init(Instant::now);
+                        self.last_start.store(0, Ordering::Relaxed);
+                        self.longest_gap.store(0, Ordering::Relaxed);
                         self.control.fetch_add(OPEN - WRITING, Ordering::Release);
                         return token;
                     }
@@ -181,8 +212,12 @@ impl HostBridge {
         if taken || render_fn.is_null() || channels == 0 {
             return false;
         }
+        // A block may be rendered in several spans of one tick.
+        let same_tick = self.last_tick.swap(tick, Ordering::Relaxed) == tick;
+        if last_caller == NO_CALLER || !same_tick {
+            self.note_start();
+        }
         self.last_caller.store(caller, Ordering::Relaxed);
-        self.last_tick.store(tick, Ordering::Relaxed);
 
         let frames = out.len() as u32 / channels;
         // SAFETY: the pointer was stored by `bind` from a `KlangUnityRenderFn`. This thread was

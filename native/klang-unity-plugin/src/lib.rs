@@ -218,6 +218,14 @@ pub extern "C" fn klang_unity_plugin_unbind_callback(token: u64) -> i32 {
     BRIDGE.unbind(token, DRAIN_TIMEOUT) as i32
 }
 
+/// Longest time between two mixer callbacks that rendered the engine, in microseconds, since the
+/// last call or the last binding. Reading it starts a new measurement. This is how a game, or a
+/// test, sees a dropout: a steady mixer gives one buffer period.
+#[unsafe(no_mangle)]
+pub extern "C" fn klang_unity_plugin_take_longest_gap_us() -> f32 {
+    BRIDGE.take_longest_gap().as_secs_f32() * 1e6
+}
+
 // ---- Klang Master Output ------------------------------------------------------------------------
 
 struct MasterOutput {

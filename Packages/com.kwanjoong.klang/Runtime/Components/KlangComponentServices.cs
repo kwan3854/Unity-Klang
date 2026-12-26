@@ -1,5 +1,4 @@
 #nullable enable
-using System;
 using UnityEngine;
 
 namespace Klang.Components
@@ -7,22 +6,11 @@ namespace Klang.Components
     /// <summary>Shared fallback for scenes without explicit Construct injection.</summary>
     public static class KlangComponentServices
     {
-        // The optional host may be absent in a contracts-only package. Bind its getter once at load.
-        private static readonly Func<IKlangEngine>? Host = BindHost();
         public static IKlangEngine? DefaultEngine { get; set; }
-        internal static IKlangEngine? Current => DefaultEngine ?? Host?.Invoke();
+        internal static IKlangEngine? Current => DefaultEngine ?? KlangRuntimeHost.Engine;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Reset() => DefaultEngine = null;
-
-        private static Func<IKlangEngine>? BindHost()
-        {
-            var assembly = typeof(IKlangEngine).Assembly;
-            var host = assembly.GetType("Klang.KlangRuntimeHost") ?? assembly.GetType("Klang.Engine.KlangRuntimeHost");
-            var getter = host?.GetProperty("Engine")?.GetMethod;
-            return getter != null && getter.IsStatic
-                ? Delegate.CreateDelegate(typeof(Func<IKlangEngine>), getter, false) as Func<IKlangEngine> : null;
-        }
 
         internal static bool Finite(Vector3 v) => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
 

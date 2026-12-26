@@ -124,9 +124,10 @@ typedef int32_t (*KlangUnityRenderFn)(uint64_t user_data, float* out, uint32_t f
 uint64_t klang_unity_plugin_bind_engine(uint64_t engine);                                /* C# uses this one */
 uint64_t klang_unity_plugin_bind_callback(KlangUnityRenderFn render_fn, uint64_t user_data);  /* native code only */
 int32_t  klang_unity_plugin_unbind_callback(uint64_t token);
+float    klang_unity_plugin_take_longest_gap_us(void);                                   /* dropout meter */
 ```
 
-**`bind_engine`** takes a `KlangEngineHandle`. It returns 0 until `klang-ffi` is linked into this library ([section 6](#6-link-the-engine-phase-2)).
+**`bind_engine`** takes a `KlangEngineHandle` and returns 0 for a handle that names no running engine.
 
 **`bind_callback`** is for native code. `klang_engine_render_interleaved_f32` has exactly this signature, so it can be passed directly with the engine handle as `user_data`. The callback:
 - writes `frames * channels` interleaved samples. `channels` is that of Unity's speaker mode, at most 8. In a 12-channel layout Klang plays in the first 8;
@@ -142,6 +143,8 @@ Both return a token, or 0 if nothing was attached. A new binding replaces the pr
 | 0 | Detached | Yes |
 | 1 | The token was already detached or replaced | Yes |
 | -1 | A render call is still running after 2 seconds | **No.** Keep the engine alive and call again |
+
+**`take_longest_gap_us`** returns the longest time between two mixer callbacks since the last call or the last binding, in microseconds, and starts over. A steady mixer gives one buffer period. The mixer thread takes the times itself, so the meter keeps working while a garbage collection stops every C# thread. Gate U4 reads it.
 
 Klang fades in over one block when it attaches and fades out over a few milliseconds when it detaches.
 
@@ -165,7 +168,7 @@ Klang fades in over one block when it attaches and fades out over a few millisec
 
 ## 5. Build and package
 
-`scripts/build-native.sh` builds, signs and imports the desktop libraries. By hand, `cargo build --release` in `native/klang-unity-plugin` creates:
+`scripts/build-native.sh` builds, signs and imports the desktop libraries. By hand, `cargo build --release -p klang-unity-plugin` in `native` creates:
 
 | Platform | Cargo output | In the Unity project |
 |---|---|---|
@@ -179,8 +182,8 @@ Klang fades in over one block when it attaches and fades out over a few millisec
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release --target aarch64-apple-darwin
-cargo build --release --target x86_64-apple-darwin
+cargo build --release -p klang-unity-plugin --target aarch64-apple-darwin
+cargo build --release -p klang-unity-plugin --target x86_64-apple-darwin
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/libaudioplugin_klang.dylib -output libaudioplugin_klang.dylib
 install_name_tool -id @rpath/libaudioplugin_klang.dylib libaudioplugin_klang.dylib   # drops the build machine's path
 codesign --force --sign - libaudioplugin_klang.dylib
@@ -197,10 +200,10 @@ AudioPluginKlang.bundle/Contents/MacOS/AudioPluginKlang the .dylib, renamed
 ### Windows and Linux
 
 ```sh
-cargo build --release --target x86_64-pc-windows-msvc      # on Windows
+cargo build --release -p klang-unity-plugin --target x86_64-pc-windows-msvc      # on Windows
 dumpbin /exports audioplugin_klang.dll
 
-cargo build --release --target x86_64-unknown-linux-gnu    # on Linux
+cargo build --release -p klang-unity-plugin --target x86_64-unknown-linux-gnu    # on Linux
 nm -D --defined-only libaudioplugin_klang.so
 ```
 
@@ -209,32 +212,19 @@ On Windows, `RUSTFLAGS="-C target-feature=+crt-static"` removes the dependency o
 ### Mobile
 
 - **Android**: `libaudioplugin_klang.so` per ABI, under `Plugins/Android/libs/<abi>/`.
-- **iOS**: plugins are linked statically. Build with `cargo rustc --release --lib --crate-type staticlib --target aarch64-apple-ios`, use `DllImport("__Internal")`, and call `UnityRegisterAudioPlugin(UnityGetAudioEffectDefinitions)` in the Xcode project before Unity starts.
+- **iOS**: plugins are linked statically. Build with `cargo rustc --release -p klang-unity-plugin --lib --crate-type staticlib --target aarch64-apple-ios`, use `DllImport("__Internal")`, and call `UnityRegisterAudioPlugin(UnityGetAudioEffectDefinitions)` in the Xcode project before Unity starts.
 
-## 6. Link the engine (Phase 2)
+## 6. One library
 
-1. In `native/Cargo.toml`, add `"klang-unity-plugin"` to `members`.
-2. In `native/klang-unity-plugin/Cargo.toml`, delete `[profile.release]` and `[workspace]`, and add:
-   ```toml
-   [dependencies]
-   klang-ffi.workspace = true
+`klang-ffi` is linked into this library, so `DllImport("audioplugin_klang")` finds both the effect and the engine. For each architecture the library exports 57 functions:
 
-   [lints]
-   workspace = true
-   ```
-3. In `src/lib.rs`, replace `LINKED_ENGINE`:
-   ```rust
-   const LINKED_ENGINE: Option<KlangUnityRenderFn> = Some(render_linked_engine);
+| Exports | Count |
+|---|---|
+| Engine (`klang.h`) | 52 |
+| Bridge ([section 3](#3-c-interface)) | 4 |
+| `UnityGetAudioEffectDefinitions` | 1 |
 
-   unsafe extern "C" fn render_linked_engine(engine: u64, out: *mut f32, frames: u32, channels: u32) -> i32 {
-       // SAFETY: forwarded contract.
-       unsafe { klang_ffi::klang_engine_render_interleaved_f32(engine, out, frames, channels) as i32 }
-   }
-   ```
-4. Replace the test `bind_engine_refuses_while_no_engine_is_linked` with one that renders a real engine.
-5. Stop shipping a separate `klang_ffi` library. It has its own engine table and rejects this library's handles.
-
-These steps were tried on a copy of `main` at `3b8668a`. The library then exports 56 functions: 52 from the engine, 3 from the bridge and `UnityGetAudioEffectDefinitions`.
+`scripts/build-native.sh` fails if an export is missing. **Do not ship a separate `klang_ffi` library.** It has its own engine table and rejects this library's handles.
 
 ## 7. What was tested
 

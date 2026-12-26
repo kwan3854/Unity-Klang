@@ -170,7 +170,29 @@ if platform == "macOS":
     subprocess.run(["install_name_tool", "-id", f"@rpath/{dest.name}", staged], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", staged], check=True)
 
+# Every function of the C header, the bridge to the Unity mixer, and Unity's entry point. A function
+# that is missing here would only fail in a game, at its first call.
+header = Path("native/klang-ffi/include/klang.h").read_text(encoding="utf-8")
+header = re.sub(r"/\*.*?\*/|//[^\n]*", "", header, flags=re.S)
+bridge = Path("native/klang-unity-plugin/src/lib.rs").read_text(encoding="utf-8")
+engine_calls = set(re.findall(r"\b(klang_[a-z0-9_]+)\s*\(", header))
+bridge_calls = set(re.findall(r'^pub (?:unsafe )?extern "C" fn (\w+)', bridge, re.M))
+wanted = engine_calls | bridge_calls | {"UnityGetAudioEffectDefinitions"}
+
 contents = staged.read_bytes()
+if platform == "macOS":
+    slices = [["-arch", "arm64" if t.startswith("aarch64-") else "x86_64"] for t in targets]
+    listings = [subprocess.check_output(["nm", "-gU", *s, staged], text=True) for s in slices]
+    exported = [{line.split()[-1].removeprefix("_") for line in text.splitlines() if line.strip()} for text in listings]
+elif platform == "Linux":
+    listing = subprocess.check_output(["nm", "-D", "--defined-only", staged], text=True)
+    exported = [{line.split()[-1].split("@")[0] for line in listing.splitlines() if line.strip()}]
+else:
+    exported = [{f for f in wanted if b"\0" + f.encode() + b"\0" in contents}]
+for names in exported:
+    if absent := sorted(wanted - names):
+        sys.exit(f"{dest.name} does not export {', '.join(absent)}")
+
 for folder in {str(Path.home()), os.getcwd()}:
     if folder.encode() in contents:
         sys.exit(f"{dest.name} contains the local path {folder}")
@@ -180,5 +202,5 @@ partial = plugins / f".{dest.name}"
 shutil.copy2(staged, partial)
 partial.replace(dest)
 plugin_meta(dest)
-print(f"Staged {dest} ({cpu}, {len(contents):,} bytes)")
+print(f"Staged {dest} ({cpu}, {len(contents):,} bytes, {len(wanted)} functions)")
 PY

@@ -107,5 +107,7 @@ namespace Klang.Native
         [DllImport(Lib)] internal static extern ulong klang_unity_plugin_bind_engine(ulong engine);
         /// <summary>Negative: a render call is still running, so keep the engine alive and call again. Takes the token of the bind.</summary>
         [DllImport(Lib)] internal static extern int klang_unity_plugin_unbind_callback(ulong token);
+        /// <summary>Longest time between two mixer callbacks in microseconds, since the last call or bind. A steady mixer gives one buffer period.</summary>
+        [DllImport(Lib)] internal static extern float klang_unity_plugin_take_longest_gap_us();
     }
 }

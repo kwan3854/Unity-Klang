@@ -22,7 +22,7 @@ use audioplugin_klang::unity_sdk::*;
 use audioplugin_klang::{
     OUTPUT_CEILING, PARAM_KLANG_WET_DB, PARAM_UNITY_DRY_DB, UnityGetAudioEffectDefinitions,
     klang_unity_plugin_bind_callback, klang_unity_plugin_bind_engine,
-    klang_unity_plugin_unbind_callback,
+    klang_unity_plugin_take_longest_gap_us, klang_unity_plugin_unbind_callback,
 };
 use klang_ffi::abi::{KLANG_ENGINE_FLAG_TEST_TONE, KlangEngineConfig, KlangStatus};
 
@@ -926,6 +926,37 @@ fn the_linked_engine_plays_through_the_mixer_effect() {
     effect.process_into(&mut input, &mut output, 2);
     assert!(output.iter().all(|x| x.abs() < 1e-5)); // -100 dBFS
     unbind(token);
+}
+
+#[test]
+fn the_longest_gap_between_two_ticks_is_measured() {
+    let _bridge = exclusive_bridge();
+    let engine = Engine::new(0.1);
+    engine.bind();
+    let mut effect = Effect::master();
+    let (mut input, mut output) = (vec![0.0; 512], vec![0.0; 512]);
+    effect.process_into(&mut input, &mut output, 2);
+    assert_eq!(
+        klang_unity_plugin_take_longest_gap_us(),
+        0.0,
+        "one tick has no gap"
+    );
+
+    let pause = std::time::Duration::from_millis(30);
+    std::thread::sleep(pause);
+    effect.process_into(&mut input, &mut output, 2);
+    effect.process_into(&mut input, &mut output, 2);
+    let gap = klang_unity_plugin_take_longest_gap_us();
+    assert!((30_000.0..2_000_000.0).contains(&gap), "gap {gap}");
+    effect.process_into(&mut input, &mut output, 2);
+    let next = klang_unity_plugin_take_longest_gap_us();
+    assert!(next > 0.0 && next < gap, "reading starts over: {next}");
+
+    // Another binding does not inherit the time in between.
+    std::thread::sleep(pause);
+    engine.bind();
+    effect.process_into(&mut input, &mut output, 2);
+    assert_eq!(klang_unity_plugin_take_longest_gap_us(), 0.0);
 }
 
 #[test]

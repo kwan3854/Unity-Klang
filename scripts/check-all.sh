@@ -105,21 +105,11 @@ results=$(mktemp)
 trap 'rm -f "$results"' EXIT
 (
   cd native
-  manifests=(Cargo.toml)
-  # Also check the SDK bridge while it is outside the main workspace.
-  if [[ -f klang-unity-plugin/Cargo.toml ]]; then
-    bridge_root=$(cargo locate-project --workspace --manifest-path klang-unity-plugin/Cargo.toml --message-format plain)
-    if [[ "$bridge_root" != "$(cargo locate-project --workspace --message-format plain)" ]]; then
-      manifests+=(klang-unity-plugin/Cargo.toml)
-    fi
-  fi
-  for manifest in "${manifests[@]}"; do
-    cargo clippy --manifest-path "$manifest" --workspace -- -D warnings
-    cargo test --manifest-path "$manifest" --workspace
-    # Run single-threaded to avoid unrelated allocations contaminating allocator counts.
-    cargo test --manifest-path "$manifest" --workspace --release --color never "${KLANG_RT_TEST:-alloc}" -- \
-      --test-threads=1 --format pretty | tee -a "$results"
-  done
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo test --workspace
+  # Run single-threaded to avoid unrelated allocations contaminating allocator counts.
+  cargo test --workspace --release --color never "${KLANG_RT_TEST:-alloc}" -- \
+    --test-threads=1 --format pretty | tee "$results"
 )
 # Rust also reports success when a filter selects nothing. Require an actual
 # passing zero-allocation test, not e.g. an unrelated allocator unit test.
