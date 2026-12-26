@@ -41,13 +41,13 @@ Klang replaces your entire sound stack for indie, AA, and systems-heavy games, w
 
 | Pillar | What Klang Gives Your Game | Status |
 |---|---|---|
-| **Event & Voice Engine** | **512 virtual / 64–128 real voices**, priority-based voice stealing, anti-aliased resampling, deterministic 64-frame quantum rendering, explicit `KlangResult<T>` zero-alloc `readonly struct` API | **v0.1 Live** (`v0.2`: Shuffle/Switch/Blend, Cooldown, HDR Audio) |
-| **Hierarchical Mixer & FX Rack** | Unlimited bus trees, sends/returns, sidechain ducking, smooth snapshot interpolation, RTPC parameter automation, **10 built-in DSP effects** (Parametric EQ, Compressor, FDN-8 Reverb, Delay, Tape Saturator, Radio, 8× True-Peak Limiter) | **v0.1 Live** |
-| **Interactive Music Engine** | Sample-accurate beat/bar/marker clock (**0 samples drift over 1 hour**), multi-stem mixing, quantized transitions (next beat/bar/marker), bridge segments, stingers | **v0.1 Live** (`v0.2`: Opus / Vorbis / ADPCM disk streaming) |
-| **Raytraced 3D Spatial Audio** | Binaural HRTF panning, Doppler, **Burst 61-ray scene scanner (`22.1 µs` p95)**, live occlusion & transmission, 6 early reflections, automatic room-size reverb | **v0.1 Live** (`v0.2`: Ambisonics soundfield & Room/Portal diffraction) |
-| **Physical Procedural Foley** | **16 × 16 material-pair modal resonator matrix** × 6 surface modifiers (dry, wet, gravel, grass, snow, dust), continuous scrape/creak friction, fluid/wind synths, formant gibberish speech, IK footsteps | **v0.1 Live** |
-| **Proximity Voice Chat DSP** | Lock-free SPSC mono PCM stream ingestion, clean/radio/tin-can FX with squelch, pitch telemetry, routed through the exact same 3D acoustic world | **v0.1 Live** |
-| **Klang Studio (In-Editor DAW)** | 5-tab UI Toolkit studio right inside Unity (`Window → Klang → Klang Studio`) + live 3D Scene View acoustic overlay. Assets live as **Git-diffable ScriptableObjects** baked cleanly to `.klangbank` | **v0.1 Live** (`v0.2`: LiveLink player remote profiler) |
+| **Event & Voice Engine** | **512 virtual / 64–128 real voices**, priority-based voice stealing, anti-aliased resampling, deterministic 64-frame quantum rendering, explicit `KlangResult<T>` zero-alloc `readonly struct` API | **v0.1.0 Live** (`v0.2.0`: Shuffle/Switch/Blend, Cooldown, HDR Audio) |
+| **Hierarchical Mixer & FX Rack** | Unlimited bus trees, sends/returns, sidechain ducking, smooth snapshot interpolation, RTPC parameter automation, **10 built-in DSP effects** (Parametric EQ, Compressor, FDN-8 Reverb, Delay, Tape Saturator, Radio, 8× True-Peak Limiter) | **v0.1.0 Live** |
+| **Interactive Music Engine** | Sample-accurate beat/bar/marker clock (**0 samples drift over 1 hour**), multi-stem mixing, quantized transitions (next beat/bar/marker), bridge segments, stingers | **v0.1.0 Live** (`v0.2.0`: Opus / Vorbis / ADPCM disk streaming) |
+| **Raytraced 3D Spatial Audio** | Binaural HRTF panning, Doppler, **Burst 61-ray scene scanner (`22.1 µs` p95)**, live occlusion & transmission, 6 early reflections, automatic room-size reverb | **v0.1.0 Live** (`v0.2.0`: Ambisonics soundfield & Room/Portal diffraction) |
+| **Physical Procedural Foley** | **16 × 16 material-pair modal resonator matrix** × 6 surface modifiers (dry, wet, gravel, grass, snow, dust), continuous scrape/creak friction, fluid/wind synths, formant gibberish speech, IK footsteps | **v0.1.0 Live** |
+| **Proximity Voice Chat DSP** | Lock-free SPSC mono PCM stream ingestion, clean/radio/tin-can FX with squelch, pitch telemetry, routed through the exact same 3D acoustic world | **v0.1.0 Live** |
+| **Klang Studio (In-Editor DAW)** | 5-tab UI Toolkit studio right inside Unity (`Window → Klang → Klang Studio`) + live 3D Scene View acoustic overlay. Assets live as **Git-diffable ScriptableObjects** baked cleanly to `.klangbank` | **v0.1.0 Live** (`v0.2.0`: LiveLink player remote profiler) |
 
 ---
 
