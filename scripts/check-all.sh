@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+if [ -n "${ZSH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+full=false
+edit=false
+play=false
+package_only=false
+for arg in "$@"; do
+  case "$arg" in
+    --fast) full=false ;;
+    --full) full=true ;;
+    --unity) edit=true ;;
+    --playmode) play=true ;;
+    --package) package_only=true ;;
+    -h|--help)
+      echo "Usage: scripts/check-all.sh [--fast | --full] [--unity] [--playmode]"
+      echo "  --fast      Clippy, workspace tests and serialized release RT allocation tests (default)"
+      echo "  --full      Also build native plugins, validate the UPM package and verify the Foley WAVs"
+      echo "  --unity     Build plugins and run Unity EditMode tests"
+      echo "  --playmode  Build plugins and run Unity PlayMode tests"
+      echo "  --package   Only validate the UPM package and host manifest"
+      exit 0 ;;
+    *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
+  esac
+done
+
+package=Packages/com.kwanjoong.klang
+project=unity-test-project
+
+check_package() {
+  "${PYTHON:-python3}" - "$package" "$project" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+package, project = map(Path, sys.argv[1:])
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        sys.exit(f"{path}: {error}")
+
+manifest = read_json(project / "Packages/manifest.json")
+info = read_json(package / "package.json")
+version = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+if info.get("name") != package.name or not re.fullmatch(version, info.get("version", "")):
+    sys.exit("Invalid Klang package name or version in package.json")
+if manifest["dependencies"].get(package.name) != f"file:../../{package.as_posix()}":
+    sys.exit("The test host must reference the local Klang package")
+if package.name not in manifest.get("testables", []):
+    sys.exit("Klang is missing from the test host's testables")
+
+# Unity ignores hidden and ~ folders. A macOS bundle is a single imported asset.
+guids = {}
+errors = []
+for path in sorted(package.rglob("*")):
+    parts = path.relative_to(package).parts
+    if any(p.startswith(".") or p.endswith("~") for p in parts):
+        continue
+    if any(p.endswith(".bundle") for p in parts[:-1]):
+        continue
+    if path.suffix == ".meta":
+        if not path.with_suffix("").exists():
+            errors.append(f"Orphaned {path}")
+        continue
+    if path.suffix in (".json", ".asmdef", ".asmref"):
+        read_json(path)
+    meta = Path(str(path) + ".meta")
+    if not meta.is_file():
+        errors.append(f"Missing {meta}")
+        continue
+    data = meta.read_text(encoding="utf-8-sig")
+    if path.is_dir() and path.suffix != ".bundle" and "folderAsset: yes" not in data:
+        errors.append(f"Invalid folder metadata in {meta}")
+    keys = re.findall(r"^guid: ([0-9a-fA-F]{32})$", data, re.M)
+    if len(keys) != 1 or keys[0] == "0" * 32:
+        errors.append(f"Invalid GUID in {meta}")
+        continue
+    guid = keys[0].lower()
+    if guid in guids:
+        errors.append(f"Duplicate GUID in {meta} and {guids[guid]}")
+    guids[guid] = meta
+    if path.suffix in (".dylib", ".so", ".dll", ".bundle") and "PluginImporter:" not in data:
+        errors.append(f"Missing PluginImporter in {meta}")
+    if path.name.startswith(("libaudioplugin_", "audioplugin_")) and "isPreloaded: 1" not in data:
+        errors.append(f"Missing audio plugin preload in {meta}")
+if errors:
+    sys.exit("\n".join(errors))
+print(f"Verified {package.name} {info['version']} and {len(guids)} Unity asset GUIDs")
+PY
+}
+
+if $package_only; then
+  [[ $# == 1 ]] || { echo "Use --package by itself" >&2; exit 2; }
+  check_package
+  exit 0
+fi
+
+[[ -f native/Cargo.toml ]] || { echo "Missing native/Cargo.toml" >&2; exit 1; }
+results=$(mktemp)
+trap 'rm -f "$results"' EXIT
+(
+  cd native
+  manifests=(Cargo.toml)
+  # Also check the SDK bridge while it is outside the main workspace.
+  if [[ -f klang-unity-plugin/Cargo.toml ]]; then
+    bridge_root=$(cargo locate-project --workspace --manifest-path klang-unity-plugin/Cargo.toml --message-format plain)
+    if [[ "$bridge_root" != "$(cargo locate-project --workspace --message-format plain)" ]]; then
+      manifests+=(klang-unity-plugin/Cargo.toml)
+    fi
+  fi
+  for manifest in "${manifests[@]}"; do
+    cargo clippy --manifest-path "$manifest" --workspace -- -D warnings
+    cargo test --manifest-path "$manifest" --workspace
+    # Run single-threaded to avoid unrelated allocations contaminating allocator counts.
+    cargo test --manifest-path "$manifest" --workspace --release --color never "${KLANG_RT_TEST:-alloc}" -- \
+      --test-threads=1 --format pretty | tee -a "$results"
+  done
+)
+# Rust also reports success when a filter selects nothing. Require an actual
+# passing zero-allocation test, not e.g. an unrelated allocator unit test.
+rt_name='(zero_|no_|never_|without_|does_not_)(heap_)?alloc|alloc[a-z]*_(nothing|zero|free)|rt_alloc'
+if [[ -n "${KLANG_RT_TEST:-}" ]]; then rt_name='.'; fi
+if ! grep -Eq "^test .*($rt_name).* \.\.\. ok" "$results"; then
+  echo "No RT allocation test passed. Set KLANG_RT_TEST to the Rust zero-allocation test name." >&2
+  exit 1
+fi
+
+if $full || $edit || $play; then
+  scripts/build-native.sh
+fi
+if $full; then
+  check_package
+  "${PYTHON:-python3}" tools/audio_verify.py "$package/Samples~/FoleyPlayground/Audio" --json
+fi
+
+run_unity_tests() {
+  local output="$PWD/$project/Logs/$1.xml"
+  mkdir -p "$project/Logs"
+  rm -f "$output"
+  unity test "$PWD/$project" --mode "$1" --output "$output" --timeout 600 -- -nographics
+  "${PYTHON:-python3}" - "$output" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+result = ET.parse(sys.argv[1]).getroot()
+if result.get("result") != "Passed" or int(result.get("passed", "0")) == 0:
+    sys.exit(f"No passing Unity suite in {sys.argv[1]}")
+PY
+}
+if $edit; then run_unity_tests EditMode; fi
+if $play; then run_unity_tests PlayMode; fi

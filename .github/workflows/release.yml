@@ -1,0 +1,50 @@
+name: Klang release package
+
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Build the same commit with every CI gate on all three desktop runners.
+  native:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: artifacts
+          merge-multiple: true
+      - name: Assemble and validate desktop UPM tarball
+        shell: bash
+        run: |
+          package=Packages/com.kwanjoong.klang
+          version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$package/package.json")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME must match package version v$version" >&2
+            exit 1
+          fi
+          for platform in macOS Linux Windows; do
+            tar -xf "artifacts/klang-$platform.tar" -C "$package"
+          done
+          bash scripts/check-all.sh --package
+          cp -R "$package" package
+          tar -czf "com.kwanjoong.klang-$version.tgz" package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: klang-upm
+          path: com.kwanjoong.klang-*.tgz
+          if-no-files-found: error
