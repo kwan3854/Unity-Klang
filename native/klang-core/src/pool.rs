@@ -1175,6 +1175,16 @@ impl Pool {
     ) -> Option<u64> {
         let (now, end) = (cx.now, cx.now + QUANTUM as u64);
         let voice = self.voices.get_mut(slot)?;
+        if voice.sound == Sound::Clip
+            && cx
+                .assets
+                .clips
+                .get(voice.source)
+                .and_then(|clip| clip.encoded())
+                .is_some_and(|data| data.pending())
+        {
+            return None;
+        }
         voice.elapsed.played += (QUANTUM - offset) as u64;
         match voice.sound {
             Sound::Clip => {
