@@ -1,0 +1,40 @@
+# Rust
+/native/target/
+**/target/
+**/*.rs.bk
+
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/unity-test-project/[Ll]ibrary/
+/unity-test-project/[Tt]emp/
+/unity-test-project/[Oo]bj/
+/unity-test-project/[Bb]uild*/
+/unity-test-project/[Ll]ogs/
+/unity-test-project/[Uu]ser[Ss]ettings/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
