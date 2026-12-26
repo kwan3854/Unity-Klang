@@ -29,7 +29,7 @@ namespace Klang.Tests
         protected static readonly Type[] AssetTypes =
         {
             typeof(KlangEventSO), typeof(KlangMaterialMatrixSO), typeof(KlangAcousticMaterialSO), typeof(KlangAttenuationSO),
-            typeof(KlangMixerSO), typeof(KlangSnapshotSO), typeof(KlangMusicTrackSO), typeof(KlangBankSO),
+            typeof(KlangMixerSO), typeof(KlangSnapshotSO), typeof(KlangMusicTrackSO), typeof(KlangBankSO), typeof(KlangModulatorSO), typeof(KlangParametersSO),
         };
 
         private readonly List<Object> _memory = new List<Object>();
@@ -98,6 +98,8 @@ namespace Klang.Tests
             if (type == typeof(KlangAttenuationSO)) return FullAttenuation();
             if (type == typeof(KlangMixerSO)) return FullMixer();
             if (type == typeof(KlangSnapshotSO)) return FullSnapshot();
+            if (type == typeof(KlangModulatorSO)) return FullModulator();
+            if (type == typeof(KlangParametersSO)) return FullParameters();
             return type == typeof(KlangMusicTrackSO) ? FullTrack() : (KlangAssetSO)FullBank();
         }
 
@@ -114,6 +116,7 @@ namespace Klang.Tests
             asset.steal = KlangEventSO.Steal.Farthest;
             asset.priority = 200;
             asset.virtualize = false;
+            (asset.audibilityCullDb, asset.maxDistance, asset.limitPerEmitter, asset.polyphonyGroup, asset.hdrLevelDb) = (-60f, 45.5f, true, 3, 12f);
             KlangAttenuationSO attenuation = Saved(FullAttenuation(), "Attenuation");
             asset.attenuation = attenuation;
 
@@ -124,10 +127,12 @@ namespace Klang.Tests
             KlangSwitchNode change = asset.AddNode(new KlangSwitchNode { group = "Surface", crossfadeSeconds = 0.3f }, root);
             asset.AddNode(new KlangModalSynthNode { label = "Tile", sizeScale = 1.2f, modes = { new Mode { frequencyHz = 440f, relativeGain = 1f, t60Seconds = 0.7f } } }, change);
             asset.AddNode(new KlangContinuousSynthNode { label = "Water", model = KlangContinuousSynthNode.Model.Water, flowLitresPerSecond = 2f }, change);
-            KlangBlendNode blend = asset.AddNode(new KlangBlendNode { parameter = "Velocity" }, root);
+            KlangBlendNode blend = asset.AddNode(new KlangBlendNode { parameter = "Velocity", linear = true }, root);
             asset.AddNode(new KlangModalSynthNode { target = KlangMaterialKind.ThinTin }, blend);
             KlangSequenceNode sequence = asset.AddNode(new KlangSequenceNode { advance = KlangSequenceNode.Advance.Continuous, restartOnStop = false }, blend);
             asset.AddNode(new KlangSampleNode { clip = Clip("a") }, sequence);
+            KlangShuffleNode shuffle = asset.AddNode(new KlangShuffleNode { noRepeat = 2, sharedByAllEmitters = false }, blend);
+            foreach (string name in new[] { "b", "a", "b" }) asset.AddNode(new KlangSampleNode { clip = Clip(name) }, shuffle);
             root.clips.Add(new KlangTimelineNode.Clip { nodeId = change.id, startSeconds = 0.5f, durationSeconds = 1f, fadeInSeconds = 0.1f, fadeOutSeconds = 0.2f });
             root.clips.Add(new KlangTimelineNode.Clip { nodeId = random.id, startSeconds = 0f, durationSeconds = 0.75f });
             root.clips.Add(new KlangTimelineNode.Clip { nodeId = blend.id, startSeconds = 1f, durationSeconds = 2f });
@@ -137,8 +142,28 @@ namespace Klang.Tests
             asset.parameters.Add(new KlangRtpcCurve { parameter = "Wetness", target = KlangRtpcCurve.Target.LowPassHz, curve = AnimationCurve.EaseInOut(0f, 22000f, 1f, 900f), smoothingSeconds = 0.1f });
             asset.parameters.Add(new KlangRtpcCurve { parameter = "Velocity", target = KlangRtpcCurve.Target.NodeWeight, nodeId = random.children[1], curve = StrangeCurve() });
             asset.parameters.Add(new KlangRtpcCurve { parameter = "Velocity", target = KlangRtpcCurve.Target.GainDb, curve = AnimationCurve.Linear(0f, -24f, 4f, 0f) });
+            KlangModulatorSO wobble = Saved(FullModulator(), "Modulator");
+            asset.modulators.Add(new KlangModulatorRoute { modulator = wobble, target = KlangRtpcCurve.Target.PitchSemitones, nodeId = random.id, amount = 0.25f });
+            asset.modulators.Add(new KlangModulatorRoute { modulator = wobble, target = KlangRtpcCurve.Target.GainDb, amount = 1.5f });
             asset.nodes.Reverse();
             asset.Invalidate();
+            return asset;
+        }
+
+        protected KlangModulatorSO FullModulator()
+        {
+            var asset = New<KlangModulatorSO>("Modulators/Wobble");
+            (asset.wave, asset.rateHz, asset.depth, asset.phase, asset.pulseWidth) = (KlangModulatorSO.Wave.Square, 2.5f, 0.75f, 0.25f, 0.3f);
+            (asset.delayMs, asset.attackMs, asset.holdMs, asset.decayMs, asset.releaseMs, asset.sustain) = (10f, 20f, 30f, 40f, 50f, 0.6f);
+            asset.freeRun = true;
+            return asset;
+        }
+
+        protected KlangParametersSO FullParameters()
+        {
+            var asset = New<KlangParametersSO>("Parameters/Main");
+            asset.parameters.Add(new KlangParameterDef { name = "Wetness", max = 1f, seekUpPerSecond = 2f, seekDownPerSecond = 0.5f, perInstance = false });
+            asset.parameters.Add(new KlangParameterDef { name = "Velocity", min = -1f, max = 6f, defaultValue = 0.5f });
             return asset;
         }
 
@@ -160,6 +185,7 @@ namespace Klang.Tests
             KlangMaterialMatrixSO asset = Keep(KlangAssetFactory.MaterialMatrix("Materials/Main"));
             asset.bus = KlangBusKind.Sfx;
             asset.maxInstances = 24;
+            (asset.steal, asset.cooldownSeconds, asset.audibilityCullDb, asset.maxDistance, asset.hdrLevelDb) = (KlangEventSO.Steal.Quietest, 0.02f, -45f, 60f, 6f);
             asset.cells.Add(new KlangMaterialMatrixSO.Cell
             {
                 striker = KlangMaterialKind.Rubber, target = KlangMaterialKind.StoneConcrete, modifier = KlangSurfaceModifier.Wet, transients = { Clip("a"), Clip("b") },
@@ -210,6 +236,9 @@ namespace Klang.Tests
             asset.buses.Add(custom);
             asset.buses[(int)KlangBusKind.Voice].rack.Add(new KlangRadioDsp { drive = 0.5f });
             asset.ducking.Insert(0, new KlangMixerSO.DuckRule { trigger = KlangBusKind.Voice, target = KlangBusKind.Ambience, depthDb = -5f });
+            asset.hdr = new KlangHdrSettings { Enabled = true, WindowTopDb = -12f, WindowSizeDb = 36f, MaxTopDb = 30f, Strength = 0.8f, AttackMs = 5f, HoldMs = 250f, ReleaseDbPerSecond = 12f, KneeDb = 4f };
+            asset.polyphonyGroups.Add(new KlangMixerSO.PolyphonyGroup { id = 3, name = "파편", maxInstances = 12, steal = KlangEventSO.Steal.Farthest });
+            asset.polyphonyGroups.Add(new KlangMixerSO.PolyphonyGroup { id = 1, name = "Guns", maxInstances = 6 });
             return asset;
         }
 
@@ -242,6 +271,7 @@ namespace Klang.Tests
             var bank = New<KlangBankSO>("Banks/Main");
             bank.mixer = Saved(FullMixer(), "Mixer");
             bank.materials = Saved(FullMatrix(), "Matrix");
+            bank.parameters = Saved(FullParameters(), "Parameters");
             bank.events.Add(Saved(FullEvent("Foley/Pot/Hit"), "EventB"));
             bank.events.Add(Saved(FullEvent("Foley/Pan/Hit"), "EventA"));
             bank.music.Add(Saved(FullTrack(), "Track"));
@@ -263,9 +293,10 @@ namespace Klang.Tests
         {
             switch (asset)
             {
-                case KlangEventSO item: item.nodes.Reverse(); item.parameters.Reverse(); break;
+                case KlangEventSO item: item.nodes.Reverse(); item.parameters.Reverse(); item.modulators.Reverse(); break;
                 case KlangMaterialMatrixSO item: item.cells.Reverse(); break;
-                case KlangMixerSO item: item.ducking.Reverse(); break;
+                case KlangMixerSO item: item.ducking.Reverse(); item.polyphonyGroups.Reverse(); break;
+                case KlangParametersSO item: item.parameters.Reverse(); break;
                 case KlangSnapshotSO item: item.overrides.Reverse(); break;
                 case KlangMusicTrackSO item: item.transitions.Reverse(); break;
                 case KlangBankSO item: item.events.Reverse(); item.music.Reverse(); item.snapshots.Reverse(); item.acousticMaterials.Reverse(); break;
@@ -1067,6 +1098,15 @@ namespace Klang.Tests
             yield return Case("ANaN", KlangIssueCode.NotFinite, KlangSeverity.Error, static e => e.reverbSendDb = float.NaN);
             yield return Case("TurnedVariance", KlangIssueCode.OutOfRange, KlangSeverity.Warning, static e => e.gainDb = new KlangRange(0f, -3f));
             yield return Case("ANamelessParameter", KlangIssueCode.InvalidName, KlangSeverity.Error, static e => e.parameters[0].parameter = "");
+            yield return Case("TooManyShuffledChildren", KlangIssueCode.CapacityExceeded, KlangSeverity.Error, static e => { while (Node<KlangShuffleNode>(e).children.Count < 65) Node<KlangShuffleNode>(e).children.Add(Node<KlangShuffleNode>(e).children[0]); });
+            yield return Case("ALongShuffleMemory", KlangIssueCode.OutOfRange, KlangSeverity.Error, static e => ((KlangShuffleNode)Node<KlangShuffleNode>(e)).noRepeat = 9);
+            yield return Case("NoModulator", KlangIssueCode.MissingReference, KlangSeverity.Error, static e => e.modulators[0].modulator = null);
+            yield return Case("AModulatorOnNoNode", KlangIssueCode.MissingNode, KlangSeverity.Error, static e => e.modulators[0].nodeId = 98);
+            yield return Case("AModulatedWeightOfTheWholeEvent", KlangIssueCode.MissingNode, KlangSeverity.Error, static e => e.modulators.Add(new KlangModulatorRoute { modulator = e.modulators[0].modulator, target = KlangRtpcCurve.Target.NodeWeight }));
+            yield return Case("AModulatedHardness", KlangIssueCode.OutOfRange, KlangSeverity.Error, static e => e.modulators[0].target = KlangRtpcCurve.Target.SynthBrightness);
+            yield return Case("ThirtyThreeModulators", KlangIssueCode.CapacityExceeded, KlangSeverity.Error, static e => { while (e.modulators.Count < 33) e.modulators.Add(e.modulators[0]); });
+            yield return Case("AGroupThatCannotBe", KlangIssueCode.OutOfRange, KlangSeverity.Error, static e => e.polyphonyGroup = 64);
+            yield return Case("ACullLevelAboveFullScale", KlangIssueCode.OutOfRange, KlangSeverity.Error, static e => e.audibilityCullDb = 3f);
         }
 
         [TestCaseSource(nameof(BrokenEvents))] public void Broken(KlangIssueCode code, KlangSeverity severity, Action<KlangEventSO> change)
@@ -1180,7 +1220,7 @@ namespace Klang.Tests
             byte[] first = Compile(bank).ToBytes();
             Shuffle(bank);
             foreach (KlangEventSO asset in bank.events) Shuffle(asset);
-            Shuffle(bank.materials!); Shuffle(bank.mixer!); Shuffle(bank.music[0]); Shuffle(bank.snapshots[0]);
+            Shuffle(bank.materials!); Shuffle(bank.mixer!); Shuffle(bank.music[0]); Shuffle(bank.snapshots[0]); Shuffle(bank.parameters!);
             Assert.That(Compile(bank).ToBytes(), Is.EqualTo(first));
             Assert.That(Compile(bank).ToBytes(), Is.EqualTo(first));
         }
