@@ -64,7 +64,8 @@ fn header_and_rust_agree_on_layout_and_constants() {
     assert!(built.success());
     let output = Command::new(&binary).output().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    let actual = String::from_utf8(output.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(actual, expected);
 }
 
 #[test]
