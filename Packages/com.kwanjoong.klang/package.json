@@ -1,8 +1,8 @@
 {
   "name": "com.kwanjoong.klang",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0",
   "displayName": "Klang Audio",
-  "description": "Open-source audio middleware for Unity 6: event authoring, material-pair Foley, physical-modeling impacts and scrapes, room acoustics, binaural spatialization, interactive music and a live mixer. Native Rust DSP core, zero-allocation C# API, no external authoring app.",
+  "description": "Open-source full-stack audio middleware for Unity 6+ and Unity 7 (CoreCLR): event authoring, material-pair Foley, physical-modeling impacts and scrapes, room acoustics, binaural spatialization, interactive music and a live mixer. Native Rust DSP core, zero-allocation C# API, no external authoring app.",
   "unity": "6000.0",
   "license": "MIT",
   "author": {

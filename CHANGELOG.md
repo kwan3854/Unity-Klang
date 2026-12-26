@@ -2,7 +2,7 @@
 
 [Unity-Klang](README.md) · [Package manifest](Packages/com.kwanjoong.klang/package.json) · [Contributing](CONTRIBUTING.md)
 
-## 0.1.0-preview.1 · Unreleased
+## 0.1.0 · 2026-12-27
 
 ### Added
 
