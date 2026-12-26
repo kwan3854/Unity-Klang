@@ -1,4 +1,4 @@
-name: Klang release package
+name: Klang Release & OpenUPM Package
 
 "on":
   push:
@@ -6,10 +6,10 @@ name: Klang release package
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  # Build the same commit with every CI gate on all three desktop runners.
+  # Build the exact tagged commit across macOS, Linux, and Windows runners.
   native:
     uses: ./.github/workflows/ci.yml
     with:
@@ -24,11 +24,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
-        with:
-          pattern: native-*
-          path: artifacts
-          merge-multiple: true
+        pattern: native-*
+        path: artifacts
+        merge-multiple: true
       - name: Assemble and validate desktop UPM tarball
+        id: pkg
         shell: bash
         run: |
           package=Packages/com.kwanjoong.klang
@@ -42,9 +42,20 @@ jobs:
           done
           bash scripts/check-all.sh --package
           cp -R "$package" package
-          tar -czf "com.kwanjoong.klang-$version.tgz" package
+          tarball="com.kwanjoong.klang-$version.tgz"
+          tar -czf "$tarball" package
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: klang-upm
           path: com.kwanjoong.klang-*.tgz
           if-no-files-found: error
+      - name: Publish GitHub Release (triggers OpenUPM SemVer tracker)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.pkg.outputs.tarball }}" \
+            --title "Unity-Klang ${GITHUB_REF_NAME}" \
+            --generate-notes

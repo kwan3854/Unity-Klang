@@ -1,0 +1,20 @@
+name: Docs & Visual Sync Check
+
+"on":
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify SVG charts match docs/benchmarks.json and all README images exist
+        run: bash scripts/update-docs.sh --check
