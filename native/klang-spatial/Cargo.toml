@@ -3,4 +3,10 @@ name = "klang-spatial"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Unity-Klang spatial, acoustic probe and proximity voice contracts"
+description = "Unity-Klang binaural propagation, room reflections and proximity voice"
+
+[dev-dependencies]
+klang-synth = { path = "../klang-synth" }
+
+[lints]
+workspace = true

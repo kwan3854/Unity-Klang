@@ -3,4 +3,7 @@ name = "klang-synth"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Unity-Klang material presets and procedural Foley controls"
+description = "Unity-Klang physical Foley, fluids and formant voice synthesis"
+
+[lints]
+workspace = true

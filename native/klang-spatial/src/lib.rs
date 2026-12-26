@@ -1,6 +1,19 @@
-//! SPEC_02 control-rate calculations. No engine state, FFI or external dependencies.
+//! SPEC_02 spatial controls, direct path, room sends and proximity voice.
 //! Coordinates are metres in Unity's +X right, +Y up, +Z forward frame.
+//! Constructors reserve delay storage. Run them and drop the processors off
+//! the audio thread. Process into caller-owned mono or [left, right] slices.
 #![forbid(unsafe_code)]
+
+pub mod binaural;
+mod dsp;
+pub mod propagation;
+pub mod reflections;
+pub mod voice_pipe;
+
+pub use binaural::{BinauralPanner, OutputMode};
+pub use propagation::PropagationProcessor;
+pub use reflections::{EarlyReflectionEngine, LateReverb};
+pub use voice_pipe::{ProximityVoicePipe, VoiceLevels, VoiceProducer};
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -171,10 +184,19 @@ pub fn doppler(listener_mps: f32, source_mps: f32, previous: f32, dt_s: f32) -> 
     if !finite(&[listener_mps, source_mps, previous, dt_s]) || dt_s < 0.0 {
         return None;
     }
-    let c = SOUND_SPEED_MPS;
-    let target = ((c + listener_mps.clamp(-250.0, 250.0)) / (c + source_mps.clamp(-250.0, 250.0)))
-        .clamp(0.5, 2.0);
+    let target = doppler_target(listener_mps, source_mps)?;
     Some(smooth(previous.clamp(0.5, 2.0), target, dt_s, 0.03))
+}
+
+fn doppler_target(listener_mps: f32, source_mps: f32) -> Option<f32> {
+    if !finite(&[listener_mps, source_mps]) {
+        return None;
+    }
+    let c = SOUND_SPEED_MPS;
+    Some(
+        ((c + listener_mps.clamp(-250.0, 250.0)) / (c + source_mps.clamp(-250.0, 250.0)))
+            .clamp(0.5, 2.0),
+    )
 }
 
 fn smooth(old: f32, new: f32, dt: f32, tau: f32) -> f32 {
@@ -446,6 +468,7 @@ pub struct VoiceEnvelope {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use std::mem::{align_of, offset_of, size_of};

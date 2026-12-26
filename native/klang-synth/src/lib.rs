@@ -1,6 +1,17 @@
-//! Unity-Klang Phase 1. Pure control-rate reference math for SPEC_02.
-//! These Rust contracts do not define the public C ABI or own render state.
+//! SPEC_02 controls and mono procedural sources. Render calls replace the whole
+//! output slice. Construct voices once and reuse them on the audio thread.
 #![forbid(unsafe_code)]
+
+mod dsp;
+pub mod fluid;
+pub mod friction;
+pub mod gibberish;
+pub mod modal;
+
+pub use fluid::FluidWindSynth;
+pub use friction::ContinuousFrictionSynth;
+pub use gibberish::{FormantGibberishSynth, SynthEnvelope};
+pub use modal::{ModalPatch, ModalVoice};
 
 use std::f32::consts::{PI, TAU};
 
@@ -426,6 +437,26 @@ pub struct ImpactPlan {
 impl ModalTrigger {
     /// Prepare the default eight-mode bank once per hit. No heap or sample loop.
     pub fn plan(self, sample_rate: u32) -> Option<ImpactPlan> {
+        let mut poles = [Pole::default(); PRESET_MODES];
+        let (contact_s, layers) = self.prepare(
+            sample_rate,
+            ModalPatch::preset(self.pair.target),
+            &mut poles,
+        )?;
+        Some(ImpactPlan {
+            poles,
+            contact_s,
+            exciter_cutoff_hz: (1.0 / contact_s).min(0.45 * sample_rate as f32),
+            layers,
+        })
+    }
+
+    fn prepare(
+        self,
+        sample_rate: u32,
+        patch: ModalPatch<'_>,
+        poles: &mut [Pole],
+    ) -> Option<(f32, [f32; 3])> {
         if !(32_000..=192_000).contains(&sample_rate)
             || ![
                 self.mass_kg,
@@ -450,25 +481,26 @@ impl ModalTrigger {
         let wet = self.wetness.clamp(0.0, 1.0);
         let position = self.position.clamp(0.0, 1.0);
         let hard = (self.striker_hardness.clamp(0.0, 1.0) * target.hardness).sqrt();
-        let brightness = (0.25 + 0.75 * v.sqrt()) * hard * (1.0 - 0.3 * wet);
+        let brightness =
+            ((0.25 + 0.75 * v.sqrt()) * hard * (1.0 - 0.3 * wet) * patch.brightness).min(1.0);
         let contact_s = 0.0001 * 80.0_f32.powf(1.0 - brightness);
-        let poles = std::array::from_fn(|i| {
-            let mode = target.modes[i];
-            let hz = mode.hz * pitch;
+        let last = patch.modes.len().saturating_sub(1).max(1) as f32;
+        for (i, (pole, mode)) in poles.iter_mut().zip(patch.modes).enumerate() {
+            let hz = mode.hz * pitch / patch.size_scale;
             if hz >= 0.45 * fs {
-                return Pole::default();
+                continue;
             }
-            let t60 = mode.t60_s * (1.0 - 0.35 * wet);
+            let t60 = mode.t60_s * (1.0 - 0.35 * wet) / patch.damping_scale;
             let radius = 0.001_f32.powf(1.0 / (t60 * fs));
             let (sin, cos) = (TAU * hz / fs).sin_cos();
             let shape = 0.15 + 0.85 * (PI * (i + 1) as f32 * position).sin().abs();
-            let gain = mode.gain * shape * (0.25 + 0.75 * brightness).powf(i as f32 / 7.0);
-            Pole {
+            let gain = mode.gain * shape * (0.25 + 0.75 * brightness).powf(i as f32 / last);
+            *pole = Pole {
                 re: radius * cos,
                 im: radius * sin,
                 gain,
-            }
-        });
+            };
+        }
         let overlay = match self.pair.modifier {
             SurfaceModifier::Dry => 0.0,
             SurfaceModifier::Wet => 0.32 * wet,
@@ -478,12 +510,7 @@ impl ModalTrigger {
             SurfaceModifier::Dust => 0.11,
         };
         let layers = [0.20 + 0.13 * hard, 0.35, overlay].map(|g| g * v.sqrt());
-        Some(ImpactPlan {
-            poles,
-            contact_s,
-            exciter_cutoff_hz: (1.0 / contact_s).min(0.45 * fs),
-            layers,
-        })
+        Some((contact_s, layers))
     }
 }
 
@@ -691,6 +718,8 @@ pub enum Reaction {
     Aha = 0,
     Hm = 1,
     UhOh = 2,
+    /// Rust extension. IDs 0 through 2 retain their original ABI meaning.
+    Hey = 3,
 }
 
 #[repr(u32)]
@@ -707,6 +736,7 @@ impl Reaction {
             Self::Aha => [0.0, 5.0, 2.0],
             Self::Hm => [-2.0, 0.0, 7.0],
             Self::UhOh => [3.0, -1.0, -6.0],
+            Self::Hey => [-1.0, 6.0, 3.0],
         };
         let shift = match emotion {
             Emotion::Neutral => 0.0,
@@ -752,6 +782,14 @@ impl GibberishParams {
             return None;
         }
         let (syllables, tracks) = match self.reaction {
+            Reaction::Hey => (
+                1.0,
+                [
+                    [640.0, 540.0, 320.0],
+                    [1540.0, 1930.0, 2260.0],
+                    [2530.0, 2750.0, 2940.0],
+                ],
+            ),
             Reaction::Aha => (
                 2.0,
                 [
@@ -789,6 +827,7 @@ impl GibberishParams {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
