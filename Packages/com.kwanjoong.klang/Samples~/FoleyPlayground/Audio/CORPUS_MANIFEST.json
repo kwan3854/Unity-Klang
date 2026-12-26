@@ -1,0 +1,424 @@
+{
+  "title": "Klang Foley Playground",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "provenance": "Original procedural synthesis and score. No external recordings or samples.",
+  "generator": "tools/generate_corpus.py",
+  "generator_license": "MIT",
+  "sample_rate": 48000,
+  "encoding": "PCM_S24LE",
+  "music": {
+    "bpm": 120,
+    "beats_per_bar": 4,
+    "bars": 4,
+    "loop_frames": 384000,
+    "stems": [
+      "bass",
+      "drums",
+      "chords",
+      "melody"
+    ],
+    "unity_mix_lufs": -16
+  },
+  "assets": [
+    {
+      "file": "foot_wood_01.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "a005edcbb080a0043ec99540b049835cc87315bdae65b36cc31f424c1593b967"
+    },
+    {
+      "file": "foot_wood_02.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "25adf79336fb23f75588c44760fc3e4b0fc372a3e71001e0c062d3ce6c76f5ab"
+    },
+    {
+      "file": "foot_wood_03.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "6c2302079897ca4fb71180f712f317c25373427d811e85c704dac84b02601e2c"
+    },
+    {
+      "file": "foot_wood_04.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "15f1db4f9ccbb22f6b43a29233d1ee65592c99b1c6bc327cefcf75fcaa6a30f1"
+    },
+    {
+      "file": "foot_stairs_01.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "71650a8b66d79f77f9ceca6439f9f8f8e0a39c5d75c4d111bf1d010476b05f5d"
+    },
+    {
+      "file": "foot_stairs_02.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c3edc0189392519bf328f3afaa2f890fc1ff4251b81b2f9418f12399f05032fe"
+    },
+    {
+      "file": "foot_stairs_03.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "5bf4e6ac8686ffd52cc2cf66a23bdf1bbd45a4916794e483a96823fd244552f4"
+    },
+    {
+      "file": "foot_stairs_04.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "dd391a9246d95e814698b9cfc652c91eb832c1b63c409614fa3ffdc75adace51"
+    },
+    {
+      "file": "foot_grass_01.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "5db5d3f3f97e3978aa9fe43ca7481708d86e4875a5e9b4a75c1e99a60347ad7e"
+    },
+    {
+      "file": "foot_grass_02.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "7d5686cdaaec0d60e73f5f8fb07ebcb073075d22eecc3f20ee9f89348bf8a155"
+    },
+    {
+      "file": "foot_grass_03.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c1999b0f07ac27ba41fef08eae424719cc489469ede998e2ca5a9d2c907997dd"
+    },
+    {
+      "file": "foot_grass_04.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "4f51aa7ade65c0387baa6c43f33e219e9873475f7db74e20513cee7c7f9738f2"
+    },
+    {
+      "file": "foot_gravel_01.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "65d21c66ec85d9293430d1bd205224ae3a67cdd235692cb5eca266482822acc0"
+    },
+    {
+      "file": "foot_gravel_02.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "23def6a94f28088edecf7d9f9d2efea94571ce834425216ce520b7ba28a036e1"
+    },
+    {
+      "file": "foot_gravel_03.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "a942aca818faaccc719e4e94919c5aae4c4a7357e566d1238800c9bc40137c26"
+    },
+    {
+      "file": "foot_gravel_04.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "e49af25269cb5375fb59e1caef575c4f13bdf692d184761b4e168c8a04fae492"
+    },
+    {
+      "file": "foot_concrete_01.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c6d4dfc4b02eb5836acf36ce865bd27cdf8827922f8e1a0cb0274731568eb76d"
+    },
+    {
+      "file": "foot_concrete_02.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "379a0b318b565928af5f3a87fc3ae4a50838b2d9feee5c5fe70a74addacb94c4"
+    },
+    {
+      "file": "foot_concrete_03.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "09f992c4e6d3b94acea04cc706dc16c58800855779c06073461b0b3741a30f7b"
+    },
+    {
+      "file": "foot_concrete_04.wav",
+      "frames": 29760,
+      "channels": 1,
+      "loop": false,
+      "sha256": "719a1b9c9836bd6fec21990be463cb843db5e71f98926557c1a13a8b1484c83e"
+    },
+    {
+      "file": "foot_puddle_01.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "2a35bd3a1d826e6597f66134638654b643eacc11053a55d5211ed0b8a053deb2"
+    },
+    {
+      "file": "foot_puddle_02.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "e5dce8b68a64a109aab6f385ec977c603744b7c9dbd5105de8c9c389c4e6b598"
+    },
+    {
+      "file": "foot_puddle_03.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "ab7b41fe1a515c50219c557fab9741831a5ecf3bc9b3e81b5c9474ea29ca521e"
+    },
+    {
+      "file": "foot_puddle_04.wav",
+      "frames": 38880,
+      "channels": 1,
+      "loop": false,
+      "sha256": "9948d5f013282b2c476440b4d81e6af0c5a7c85b3d62dbb543e2e995596dedd4"
+    },
+    {
+      "file": "hit_bald_slap_01.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "957b3b22a890831097674cd98251a664a2669a3321ab250edccf072ad15ef416"
+    },
+    {
+      "file": "hit_bald_slap_02.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "a497e9c6570d7203e70b65b274776733ab1ffafa7729e396bdb56fc7ae780261"
+    },
+    {
+      "file": "hit_bald_slap_03.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "b3bcce4e2d2aaab36992de4bcfb2a2f6850600a35362646b3d0cc1bc8e949672"
+    },
+    {
+      "file": "hit_enamel_pot_01.wav",
+      "frames": 105600,
+      "channels": 1,
+      "loop": false,
+      "sha256": "231b7accfe85aa53466c3b056908a734d6ce0e84c0dcdf351cf7aae39cfa01b5"
+    },
+    {
+      "file": "hit_enamel_pot_02.wav",
+      "frames": 105600,
+      "channels": 1,
+      "loop": false,
+      "sha256": "672ee681acd7aa04981aec1e69727cd1ecdffb8a6b0309a8b84aa6ffc2307871"
+    },
+    {
+      "file": "hit_enamel_pot_03.wav",
+      "frames": 105600,
+      "channels": 1,
+      "loop": false,
+      "sha256": "fba320a7564bdce7d91a24d313f76f45eedbe327cf3041d342f31997fccdc8a9"
+    },
+    {
+      "file": "hit_hard_hat_01.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "e04d546dcfa9db7390d7607042567378352902ed7ded3b098cc530932eb5311a"
+    },
+    {
+      "file": "hit_hard_hat_02.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "7e7f75be8e26486fd46bf3cb5abb192f6256477cf37e8f669f0f01156e0d17e8"
+    },
+    {
+      "file": "hit_hard_hat_03.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "6b5d3225934f948399eed57ffafbb714c3915aefe943b48d3d9074a93cfa7925"
+    },
+    {
+      "file": "hit_colander_01.wav",
+      "frames": 56160,
+      "channels": 1,
+      "loop": false,
+      "sha256": "eb0d9319f561d8eb288c2690c4e9930a1fdf2b5ee6dba5819dcfe4b2c97a3fe4"
+    },
+    {
+      "file": "hit_colander_02.wav",
+      "frames": 56160,
+      "channels": 1,
+      "loop": false,
+      "sha256": "afd8d34579d17f7a6b3caaaab992148e00174b80d49aedc57830268b0da49c35"
+    },
+    {
+      "file": "hit_colander_03.wav",
+      "frames": 56160,
+      "channels": 1,
+      "loop": false,
+      "sha256": "badf7c641829eaa978aa08cd4c11175a7fbcde7c009a47fe09d3d37752f43679"
+    },
+    {
+      "file": "hit_plunger_pop_01.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "26c07a7caf3e4f6c02c0ff902f782be93f6f4fcdc01b4c8444a1d3dbcf2085c3"
+    },
+    {
+      "file": "hit_plunger_pop_02.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "ab43e1900e911177b5f9aef8451edf3d4dbee16c7d41c69328a3f147b8fe82de"
+    },
+    {
+      "file": "hit_plunger_pop_03.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "e30f2df5992804e8b77445bd8c5c8e96637fd71c65eaaa50076c4a47db173188"
+    },
+    {
+      "file": "hit_wood_plank_01.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "3a046dd7d1f906a79189fa4d89983fa5d33e2fce0afc67d2ff01ab7a4e918b4a"
+    },
+    {
+      "file": "hit_wood_plank_02.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c3a97a426f263f4fb7cd19c54eca8a6f3d7a584c35eab29cbc33dc5a4f4acfb2"
+    },
+    {
+      "file": "hit_wood_plank_03.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "46a1066786d1a8a0833f4ce5ca62414020f3ea6481c2585ba0adeb904bb07008"
+    },
+    {
+      "file": "hit_glass_clink_01.wav",
+      "frames": 74400,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c7c4810cdebc6a5444f49c94a2b9be0d295cfad9544a0f84576cf837b1144eb6"
+    },
+    {
+      "file": "hit_glass_clink_02.wav",
+      "frames": 74400,
+      "channels": 1,
+      "loop": false,
+      "sha256": "c56b3094300fa659480aedd1fa9f1c19e28ae8ac4243419e9b3ce2d95a1dbba0"
+    },
+    {
+      "file": "hit_glass_clink_03.wav",
+      "frames": 74400,
+      "channels": 1,
+      "loop": false,
+      "sha256": "f85d7e0314b8f27b642dc87d79738b28790c8fb585c81d36986cb88d79986cb1"
+    },
+    {
+      "file": "hit_cloth_thump_01.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "655248e8dad86340826c4f9a4ad549c2f6b2eb21c26952d841e7bcc4e994bc0d"
+    },
+    {
+      "file": "hit_cloth_thump_02.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "e6f6166898a6eeea5a70c2f72f51adc0eb539da738b7371c51a978d57af670cc"
+    },
+    {
+      "file": "hit_cloth_thump_03.wav",
+      "frames": 31200,
+      "channels": 1,
+      "loop": false,
+      "sha256": "990c2d4072451b850caa7a00bd56df68661dd8b3399860455ade1ce451fbc079"
+    },
+    {
+      "file": "loop_wood_scrape.wav",
+      "frames": 192000,
+      "channels": 1,
+      "loop": true,
+      "sha256": "45559785f93814e6540a59e0110ac9fc4e697403d1bc2105d00b2753f3e16404"
+    },
+    {
+      "file": "loop_rope_creak.wav",
+      "frames": 192000,
+      "channels": 1,
+      "loop": true,
+      "sha256": "ec858fbd1f042293e3fb1130cb8b791414b5e8b0d0f585b985395a819e98fe29"
+    },
+    {
+      "file": "loop_water_flow.wav",
+      "frames": 192000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "b6f8666480a81fe51d7392a3e90f31976894fbd9fe3da2a6c69e4d29160a724c"
+    },
+    {
+      "file": "loop_room_tone_warm.wav",
+      "frames": 192000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "d9ca142dd7746f779758487cfdd940f2f690c296ecee66eeeb1358c71b334cce"
+    },
+    {
+      "file": "music_120_stem_bass.wav",
+      "frames": 384000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "6744b392f8c566f65b410f556c3d5853d6cda92e3d65c60c2c2ac17cbf394240"
+    },
+    {
+      "file": "music_120_stem_drums.wav",
+      "frames": 384000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "3bebdfcbf5edb9c7677111076eb309a94128d0330c9f1896286a2e493aedb0f8"
+    },
+    {
+      "file": "music_120_stem_chords.wav",
+      "frames": 384000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "20bacdbed23f98cf5fbcf3b945748ba58ef347dec7b4cf760f3ba7de44fab4b5"
+    },
+    {
+      "file": "music_120_stem_melody.wav",
+      "frames": 384000,
+      "channels": 2,
+      "loop": true,
+      "sha256": "a29eace06a5bcfffbeabb8ecddadd2854c8d64d03fbd1c13eb82ddda9a8e2974"
+    },
+    {
+      "file": "music_120_stinger_win.wav",
+      "frames": 112800,
+      "channels": 2,
+      "loop": false,
+      "sha256": "840168cb203872fc8f0de225b44d3eae64f041e03571d20ed17883614d7fef59"
+    }
+  ]
+}
