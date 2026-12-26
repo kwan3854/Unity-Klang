@@ -1,5 +1,5 @@
 //! C ABI of Unity-Klang (`include/klang.h`), built as `klang_ffi`. One module per section of the
-//! header.
+//! header; those of v1.1 are in `exports`.
 //!
 //! Engines live in a fixed slot table and handles are generational tokens, so a stale handle (for
 //! example after a Unity domain reload) is an error code, never a dangling pointer. The audio thread
@@ -14,6 +14,7 @@
 mod acoustics;
 mod assets;
 mod engine;
+mod exports;
 mod library;
 mod mixer;
 mod music;
@@ -29,6 +30,7 @@ pub use klang_core::abi;
 pub use acoustics::*;
 pub use assets::*;
 pub use engine::*;
+pub use exports::*;
 pub use library::*;
 pub use mixer::*;
 pub use music::*;
@@ -109,6 +111,39 @@ unsafe fn read_array<'a, T>(pointer: *const T, count: u32, most: u32) -> Outcome
     let count = length::<T>(count)?;
     // SAFETY: checked non-null and not too long; validity is the caller's contract.
     Ok(unsafe { core::slice::from_raw_parts(pointer, count) })
+}
+
+/// Copies up to `capacity` items out and reports how many.
+///
+/// # Safety
+/// `out` must be valid for writing `capacity` items, and `out_count` for writing one number.
+unsafe fn list<T>(
+    items: impl Iterator<Item = T>,
+    out: *mut T,
+    capacity: u32,
+    out_count: *mut u32,
+) -> Outcome {
+    let mut count = 0;
+    for item in items.take(capacity as usize) {
+        // SAFETY: `count < capacity`.
+        unsafe { out.add(count as usize).write(item) };
+        count += 1;
+    }
+    // SAFETY: forwarded contract.
+    unsafe { put(out_count, count) }
+}
+
+/// The two outputs of a list, the count zeroed.
+///
+/// # Safety
+/// `out_count` must be null or valid for writing.
+unsafe fn ready<T>(out: *mut T, out_count: *mut u32) -> Outcome {
+    // SAFETY: forwarded contract.
+    unsafe { put(out_count, 0) }?;
+    if out.is_null() {
+        return Err(KlangStatus::NullPointer);
+    }
+    Ok(())
 }
 
 /// Panics reachable from the guarded scope leave a reference to a symbol nobody defines.

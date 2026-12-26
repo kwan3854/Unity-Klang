@@ -1,0 +1,116 @@
+//! The pinned codec crates build and work on this platform: each one decodes a tone that was encoded
+//! a moment ago. The wrappers of this crate have their own tests.
+
+#![allow(clippy::unwrap_used)]
+
+use std::f32::consts::TAU;
+
+const RATE: u32 = 48_000;
+
+fn tone(frames: usize) -> Vec<f32> {
+    (0..frames)
+        .map(|n| 0.5 * (TAU * 440.0 * n as f32 / RATE as f32).sin())
+        .collect()
+}
+
+/// Largest correlation of `heard` with `sent` over delays below `reach`, as a share of the energy.
+/// Both are long enough that a codec that changes the level or the pitch fails.
+fn likeness(sent: &[f32], heard: &[f32], reach: usize) -> f32 {
+    let length = 4_800;
+    let from = 4_800;
+    let sent = &sent[from..from + length];
+    let energy = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+    (0..reach)
+        .map(|delay| {
+            let heard = &heard[from + delay..from + delay + length];
+            let product: f32 = sent.iter().zip(heard).map(|(a, b)| a * b).sum();
+            product / energy(sent).max(energy(heard))
+        })
+        .fold(0.0, f32::max)
+}
+
+#[cfg(feature = "codec-opus")]
+#[test]
+fn opus_decodes_what_it_encoded() {
+    use unsafe_libopus::*;
+
+    const FRAME: usize = 960;
+    let sent = tone(RATE as usize / 2);
+    let mut heard = Vec::new();
+    // SAFETY: both states are used by this thread only, between their creation and their release, and
+    // every pointer comes with the length of its buffer.
+    unsafe {
+        let mut error = OPUS_OK;
+        let encoder = opus_encoder_create(RATE as i32, 1, OPUS_APPLICATION_AUDIO, &raw mut error);
+        assert_eq!((error, encoder.is_null()), (OPUS_OK, false));
+        let decoder = opus_decoder_create(RATE as i32, 1, &raw mut error);
+        assert_eq!((error, decoder.is_null()), (OPUS_OK, false));
+        for frame in sent.as_chunks::<FRAME>().0 {
+            let mut packet = [0u8; 1_500];
+            let bytes = opus_encode_float(
+                encoder,
+                frame.as_ptr(),
+                FRAME as i32,
+                packet.as_mut_ptr(),
+                packet.len() as i32,
+            );
+            assert!(bytes > 0, "the encoder answered {bytes}");
+            let mut pcm = [0f32; FRAME];
+            let frames = opus_decode_float(
+                decoder,
+                packet.as_ptr(),
+                bytes,
+                pcm.as_mut_ptr(),
+                FRAME as i32,
+                0,
+            );
+            assert_eq!(frames, FRAME as i32);
+            heard.extend(pcm);
+        }
+        opus_encoder_destroy(encoder);
+        opus_decoder_destroy(decoder);
+    }
+    let likeness = likeness(&sent, &heard, 480);
+    assert!(likeness > 0.99, "{likeness}");
+}
+
+#[cfg(feature = "codec-vorbis")]
+#[test]
+fn vorbis_reads_what_the_c_encoder_wrote() {
+    use lewton::audio::{PreviousWindowRight, read_audio_packet_generic};
+    use lewton::header::{read_header_ident, read_header_setup};
+    use ogg::PacketReader;
+    use std::io::Cursor;
+    use std::num::{NonZeroU8, NonZeroU32};
+    use vorbis_rs::VorbisEncoderBuilder;
+
+    let sent = tone(RATE as usize / 2);
+    let encode = || {
+        let rate = NonZeroU32::new(RATE).unwrap();
+        let mut encoder =
+            VorbisEncoderBuilder::new_with_serial(rate, NonZeroU8::MIN, Vec::new(), 1)
+                .build()
+                .unwrap();
+        encoder.encode_audio_block([&sent]).unwrap();
+        encoder.finish().unwrap()
+    };
+    let file = encode();
+    assert!(file == encode(), "equal input gives equal files");
+
+    let mut packets = PacketReader::new(Cursor::new(file));
+    let mut next = || packets.read_packet().unwrap();
+    let ident = read_header_ident(&next().unwrap().data).unwrap();
+    assert_eq!((ident.audio_channels, ident.audio_sample_rate), (1, RATE));
+    next().unwrap();
+    let blocks = (ident.blocksize_0, ident.blocksize_1);
+    let setup = read_header_setup(&next().unwrap().data, 1, blocks).unwrap();
+    let mut overlap = PreviousWindowRight::new();
+    let mut heard = Vec::new();
+    while let Some(packet) = next() {
+        let pcm: Vec<Vec<f32>> =
+            read_audio_packet_generic(&ident, &setup, &packet.data, &mut overlap).unwrap();
+        heard.extend(&pcm[0]);
+    }
+    let likeness = likeness(&sent, &heard, 1);
+    assert!(likeness > 0.99, "{likeness}");
+}

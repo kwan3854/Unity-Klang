@@ -968,7 +968,7 @@ fn filters_portable(g: &mut Group) { filters_body(g) }                    // NEO
 unsafe fn filters_avx2(g: &mut Group) { filters_body(g) }
 ```
 
-- `Kernels` is a struct of function pointers, filled once in `klang_engine_create` with `is_x86_feature_detected!("avx2")`. No check at run time.
+- `Kernels` holds which version to use, chosen once in `klang_engine_create` with `is_x86_feature_detected!("avx2")` and matched per group. Not function pointers: the panic proof cannot look through them.
 - **No fused multiply-add**, so scalar, NEON, SSE and AVX2 builds give bit-identical filter output and recordings compare across machines. FMA brought nothing in the prototype anyway.
 - The environment variable `KLANG_SIMD=scalar|portable|avx2` overrides the choice in tests. `KLANG_CAP_SIMD_BATCH` reports that batching is on.
 - `core::arch` intrinsics need a benchmark in the pull request that shows at least 20 % over the array code.
@@ -1175,7 +1175,7 @@ namespace Klang.Authoring
 ```csharp
 // file: Runtime/LiveLink/KlangLiveLinkProtocol.cs
 #nullable enable
-#if DEVELOPMENT_BUILD || UNITY_EDITOR
+#if DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR
 using System.Runtime.InteropServices;
 
 namespace Klang.LiveLink
@@ -1219,11 +1219,13 @@ Changes to existing C# types, all additive:
 | `KlangError` | `Culled = 55`, for the two `CULLED_*` results. `COOLDOWN` → `CooldownActive`, `POLYPHONY` and `GROUP` → `PolyphonyLimitReached`, `CAPACITY` → `CapacityExceeded` |
 | `KlangEventSO` | `audibilityCullDb = −144`, `maxDistance = 0`, `hdrLevelDb = 0`, `limitPerEmitter = false`, `polyphonyGroup = 0`, `modulators : List<KlangModulatorRoute>` |
 | `KlangBlendNode` | `linear = false` |
-| `KlangMixerSO` | `hdr : KlangHdrSettings` and `polyphonyGroups` |
+| `KlangMixerSO` | `hdr : KlangHdrSettings` and `polyphonyGroups : List<PolyphonyGroup>` with `id` 1 to 63, `name`, `maxInstances`, `steal` |
 | `KlangBankSO` | `media : List<KlangMediaRule>`, `parameters : KlangParametersSO?` |
-| `KlangCompiledBank` | `FormatVersion` + 1, new tables for routes, modulators, parameters, media. Old banks are rebaked: they are never committed |
+| `KlangCompiledBank` | `FormatVersion` + 1, new tables for shuffles, routes, modulators, parameters, HDR, polyphony groups, media. Old banks are rebaked: they are never committed |
+| `KlangEngineConfig` | `soundfieldOrder = 0` (0 is v0.1), `maxMediaStreams = 16` |
+| `KlangSettings` | `liveLink : KlangLiveLinkMode` = `Off`, `Local` or `Network` (9.2) |
 
-The defaults reproduce v0.1, so an existing asset opens, plays and saves without a diff until someone edits a new field.
+The defaults reproduce v0.1, so an existing asset opens and plays as before. Unity writes every serialized field, so the new lines appear once, when the asset is next saved.
 
 ### 8.2 Media in a build
 
@@ -1271,7 +1273,7 @@ Loss presets, dB at 125 Hz, 1 kHz, 8 kHz: wood 15, 24, 33; steel 25, 38, 45; gla
 
 A development build runs a small TCP server. Klang Studio connects, receives telemetry and sends parameter overrides. v0.1's read-only `PlayerConnection` profiler stays as the fallback for platforms without sockets (Web).
 
-- The assembly `Klang.LiveLink` has `defineConstraints: ["DEVELOPMENT_BUILD || UNITY_EDITOR"]`. A release build does not contain it (gate U11.4). Every file is also wrapped in the same `#if`, as a second guard.
+- The assembly `Klang.LiveLink` has `defineConstraints: ["DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR"]`; Unity 7 has only the second symbol. A release build does not contain it (gate U11.4). Every file is also wrapped in the same `#if`, as a second guard, after `#pragma warning disable UAC0009`: Unity 7 warns about the old symbol.
 - Off by default. It starts from the project setting *Live link in development builds*, or with the command line `-klang-livelink`.
 - One client at a time. A second one gets `Bye(busy)`.
 
@@ -1370,6 +1372,8 @@ The socket thread owns the sockets. The main thread copies telemetry once per fr
 | 16 stream rings (default) | 4,194,304 (4.0 MiB) |
 | v0.1 (`SPEC_01` 9.2) | 7,512,064 (7.2 MiB) |
 | **Total** | **14,118,912 (13.5 MiB)** |
+
+**Correction, measured on the G0 base:** the engine takes 12,333,654 bytes (11.76 MiB) with 64 real voices and nothing new switched on, not 7.2 MiB. With the blocks above, 96 instead of 288 lanes, the total is 18,842,198 bytes (17.97 MiB). The budget per track and the two ways out are in section 3.3 of the [roadmap](ROADMAP_V02_SWARM.md).
 
 Gate: under 16 MiB with the default streaming configuration, clips and heads excluded. Everything new is allocated on first use, so a v1.0 host stays under the old 12 MiB.
 

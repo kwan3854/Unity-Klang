@@ -362,7 +362,7 @@ Without a running clock every value acts as `IMMEDIATE`.
 4. Start from the `_default` functions. A zeroed struct is not a valid default.
 5. At start-up C# compares `klang_abi_version()`, and `klang_struct_size(i)` for every struct in header order, with its own.
 6. Out handles and counts are zeroed before anything can fail.
-7. **One binary per process.** The engine table is a static inside `klang-ffi`. `audioplugin_klang` links that crate and re-exports all 52 functions (checked), and C# imports from it. If `klang_ffi` is loaded as well, it has its own table and rejects the plug-in's handles.
+7. **One binary per process.** The engine table is a static inside `klang-ffi`. `audioplugin_klang` links that crate and re-exports every function of `klang.h` (checked), and C# imports from it. If `klang_ffi` is loaded as well, it has its own table and rejects the plug-in's handles.
 
 Tests compile the header with the system C compiler and compare every constant, offset and size with Rust, and compare all 52 signatures.
 

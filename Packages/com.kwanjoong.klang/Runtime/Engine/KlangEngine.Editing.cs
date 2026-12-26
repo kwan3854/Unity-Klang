@@ -15,7 +15,7 @@ namespace Klang
         /// <summary>Native tracks that an edit replaced. They go once the new version has taken over their position.</summary>
         private readonly List<(ulong Track, ulong At)> _replaced = new List<(ulong, ulong)>();
 
-        /// <summary>Loads an event, music track, snapshot, mixer, material matrix or whole bank.</summary>
+        /// <summary>Loads an event, music track, snapshot, mixer, material matrix, modulator, parameter list or whole bank.</summary>
         public KlangResult LoadAsset(KlangAssetSO asset) => asset switch
         {
             KlangEventSO item => LoadEvent(item),
@@ -23,6 +23,8 @@ namespace Klang
             KlangSnapshotSO item => LoadSnapshot(item),
             KlangMixerSO item => LoadMixer(item),
             KlangMaterialMatrixSO item => LoadMaterials(item),
+            KlangModulatorSO item => LoadModulator(item),
+            KlangParametersSO item => LoadParameters(item),
             KlangBankSO item => LoadBank(item),
             _ => KlangError.InvalidArgument,
         };

@@ -2,6 +2,7 @@
   "name": "Klang.Editor",
   "rootNamespace": "Klang.Editor",
   "references": [
+    "Klang.LiveLink",
     "Klang.Runtime",
     "Unity.Burst",
     "Unity.Collections",

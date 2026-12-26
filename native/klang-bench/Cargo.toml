@@ -9,10 +9,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-klang-core.workspace = true
-klang-ffi.workspace = true
-klang-spatial = { path = "../klang-spatial" }
-klang-synth = { path = "../klang-synth" }
+klang-core = { workspace = true, features = ["codec-vorbis", "codec-opus"] }
+klang-ffi = { workspace = true, features = ["codec-vorbis", "codec-opus"] }
+klang-spatial.workspace = true
+klang-synth.workspace = true
+
+# For the gates in `tests/`: encoded test files, spectra.
+[dev-dependencies]
+klang-bake.workspace = true
+klang-codec = { workspace = true, features = ["codec-vorbis", "codec-opus"] }
+realfft.workspace = true
 
 [lints]
 workspace = true

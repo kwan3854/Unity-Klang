@@ -12,6 +12,9 @@ publish.workspace = true
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
+default = ["codec-vorbis", "codec-opus"]
+codec-vorbis = ["klang-core/codec-vorbis"]
+codec-opus = ["klang-core/codec-opus"]
 # Makes the build fail to link if any panic is reachable from the render call (SPEC_01, 1.3).
 verify-no-panic = []
 

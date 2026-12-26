@@ -36,6 +36,8 @@ namespace Klang
         [Range(16, 4096), Tooltip("Playing event instances")] public int maxInstances;
         [Range(1, 4096)] public int maxClips;
         [Range(0, 64), Tooltip("Voice-chat streams")] public int maxStreams;
+        [Range(0, 32), Tooltip("Long clips that are decoded while they play. Memory is only taken once a bank has such a clip; 0 is the default of 16")] public int maxMediaStreams;
+        [Range(0, 2), Tooltip("0 filters every 3D voice on its own. 1 and 2 mix them into one sound field first, which costs the same for any number of voices")] public int soundfieldOrder;
         [Range(10, 120)] public int telemetryRateHz;
         [Range(-12f, -0.3f), Tooltip("dBTP")] public float limiterCeilingDb;
         [Range(10f, 1000f)] public float limiterReleaseMs;
@@ -53,7 +55,7 @@ namespace Klang
 
         public static KlangEngineConfig Default => new KlangEngineConfig
         {
-            maxVirtualVoices = 512, maxRealVoices = 64, maxInstances = 512, maxClips = 1024, maxStreams = 32, telemetryRateHz = 60,
+            maxVirtualVoices = 512, maxRealVoices = 64, maxInstances = 512, maxClips = 1024, maxStreams = 32, maxMediaStreams = 16, telemetryRateHz = 60,
             limiterCeilingDb = -0.3f, limiterReleaseMs = 80f,
         };
 
@@ -66,6 +68,8 @@ namespace Klang
             c.maxInstances = Mathf.Clamp(maxInstances > 0 ? maxInstances : d.maxInstances, 16, 4096);
             c.maxClips = Mathf.Clamp(maxClips > 0 ? maxClips : d.maxClips, 1, 4096);
             c.maxStreams = Mathf.Clamp(maxStreams, 0, 64);
+            c.maxMediaStreams = Mathf.Clamp(maxMediaStreams > 0 ? maxMediaStreams : d.maxMediaStreams, 1, 32);
+            c.soundfieldOrder = Mathf.Clamp(soundfieldOrder, 0, 2);
             c.telemetryRateHz = Mathf.Clamp(telemetryRateHz > 0 ? telemetryRateHz : d.telemetryRateHz, 10, 120);
             c.limiterCeilingDb = limiterCeilingDb < 0f ? Mathf.Clamp(limiterCeilingDb, -12f, -0.3f) : d.limiterCeilingDb;
             c.limiterReleaseMs = limiterReleaseMs > 0f ? Mathf.Clamp(limiterReleaseMs, 10f, 1000f) : d.limiterReleaseMs;

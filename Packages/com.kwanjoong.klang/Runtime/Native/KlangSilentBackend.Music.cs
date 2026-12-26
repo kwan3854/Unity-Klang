@@ -31,7 +31,7 @@ namespace Klang.Native
         private static ulong NextMarker(Engine e, double elapsed)
         {
             ref NativeMusicTrackDesc track = ref e.Tracks[e.Music.Track - 1];
-            Clip stem = e.Clips[track.stems[0] - 1];
+            Clip stem = e.Clips[ClipSlot(track.stems[0])];
             double scale = e.Config.sample_rate / (double)stem.Rate, pass = (track.loop_end_frame != 0 ? track.loop_end_frame : stem.Frames) * scale;
             double start = Math.Floor(elapsed / pass) * pass, first = double.PositiveInfinity;
             foreach (ulong marker in e.Markers[e.Music.Track - 1]!)
@@ -65,7 +65,7 @@ namespace Klang.Native
             double step = SamplesPerBeat(e, track);
             if (track.loop_end_frame == 0 && track.stems[0] != 0)
             {
-                Clip stem = e.Clips[track.stems[0] - 1];
+                Clip stem = e.Clips[ClipSlot(track.stems[0])];
                 ulong end = music.Origin + stem.Frames * e.Config.sample_rate / stem.Rate;
                 if (until >= end) { music.Track = 0; return; }
             }
@@ -186,7 +186,7 @@ namespace Klang.Native
             for (int i = 0; i < MaxVoices && count < capacity; i++)
             {
                 ref Voice voice = ref e.Voices[i];
-                int stream = voice.Live && voice.Envelope ? FindStream(e, voice.Stream) : -1;
+                int stream = voice.Live && voice.Envelope && voice.SourceKind == KLANG_SOURCE_PCM_STREAM ? FindStream(e, voice.Source) : -1;
                 if (stream < 0) continue;
                 float rms = Volatile.Read(ref e.Streams[stream].Rms);
                 envelopes[count++] = new NativeVoiceEnvelope
@@ -251,19 +251,7 @@ namespace Klang.Native
             int slot = FindStream(e, stream);
             if (slot < 0) return KLANG_STATUS_INVALID_HANDLE;
             e.Streams[slot].Live = false;
-            for (int i = 0; i < MaxVoices; i++) if (e.Voices[i].Live && e.Voices[i].Stream == stream) End(e, i, KLANG_END_SOURCE_DESTROYED);
-            return KLANG_STATUS_OK;
-        }
-
-        internal override int ClipCreate(ulong engine, NativeClipDesc* desc, void* pcm, out ulong clip)
-        {
-            clip = 0;
-            Engine? e = Find(engine);
-            if (e == null) return KLANG_STATUS_INVALID_ENGINE;
-            if (desc->channels - 1u > 1u || desc->frame_count == 0) return KLANG_STATUS_UNSUPPORTED_FORMAT;
-            if (e.ClipCount >= e.Clips.Length) return KLANG_STATUS_CAPACITY_EXCEEDED;
-            e.Clips[e.ClipCount] = new Clip { Frames = desc->frame_count, Rate = desc->sample_rate };
-            clip = (ulong)++e.ClipCount;
+            EndSource(e, KLANG_SOURCE_PCM_STREAM, stream);
             return KLANG_STATUS_OK;
         }
 
@@ -275,6 +263,7 @@ namespace Klang.Native
         }
 
         internal override int PatchDestroy(ulong engine, ulong patch) => Check(engine);
+        internal override int SetParams(ulong engine, NativeParamValue* values, uint count, float rampMs) => Check(engine);
 
         internal override int VoiceDefault(NativeVoiceCommand* command)
         {

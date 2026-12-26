@@ -14,7 +14,7 @@ namespace Klang
     /// call <see cref="Update"/> once per frame; the output does that by itself unless the engine is offline.
     /// Main thread only, except <see cref="IKlangVoiceChat.Write"/>. Only creating, loading and disposing allocate.
     /// </summary>
-    public sealed unsafe partial class KlangEngine : IKlangEngine, IKlangFoley, IKlangFootstepSink, IKlangMixer, IKlangMusic, IKlangVoiceChat, IKlangTelemetry, IDisposable
+    public sealed unsafe partial class KlangEngine : IKlangEngine, IKlangFoley, IKlangFootstepSink, IKlangMixer, IKlangHdr, IKlangPortals, IKlangMusic, IKlangVoiceChat, IKlangTelemetry, IDisposable
     {
         private readonly KlangBackend _api;
         private readonly KlangEngineConfig _config;
@@ -124,6 +124,7 @@ namespace Klang
         {
             NativeEngineConfig native;
             _api.ConfigDefault(&native);
+            native.abi_version = KlangAbi.KLANG_ABI_VERSION; // what this side was written for; the library may be newer
             _sampleRate = _config.sampleRate > 0 ? _config.sampleRate : AudioSettings.outputSampleRate;
             // The device decides whenever it plays; a fixed rate is for offline renders.
             if (_config.output != KlangOutputMode.Offline && AudioSettings.outputSampleRate > 0) _sampleRate = AudioSettings.outputSampleRate;
@@ -157,7 +158,10 @@ namespace Klang
             Array.Clear(_meterTimes, 0, _meterTimes.Length);
             ResetPools();
             NativeEngineInfo info;
-            if (_api.Info(engine, &info) == KlangAbi.KLANG_STATUS_OK) _nativeBytes = (long)info.memory_bytes;
+            bool known = _api.Info(engine, &info) == KlangAbi.KLANG_STATUS_OK;
+            _nativeBytes = known ? (long)info.memory_bytes : 0L;
+            _capabilities = known ? info.capabilities : 0UL;
+            StartFeatures();
             Upload();
             return KlangError.None;
         }
@@ -167,7 +171,9 @@ namespace Klang
             ulong engine = _engine;
             if (engine == 0UL) return;
             for (int i = 0; i < _streamHandles.Length; i++) System.Threading.Volatile.Write(ref _streamHandles[i], 0L);
+            StopFeatures();
             System.Threading.Volatile.Write(ref _engine, 0UL);
+            _capabilities = 0UL;
             _api.Destroy(engine);
         }
 
@@ -226,9 +232,11 @@ namespace Klang
             if (_clips.Waiting > 0 || _tracksWaiting) FinishLoading();
             if (_replaced.Count > 0) DropReplacedTracks();
             AdvancePrograms();
+            UpdateFeatures();
             Flush();
             PollTelemetry();
             AuditVoices();
+            if (_engine != 0UL) UpdateLive();
         }
 
         /// <summary>

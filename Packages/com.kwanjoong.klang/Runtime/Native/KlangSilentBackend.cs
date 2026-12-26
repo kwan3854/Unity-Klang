@@ -23,10 +23,11 @@ namespace Klang.Native
             public bool Live, Paused, Envelope;
             public ulong Start, End, UserData; // End 0 = until stopped
             public ulong PausedAt;
-            public ulong Stream;
+            public ulong Source; // clip, stream or patch
+            public uint SourceKind, Bus;
         }
 
-        private struct Clip { public ulong Frames; public uint Rate; }
+        private struct Clip { public uint Generation; public bool Live; public ulong Frames, UserData; public uint Rate; }
         private struct Stream { public uint Generation; public bool Live; public float Rms, Peak; public ulong WrittenAt; }
 
         private sealed class Engine
@@ -43,7 +44,7 @@ namespace Klang.Native
             internal Stream[] Streams = Array.Empty<Stream>();
             internal NativeMusicTrackDesc[] Tracks = Array.Empty<NativeMusicTrackDesc>();
             internal ulong[]?[] Markers = Array.Empty<ulong[]>(); // null is a free track
-            internal int ClipCount, PatchCount;
+            internal int PatchCount;
             internal ulong Dropped, RenderCalls;
             internal Music Music;
         }
@@ -77,6 +78,9 @@ namespace Klang.Native
         }
 
         private int Check(ulong engine) => Find(engine) != null ? KLANG_STATUS_OK : KLANG_STATUS_INVALID_ENGINE;
+
+        /// <summary>The answer of a v1.1 function whose capability bit is clear.</summary>
+        private int Missing(ulong engine) => Find(engine) != null ? KLANG_STATUS_NOT_IMPLEMENTED : KLANG_STATUS_INVALID_ENGINE;
 
         internal override int ConfigDefault(NativeEngineConfig* config)
         {
@@ -128,6 +132,7 @@ namespace Klang.Native
             info->max_virtual_voices = e.Config.max_virtual_voices;
             info->max_real_voices = e.Config.max_real_voices;
             info->max_buses = KLANG_MAX_BUSES;
+            info->capabilities = SoundfieldCapabilities | AdmissionCapabilities | MediaCapabilities | PortalsCapabilities | LiveCapabilities;
             return KLANG_STATUS_OK;
         }
 
@@ -206,6 +211,13 @@ namespace Klang.Native
             Push(e, new NativeEvent { kind = KLANG_EVENT_VOICE_ENDED, detail = detail, sample_time = e.Clock, voice = VoiceId(e, slot), user_data = voice.UserData });
         }
 
+        /// <summary>Ends every voice that plays a source which is being destroyed.</summary>
+        private static void EndSource(Engine e, uint kind, ulong source)
+        {
+            for (int i = 0; i < MaxVoices; i++)
+                if (e.Voices[i].Live && e.Voices[i].SourceKind == kind && e.Voices[i].Source == source) End(e, i, KLANG_END_SOURCE_DESTROYED);
+        }
+
         private int Start(ulong engine, NativeVoiceCommand* command, double seconds, out ulong id)
         {
             id = 0;
@@ -223,7 +235,7 @@ namespace Klang.Native
                     End = seconds > 0 ? start + Math.Max(1UL, (ulong)(seconds * e.Config.sample_rate)) : 0UL,
                     Paused = (command->flags & KLANG_VOICE_FLAG_START_PAUSED) != 0,
                     Envelope = (command->flags & KLANG_VOICE_FLAG_EMIT_ENVELOPE) != 0,
-                    Stream = command->source_kind == KLANG_SOURCE_PCM_STREAM ? command->source : 0UL,
+                    Source = command->source, SourceKind = command->source_kind, Bus = command->bus,
                 };
                 if (command->stop_sample != 0 && (voice.End == 0 || command->stop_sample < voice.End)) voice.End = command->stop_sample;
                 id = command->voice = VoiceId(e, i);
@@ -244,9 +256,9 @@ namespace Klang.Native
                 return FindStream(e, command->source) < 0 ? KLANG_STATUS_INVALID_HANDLE : Start(engine, command, 0d, out voice);
             }
 
-            ulong index = command->source - 1UL;
-            if (command->source_kind != KLANG_SOURCE_CLIP || index >= (ulong)e.ClipCount) return KLANG_STATUS_INVALID_HANDLE;
-            Clip clip = e.Clips[index];
+            int slot = command->source_kind == KLANG_SOURCE_CLIP ? FindClip(e, command->source) : -1;
+            if (slot < 0) return KLANG_STATUS_INVALID_HANDLE;
+            Clip clip = e.Clips[slot];
             double once = clip.Frames / (double)clip.Rate / command->pitch;
             double skipped = command->source_offset_frames / (double)clip.Rate / command->pitch;
             ClipBefore = LastClip;

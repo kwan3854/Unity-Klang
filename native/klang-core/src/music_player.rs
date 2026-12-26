@@ -8,13 +8,16 @@
 use crate::abi::*;
 use crate::clip::{ClipData, ClipFeed, LoopRegion};
 use crate::dsp::{Fade, HalfBand, Playhead};
+use crate::encoded::{Place, Reader};
 use crate::events::Outbox;
 use crate::lane::{Context, STEAL_MS};
+use crate::live::Stage;
 use crate::mixer::mix;
 use crate::music::MusicClock;
 use crate::resample::{Cursor, Resampler, Scratch};
 use crate::rt::{QUANTUM, SILENCE, Stereo, at, limit};
 use crate::store::{Assets, Kind};
+use crate::stream::apply_fade;
 use crate::voice::{Edge, NEVER};
 
 const STEMS: usize = KLANG_MAX_MUSIC_STEMS as usize;
@@ -575,6 +578,7 @@ impl Player {
         for index in 0..STINGERS {
             self.render_stinger(index, cx);
         }
+        cx.parts.lap(Stage::Sources);
     }
 
     /// Source frame at which `next` sits on the same bar and beat as the playing track at `time`.
@@ -850,21 +854,51 @@ impl Player {
                 stem.resampler.reset();
                 continue;
             };
-            let feed = ClipFeed {
-                clip,
-                passes,
-                wrapped: deck.wrapped,
-                region: track.regions.get(place),
-            };
             let mut audio = SILENCE;
-            stem.resampler.render(
-                &feed,
-                &cursor,
-                &self.half_band,
-                &mut self.scratch,
-                &mut audio,
-                offset,
-            );
+            if let Some(encoded) = clip.encoded() {
+                let reader = Reader::Stem {
+                    deck: index,
+                    stem: place,
+                };
+                let place = Place {
+                    cursor: &cursor,
+                    passes,
+                    wrapped: deck.wrapped,
+                    offset,
+                };
+                let media = cx.parts.media.get_mut();
+                let feed = media.and_then(|media| media.feed(reader, clip, encoded, &place));
+                let Some(feed) = feed else {
+                    stem.resampler.reset();
+                    continue;
+                };
+                stem.resampler.render(
+                    &feed,
+                    &cursor,
+                    &self.half_band,
+                    &mut self.scratch,
+                    &mut audio,
+                    offset,
+                );
+                if let Some(fade) = feed.fade {
+                    apply_fade(&mut audio, fade);
+                }
+            } else {
+                let feed = ClipFeed {
+                    clip,
+                    passes,
+                    wrapped: deck.wrapped,
+                    region: track.regions.get(place),
+                };
+                stem.resampler.render(
+                    &feed,
+                    &cursor,
+                    &self.half_band,
+                    &mut self.scratch,
+                    &mut audio,
+                    offset,
+                );
+            }
             if clip.channels() == 1 {
                 copy_left(&mut audio);
             }
@@ -905,25 +939,53 @@ impl Player {
             return;
         };
         let offset = stinger.start.saturating_sub(now).min(QUANTUM as u64) as usize;
-        let feed = ClipFeed {
-            clip,
-            passes: 0,
-            wrapped: false,
-            region: None,
-        };
         let cursor = Cursor {
             head: stinger.head,
             ..Default::default()
         };
         let mut audio = SILENCE;
-        stinger.resampler.render(
-            &feed,
-            &cursor,
-            &self.half_band,
-            &mut self.scratch,
-            &mut audio,
-            offset,
-        );
+        if let Some(encoded) = clip.encoded() {
+            let place = Place {
+                cursor: &cursor,
+                passes: 0,
+                wrapped: false,
+                offset,
+            };
+            let media = cx.parts.media.get_mut();
+            let feed = media
+                .and_then(|media| media.feed(Reader::Stinger { index }, clip, encoded, &place));
+            match feed {
+                Some(feed) => {
+                    stinger.resampler.render(
+                        &feed,
+                        &cursor,
+                        &self.half_band,
+                        &mut self.scratch,
+                        &mut audio,
+                        offset,
+                    );
+                    if let Some(fade) = feed.fade {
+                        apply_fade(&mut audio, fade);
+                    }
+                }
+                None => stinger.resampler.reset(),
+            }
+        } else {
+            let feed = ClipFeed {
+                clip,
+                passes: 0,
+                wrapped: false,
+                region: None,
+            };
+            stinger.resampler.render(
+                &feed,
+                &cursor,
+                &self.half_band,
+                &mut self.scratch,
+                &mut audio,
+                offset,
+            );
+        }
         if clip.channels() == 1 {
             copy_left(&mut audio);
         }

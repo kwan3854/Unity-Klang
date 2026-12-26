@@ -5,34 +5,27 @@ use crate::abi::*;
 use crate::clip::ClipData;
 use crate::dsp::gain_to_db;
 use crate::engine::{ACKS, Ack, BATCH, CAPABILITIES, COMMANDS, Command, Published, Renderer, Room};
-use crate::events::{TELEMETRY, Telemetry};
+use crate::events::{Inbox, TELEMETRY, Telemetry};
 use crate::graph::Graph;
 use crate::music::MusicClock;
 use crate::music_player::Track;
-use crate::snapshots::{PARAMS, Snapshot, Target, target_range};
+use crate::parts::{Desk, Features, Issued, Outcome, check};
+use crate::snapshots::{PARAMS, Snapshot, Target};
 use crate::source::{Patch, continuous_level, strike_level, valid_continuous, valid_trigger};
 use crate::spatial_stage::{Curves, Listener, place};
+use crate::stats::ControlStats;
 use crate::store::{ControlShelf, Kind};
 use crate::stream::{self, StreamSource, StreamWriter};
 use crate::sync::{BankWriter, Consumer, MailboxReader, MailboxWriter, Producer};
 use crate::valid;
 use crate::voice::{Status, Tagged, generation_of, slot_of};
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::collections::VecDeque;
 use std::sync::Arc;
 
 const RESERVE: usize = KLANG_COMMAND_RING_RESERVE as usize;
 const SNAPSHOTS: usize = KLANG_MAX_SNAPSHOTS as usize;
-/// `CLIP_RELEASED` events kept for an application that does not poll.
-const RELEASES: usize = 65_536;
-
-type Outcome<T = ()> = Result<T, KlangStatus>;
 
 const INVALID: KlangStatus = KlangStatus::InvalidArgument;
-
-fn check(valid: bool) -> Outcome {
-    if valid { Ok(()) } else { Err(INVALID) }
-}
 
 /// The command with its times inside the range the audio thread can calculate with.
 fn timely(command: &KlangVoiceCommand) -> KlangVoiceCommand {
@@ -49,18 +42,6 @@ fn struck(trigger: &KlangModalTrigger) -> KlangModalTrigger {
         strike_sample: trigger.strike_sample.min(valid::LATEST),
         ..*trigger
     }
-}
-
-/// The voice a slot was last given to.
-#[derive(Clone, Copy, Debug)]
-struct Issued {
-    /// 0 before the first voice.
-    generation: u32,
-    source_kind: u32,
-    source: u64,
-    /// Expected score, until the audio thread has measured one.
-    score: f32,
-    never_virtual: bool,
 }
 
 /// What makes the sound of a new voice.
@@ -114,31 +95,23 @@ pub struct Controller {
     music_wanted: bool,
 
     published: Published,
-    events: Box<[KlangEvent]>,
-    event_head: usize,
-    event_count: usize,
-    releases: VecDeque<KlangEvent>,
-    events_dropped: u64,
+    inbox: Inbox,
     commands_rejected: u64,
     meters: [Option<KlangMeterFrame>; KLANG_MAX_BUSES as usize],
     /// Newest envelope of the voice in each slot.
     envelopes: Box<[KlangVoiceEnvelope]>,
+    /// Control halves of the v1.1 features, and what they count.
+    features: Features,
+    stats: ControlStats,
 }
 
 impl Controller {
-    pub(crate) fn new(config: &KlangEngineConfig, ends: Ends) -> Self {
+    pub(crate) fn new(config: &KlangEngineConfig, ends: Ends, features: Features) -> Self {
         let slots = config.max_virtual_voices as usize;
-        let nobody = Issued {
-            generation: 0,
-            source_kind: 0,
-            source: 0,
-            score: f32::MIN,
-            never_virtual: false,
-        };
         Self {
             config: *config,
             ends,
-            voices: vec![nobody; slots].into_boxed_slice(),
+            voices: vec![Issued::NOBODY; slots].into_boxed_slice(),
             next_slot: 0,
             listener: Listener::default(),
             room: Room::default(),
@@ -147,14 +120,12 @@ impl Controller {
             transitions: 0,
             music_wanted: false,
             published: Published::default(),
-            events: vec![KlangEvent::default(); TELEMETRY].into_boxed_slice(),
-            event_head: 0,
-            event_count: 0,
-            releases: VecDeque::new(),
-            events_dropped: 0,
+            inbox: Inbox::default(),
             commands_rejected: 0,
             meters: [None; KLANG_MAX_BUSES as usize],
             envelopes: vec![KlangVoiceEnvelope::default(); slots].into_boxed_slice(),
+            features,
+            stats: ControlStats::default(),
         }
     }
 
@@ -169,7 +140,7 @@ impl Controller {
             + ends.snapshots.heap_bytes();
         let own = size_of::<Self>()
             + size_of_val(&*self.voices)
-            + size_of_val(&*self.events)
+            + self.inbox.heap_bytes()
             + size_of_val(&*self.envelopes)
             + size_of::<Curves>();
         // Streams, tracks and snapshots are made later, on request.
@@ -183,11 +154,12 @@ impl Controller {
                 .snapshots
                 .blocks()
                 .map(|snapshot| size_of_val(&*snapshot.entries))
-                .sum::<usize>();
+                .sum::<usize>()
+            + self.features.heap_bytes();
         KlangEngineInfo {
             abi_version: KLANG_ABI_VERSION,
             sample_rate: self.config.sample_rate,
-            latency_frames: ends.latency_frames,
+            latency_frames: ends.latency_frames + self.features.field.latency_frames(),
             quantum_frames: KLANG_QUANTUM_FRAMES,
             capabilities: u64::from(CAPABILITIES),
             memory_bytes: (ends.memory_bytes + banks + shelves + own + blocks) as u64,
@@ -198,6 +170,29 @@ impl Controller {
             telemetry_ring_capacity: KLANG_TELEMETRY_RING_CAPACITY,
             reserved: [0; 3],
         }
+    }
+
+    /// Runs `act` on the control halves of the v1.1 features. Their functions are called through this
+    /// by the exports of each feature.
+    pub fn feature<T>(&mut self, act: impl FnOnce(&mut Features, &mut Desk<'_>) -> T) -> T {
+        let ends = &mut self.ends;
+        let mut desk = Desk {
+            config: &self.config,
+            now: ends.sample_clock.load(Ordering::Acquire),
+            listener: &self.listener,
+            room: self.room.state.as_ref(),
+            curves: &self.curves,
+            graph: &ends.graph,
+            clips: &mut ends.clips,
+            inbox: &mut self.inbox,
+            stats: &mut self.stats,
+            published: &self.published,
+            issued: &self.voices,
+            board: &ends.board,
+            commands: &mut ends.commands,
+            rejected: &mut self.commands_rejected,
+        };
+        act(&mut self.features, &mut desk)
     }
 
     // ---- Transport --------------------------------------------------------------------------
@@ -319,8 +314,7 @@ impl Controller {
     // ---- Voices -----------------------------------------------------------------------------
 
     fn ended(&self, slot: usize, issued: &Issued) -> bool {
-        issued.generation == 0
-            || self.ends.board[slot].ended.load(Ordering::Acquire) == issued.generation
+        issued.ended(&self.ends.board[slot])
     }
 
     /// Slot of a voice whose id has not been given to another one since.
@@ -395,6 +389,10 @@ impl Controller {
                 && self.ends.graph.is_active(command.bus)
                 && spatial.is_none_or(valid::spatial),
         )?;
+        let member = command.flags & KLANG_VOICE_FLAG_INSTANCE != 0;
+        if member {
+            self.features.instances.admit(&mut command)?;
+        }
         let level = match part {
             Part::Recorded => match command.source_kind {
                 KLANG_SOURCE_CLIP => {
@@ -485,8 +483,12 @@ impl Controller {
             source: command.source,
             score,
             never_virtual,
+            position: spatial.map(|spatial| spatial.position),
         };
         self.next_slot = slot + 1;
+        if member {
+            self.features.instances.joined(command.user_data, id);
+        }
         Ok(id)
     }
 
@@ -569,6 +571,7 @@ impl Controller {
         check(valid::spatial(params))?;
         if let Ok(slot) = self.live(voice) {
             let (generation, value) = (self.voices[slot].generation, *params);
+            self.voices[slot].position = Some(params.position);
             self.ends
                 .spatial
                 .publish(slot, Tagged { generation, value });
@@ -781,11 +784,7 @@ impl Controller {
     /// Decodes an address and checks the value against what is there now.
     fn target(&self, item: &KlangParamValue) -> Outcome<Target> {
         let target = Target::from_abi(item.param).ok_or(INVALID)?;
-        let kind = match target {
-            Target::Dsp { bus, slot, .. } => self.ends.graph.kind(bus, slot),
-            _ => KLANG_DSP_NONE,
-        };
-        let (low, high) = target_range(target, kind);
+        let (low, high) = target.accepted(&self.ends.graph, &self.features);
         check((low..=high).contains(&item.value))?;
         Ok(target)
     }
@@ -794,13 +793,8 @@ impl Controller {
     pub fn set_params(&mut self, values: &[KlangParamValue], ramp_ms: f32) -> Outcome {
         check(valid::time_ms(ramp_ms) && values.len() <= PARAMS)?;
         for item in values {
-            let there = match self.target(item)? {
-                Target::Bus { bus, .. } => self.ends.graph.is_active(bus as u32),
-                Target::Send { bus, to } => self.ends.graph.has_send(bus, to),
-                Target::Dsp { bus, slot, .. } => self.ends.graph.kind(bus, slot) != KLANG_DSP_NONE,
-                Target::Engine { .. } => true,
-            };
-            if !there {
+            let target = self.target(item)?;
+            if !target.exists(&self.ends.graph, &self.features) {
                 return Err(KlangStatus::InvalidState);
             }
         }
@@ -962,7 +956,10 @@ impl Controller {
         // Bounded, so a fast renderer cannot keep this loop alive.
         for _ in 0..TELEMETRY {
             match self.ends.telemetry.pop() {
-                Some(Telemetry::Event(event)) => self.store_event(event),
+                Some(Telemetry::Event(event)) => {
+                    self.features.instances.observe(&event);
+                    self.inbox.event(event);
+                }
                 Some(Telemetry::Meter(frame)) => {
                     if let Some(entry) = self.meters.get_mut(frame.bus as usize) {
                         *entry = Some(frame);
@@ -983,8 +980,11 @@ impl Controller {
             };
             match kind {
                 Kind::Clip => {
-                    if let Some(clip) = self.ends.clips.take(id) {
-                        self.release(clip.user_data);
+                    let clip = self.ends.clips.take(id);
+                    // The worker may still be reading.
+                    if let Some(clip) = clip.and_then(|clip| self.features.media.hold(clip)) {
+                        let now = self.published.snapshot.sample_clock;
+                        self.inbox.released(clip.user_data, now);
                     }
                 }
                 Kind::Patch => drop(self.ends.patches.take(id)),
@@ -993,47 +993,12 @@ impl Controller {
                 Kind::Snapshot => drop(self.ends.snapshots.take(id)),
             }
         }
-    }
-
-    /// Reports that the memory of a clip is no longer read. This must not get lost with ordinary
-    /// events, because a borrowed clip can only be freed after it.
-    fn release(&mut self, user_data: u64) {
-        if self.releases.len() == RELEASES {
-            self.events_dropped += 1;
-            return;
-        }
-        self.releases.push_back(KlangEvent {
-            kind: KLANG_EVENT_CLIP_RELEASED,
-            sample_time: self.published.snapshot.sample_clock,
-            user_data,
-            ..Default::default()
-        });
-    }
-
-    fn store_event(&mut self, event: KlangEvent) {
-        if self.event_count == TELEMETRY {
-            self.events_dropped += 1; // the application stopped polling: keep the oldest
-            return;
-        }
-        let index = (self.event_head + self.event_count) % TELEMETRY;
-        self.events[index] = event;
-        self.event_count += 1;
+        self.feature(Features::update);
     }
 
     /// Moves queued events into `out`, oldest first, and returns how many.
     pub fn poll_events(&mut self, out: &mut [KlangEvent]) -> usize {
-        let count = self.event_count.min(out.len());
-        let (first, rest) = out.split_at_mut(count);
-        for slot in first {
-            *slot = self.events[self.event_head];
-            self.event_head = (self.event_head + 1) % TELEMETRY;
-        }
-        self.event_count -= count;
-        let released = self.releases.len().min(rest.len());
-        for (slot, event) in rest.iter_mut().zip(self.releases.drain(..released)) {
-            *slot = event;
-        }
-        count + released
+        self.inbox.poll(out)
     }
 
     /// Newest frame of every bus that has made a sound, Master first.
@@ -1051,7 +1016,7 @@ impl Controller {
     pub fn telemetry(&self) -> KlangTelemetrySnapshot {
         let mut snapshot = self.published.snapshot;
         snapshot.commands_rejected = self.commands_rejected;
-        snapshot.telemetry_dropped += self.events_dropped;
+        snapshot.telemetry_dropped += self.inbox.dropped;
         snapshot.command_ring_high_water = self.ends.commands.high_water() as u32;
         snapshot
     }

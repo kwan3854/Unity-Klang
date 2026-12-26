@@ -57,7 +57,7 @@ namespace Klang.Tests
         {
             ["uint32_t"] = (4, typeof(uint)), ["int32_t"] = (4, typeof(int)), ["float"] = (4, typeof(float)), ["uint64_t"] = (8, typeof(ulong)), ["double"] = (8, typeof(double)),
             ["KlangEngineHandle"] = (8, typeof(ulong)), ["KlangVoiceId"] = (8, typeof(ulong)), ["KlangClipId"] = (8, typeof(ulong)), ["KlangSynthId"] = (8, typeof(ulong)),
-            ["KlangPcmStreamId"] = (8, typeof(ulong)), ["KlangMusicTrackId"] = (8, typeof(ulong)), ["KlangBusId"] = (4, typeof(uint)),
+            ["KlangPcmStreamId"] = (8, typeof(ulong)), ["KlangMusicTrackId"] = (8, typeof(ulong)), ["KlangInstanceId"] = (8, typeof(ulong)), ["KlangBusId"] = (4, typeof(uint)),
         };
 
         private static Type Mirror(string cName)
@@ -70,7 +70,7 @@ namespace Klang.Tests
             var sizes = new Dictionary<string, int>();
             foreach (Match m in Regex.Matches(header, @"KLANG_ASSERT_SIZE\((Klang\w+),\s*(\d+)\)")) sizes[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
             MatchCollection structs = Regex.Matches(header, @"typedef struct (Klang\w+) \{(.*?)\} \1;", RegexOptions.Singleline);
-            Assert.That(structs.Count, Is.EqualTo(26));
+            Assert.That(structs.Count, Is.EqualTo(41));
             Assert.That(KlangNativeBackend.StructSizes.Length, Is.EqualTo(structs.Count));
 
             for (int s = 0; s < structs.Count; s++)
@@ -132,7 +132,7 @@ namespace Klang.Tests
             var extra = new List<string>();
             foreach (FieldInfo field in typeof(KlangAbi).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)) if (field.IsLiteral && !seen.Contains(field.Name)) extra.Add(field.Name);
             Assert.That(extra, Is.Empty, "constants that klang.h does not have");
-            Assert.That(seen.Count, Is.EqualTo(260));
+            Assert.That(seen.Count, Is.EqualTo(369));
         }
 
         [Test]
@@ -147,7 +147,7 @@ namespace Klang.Tests
                 expected.Add(m.Groups[2].Value, signature);
             }
 
-            Assert.That(expected.Count, Is.EqualTo(52));
+            Assert.That(expected.Count, Is.EqualTo(79));
             var actual = new SortedDictionary<string, string>();
             foreach (MethodInfo method in typeof(KlangNative).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
             {

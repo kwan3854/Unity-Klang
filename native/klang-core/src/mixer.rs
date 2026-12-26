@@ -14,10 +14,14 @@ use crate::delay::Delay;
 use crate::dsp::HalfBand;
 use crate::dynamics::Dynamics;
 use crate::eq::Eq4;
+use crate::field::{Rotation, Settled};
 use crate::graph::{NO_BUS, Pool, Route};
+use crate::live::Stage;
+use crate::parts::Parts;
 use crate::reverb::Reverb;
 use crate::rt::{QUANTUM, Rng, SILENCE, Stereo, at, quanta, sanitize};
 use crate::snapshots::{Params, Target};
+use crate::spatial_stage::Listener;
 
 const BUSES: usize = KLANG_MAX_BUSES as usize;
 const SLOTS: usize = KLANG_MAX_DSP_SLOTS as usize;
@@ -156,6 +160,8 @@ pub struct Surroundings<'a> {
     /// Room of the listener, if it is known.
     pub room: Option<&'a KlangAcousticState>,
     pub room_changed: bool,
+    /// Whose head the soundfield is turned to.
+    pub listener: &'a Listener,
 }
 
 #[derive(Debug)]
@@ -553,15 +559,32 @@ impl Mixer {
     }
 
     /// Processes all buses. Afterwards [`Self::input`] of Master holds the mix.
-    pub fn process(&mut self, params: &Params, changed: &[u8; BUSES], around: &Surroundings<'_>) {
+    pub fn process(
+        &mut self,
+        params: &Params,
+        changed: &[u8; BUSES],
+        around: &Surroundings<'_>,
+        parts: &mut Parts,
+    ) {
         if self.solo_stale {
             self.update_solo();
         }
         let gate_step = 2.0 * self.fade_step;
+        let rotation = parts.field.get().map(|_| Rotation::of(around.listener));
         for index in self.route.buses() {
             let Some(mut audio) = self.audio.get(index).copied() else {
                 continue;
             };
+            if let (Some(field), Some(rotation)) = (parts.field.get_mut(), &rotation)
+                && field.settle(index, &self.route, params) == Settled::Here
+            {
+                field.decode(index, rotation, &mut audio);
+                // The rack takes its dry signal from here.
+                if let Some(input) = self.audio.get_mut(index) {
+                    *input = audio;
+                }
+                parts.lap(Stage::Decode);
+            }
             let moves = self
                 .pending
                 .is_some_and(|next| at(&next.parent, index) != at(&self.route.parent, index));
@@ -639,6 +662,7 @@ impl Mixer {
             self.route = next;
             self.solo_stale = true;
         }
+        parts.lap(Stage::Buses);
     }
 
     /// Runs the slots of one bus and decides whether it may sleep.

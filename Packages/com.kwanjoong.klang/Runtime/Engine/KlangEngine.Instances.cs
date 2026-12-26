@@ -62,6 +62,7 @@ namespace Klang
                 MinDistance = 1f, MaxDistance = 50f,
             };
             _active[_activeCount++] = index;
+            OnInstanceAllocated(index);
             return index;
         }
 

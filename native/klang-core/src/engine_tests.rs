@@ -1236,3 +1236,72 @@ fn borrowed_garbage_becomes_silence() {
     let bad = rig.control.telemetry().sanitized_samples;
     assert!((12..=30).contains(&bad), "{bad}");
 }
+
+#[test]
+fn features_see_the_voices_and_can_end_them() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&sine(440.0, 0.5, 48_000));
+    let spatial = KlangSpatialParams {
+        position: [0.0, 0.0, 2.0],
+        ..defaults::spatial()
+    };
+    let near = rig.control.play(&command(clip), Some(&spatial)).unwrap();
+    let plain = rig.control.play(&command(clip), None).unwrap();
+    let living = |rig: &mut Rig| {
+        rig.control
+            .feature(|_, desk| desk.living().collect::<Vec<_>>())
+    };
+    let before = living(&mut rig);
+    assert_eq!(before.len(), 2);
+    assert_eq!(before[0].audibility_db, crate::dsp::SILENCE_DB);
+    rig.render(512);
+    let moved = KlangSpatialParams {
+        position: [3.0, 0.0, 0.0],
+        ..spatial
+    };
+    rig.control.set_spatial(near, &moved).unwrap();
+    let after = living(&mut rig);
+    assert_eq!((after[0].voice, after[1].voice), (near, plain));
+    assert_eq!(after[0].position, Some(moved.position));
+    assert_eq!((after[1].position, after[1].source), (None, clip));
+    assert!(after[1].audibility_db > -12.0);
+    let gain = KlangBusParams {
+        gain: 0.5,
+        width: 1.0,
+        ..Default::default()
+    };
+    rig.control.set_bus_params(KLANG_BUS_SFX, &gain).unwrap();
+    rig.render(4_800);
+    let chain = rig.control.feature(|_, desk| {
+        assert_eq!(desk.now, 512 + 4_800);
+        desk.end_voice(near, 2.0, KLANG_END_STOLEN).unwrap();
+        // A voice that is gone is no reason to complain.
+        desk.end_voice(u64::MAX, 2.0, KLANG_END_STOLEN).unwrap();
+        desk.bus_chain(KLANG_BUS_SFX)
+    });
+    assert!((chain - 0.5).abs() < 1e-6, "{chain}");
+    rig.render(512);
+    let ended = rig.events_of(KLANG_EVENT_VOICE_ENDED);
+    assert_eq!(ended.len(), 1);
+    assert_eq!((ended[0].voice, ended[0].detail), (near, KLANG_END_STOLEN));
+    rig.control.feature(|_, desk| {
+        assert_eq!(desk.slot(near), Err(KlangStatus::InvalidHandle));
+        assert_eq!(desk.slot(plain), Ok(1));
+        assert_eq!(desk.living().count(), 1);
+    });
+}
+
+#[test]
+fn a_voice_of_an_unknown_instance_does_not_start() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&sine(440.0, 0.5, 4_800));
+    let stray = KlangVoiceCommand {
+        flags: KLANG_VOICE_FLAG_INSTANCE,
+        user_data: instance_voice(7 << 32 | 1, 0),
+        ..command(clip)
+    };
+    let refused = rig.control.play(&stray, None);
+    assert_eq!(refused, Err(KlangStatus::InvalidHandle));
+    rig.render(512);
+    assert!(rig.events.is_empty() && rig.left.iter().all(|x| *x == 0.0));
+}

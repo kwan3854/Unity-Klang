@@ -64,7 +64,9 @@ fn header_and_rust_agree_on_layout_and_constants() {
     assert!(built.success());
     let output = Command::new(&binary).output().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    let actual = String::from_utf8(output.stdout).unwrap().replace("\r\n", "\n");
+    let actual = String::from_utf8(output.stdout)
+        .unwrap()
+        .replace("\r\n", "\n");
     assert_eq!(actual, expected);
 }
 
@@ -153,6 +155,12 @@ fn rust_signatures() -> BTreeMap<String, String> {
         include_str!("music.rs"),
         include_str!("telemetry.rs"),
         include_str!("voices.rs"),
+        include_str!("exports/admission.rs"),
+        include_str!("exports/live.rs"),
+        include_str!("exports/media.rs"),
+        include_str!("exports/modulation.rs"),
+        include_str!("exports/portals.rs"),
+        include_str!("exports/soundfield.rs"),
     ]
     .concat();
     // Independent of line breaks, so rustfmt may wrap signatures as it likes.
@@ -182,7 +190,8 @@ fn rust_signatures() -> BTreeMap<String, String> {
 fn header_and_rust_agree_on_every_signature() {
     let (c, rust) = (c_signatures(), rust_signatures());
     assert_eq!(c, rust);
-    assert_eq!(c.len(), 52);
+    assert_eq!(c.len(), 79);
+    assert_eq!(ABI_STRUCTS.len(), 41);
 }
 
 fn new_engine() -> KlangEngineHandle {
@@ -663,6 +672,314 @@ fn every_function_works_and_refuses_null_and_dead_engines() {
     let status = unsafe { klang_voice_get_state(other, ids[3], &mut state) };
     assert_eq!(status, KlangStatus::InvalidHandle);
     ok(klang_engine_destroy(other));
+}
+
+/// Every function of ABI 1.1 that takes an engine, as in [`call_everything`], with the capability bit
+/// that switches it on. `voice` is a live voice.
+fn call_v11(
+    engine: KlangEngineHandle,
+    good: bool,
+    voice: KlangVoiceId,
+) -> Vec<(&'static str, u32, KlangStatus)> {
+    fn pick<T>(good: bool, value: &T) -> *const T {
+        if good { value } else { null() }
+    }
+    fn pick_mut<T>(good: bool, value: &mut T) -> *mut T {
+        if good { value } else { null_mut() }
+    }
+    let g = good;
+    let soundfield = defaults::soundfield();
+    let coefficients = vec![0.0f32; 9 * 128];
+    let table = KlangHrtfTableDesc {
+        struct_size: size_of::<KlangHrtfTableDesc>() as u32,
+        sample_rate: 48_000,
+        order: 2,
+        taps: 128,
+        flags: KLANG_HRTF_FLAG_SYMMETRIC,
+        latency_frames: 40.0,
+        head_radius_m: 0.0875,
+        reserved: 0,
+    };
+    let hdr = defaults::hdr();
+    let rules = defaults::event_rules();
+    let route = KlangModRoute {
+        source: mod_source(KLANG_MOD_SOURCE_CONSTANT, 0),
+        target: KLANG_MOD_GAIN_DB,
+        layer_mask: 1,
+        curve: KLANG_CURVE_LINEAR,
+        ..Default::default()
+    };
+    let instance = KlangInstanceDesc {
+        struct_size: size_of::<KlangInstanceDesc>() as u32,
+        source_kind: KLANG_SOURCE_MODAL,
+        bus: KLANG_BUS_SFX,
+        gain: 1.0,
+        ..Default::default()
+    };
+    let spatial = defaults::spatial();
+    let value = KlangParamValue {
+        param: 0,
+        value: 0.5,
+    };
+    let points = [1.0f32; KLANG_CURVE_POINTS as usize];
+    let rtpc = KlangRtpcDesc {
+        struct_size: size_of::<KlangRtpcDesc>() as u32,
+        max_value: 1.0,
+        ..Default::default()
+    };
+    let modulator = defaults::modulator(KLANG_MODULATOR_LFO).unwrap();
+    let streaming = defaults::streaming();
+    let encoded = |storage| KlangEncodedClipDesc {
+        struct_size: size_of::<KlangEncodedClipDesc>() as u32,
+        storage,
+        channels: 1,
+        sample_rate: 48_000,
+        rms_db: -20.0,
+        frame_count: 505,
+        ..Default::default()
+    };
+    let (block, file) = (
+        encoded(KLANG_STORAGE_ADPCM_RAM),
+        encoded(KLANG_STORAGE_VORBIS_STREAM),
+    );
+    let adpcm = [0u8; 256];
+    let path = c"/klang/there/is/no/such/file.ogg";
+    let portal = KlangPortalDesc {
+        id: 1,
+        room_a: 1,
+        room_b: 2,
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        half_width_m: 0.5,
+        half_height_m: 1.0,
+        openness: 1.0,
+        ..Default::default()
+    };
+    let (portal_id, openness, room) = (1u32, 0.5f32, 1u32);
+    let (mut id, mut count) = (7u64, 7u32);
+    let mut admission = KlangAdmission::default();
+    let mut path_info = KlangPathInfo::default();
+    let mut stats = KlangEngineStats::default();
+    let mut record = KlangVoiceRecord::default();
+    let mut answers = Vec::new();
+    macro_rules! call {
+        ($bit:ident, $name:ident($($arg:expr),*)) => {{
+            #[allow(unused_unsafe)]
+            // SAFETY: every pointer is null or a valid local of the stated length.
+            let status = unsafe { $name(engine, $($arg),*) };
+            answers.push((stringify!($name), $bit, status));
+        }};
+    }
+    call!(
+        KLANG_CAP_SOUNDFIELD,
+        klang_engine_set_soundfield(pick(g, &soundfield))
+    );
+    call!(
+        KLANG_CAP_HRTF_TABLE,
+        klang_engine_set_hrtf_table(
+            &table,
+            if g { coefficients.as_ptr() } else { null() },
+            coefficients.len() as u32
+        )
+    );
+    call!(KLANG_CAP_HDR, klang_engine_set_hdr(pick(g, &hdr)));
+    call!(
+        KLANG_CAP_EVENT_INSTANCES,
+        klang_event_define(0, pick(g, &rules), pick(g, &route), 1)
+    );
+    call!(
+        KLANG_CAP_EVENT_INSTANCES,
+        klang_instance_begin(
+            pick(g, &instance),
+            pick(g, &spatial),
+            pick_mut(g, &mut id),
+            pick_mut(g, &mut admission)
+        )
+    );
+    call!(
+        KLANG_CAP_MODULATION,
+        klang_instance_set_rtpcs(id, pick(g, &value), 1)
+    );
+    call!(
+        KLANG_CAP_MODULATION,
+        klang_curve_define(
+            0,
+            if g { points.as_ptr() } else { null() },
+            KLANG_CURVE_POINTS
+        )
+    );
+    call!(KLANG_CAP_MODULATION, klang_rtpc_define(0, pick(g, &rtpc)));
+    call!(
+        KLANG_CAP_MODULATION,
+        klang_modulator_define(0, pick(g, &modulator))
+    );
+    call!(
+        KLANG_CAP_ENCODED_CLIPS,
+        klang_engine_set_streaming(pick(g, &streaming))
+    );
+    call!(
+        KLANG_CAP_ENCODED_CLIPS,
+        klang_clip_create_encoded(
+            pick(g, &block),
+            if g { adpcm.as_ptr().cast() } else { null() },
+            adpcm.len() as u64,
+            pick_mut(g, &mut id)
+        )
+    );
+    call!(
+        KLANG_CAP_ENCODED_CLIPS,
+        klang_clip_create_file(
+            pick(g, &file),
+            if g { path.as_ptr() } else { null() },
+            0,
+            0,
+            pick_mut(g, &mut id)
+        )
+    );
+    call!(KLANG_CAP_PORTALS, klang_portal_update(pick(g, &portal), 1));
+    call!(
+        KLANG_CAP_PORTALS,
+        klang_portal_set_openness(pick(g, &portal_id), pick(g, &openness), 1)
+    );
+    call!(
+        KLANG_CAP_PORTALS,
+        klang_voice_set_room(pick(g, &voice), pick(g, &room), 1)
+    );
+    call!(
+        KLANG_CAP_PORTALS,
+        klang_voice_get_paths(
+            voice,
+            pick_mut(g, &mut path_info),
+            1,
+            pick_mut(g, &mut count)
+        )
+    );
+    call!(
+        KLANG_CAP_LIVE_TELEMETRY,
+        klang_engine_get_stats(pick_mut(g, &mut stats))
+    );
+    call!(
+        KLANG_CAP_LIVE_TELEMETRY,
+        klang_engine_read_voices(pick_mut(g, &mut record), 1, pick_mut(g, &mut count))
+    );
+    if g {
+        // Nothing here could be null.
+        call!(
+            KLANG_CAP_EVENT_INSTANCES,
+            klang_polyphony_group_define(1, 4, KLANG_STEAL_OLDEST)
+        );
+        call!(
+            KLANG_CAP_EVENT_INSTANCES,
+            klang_instance_stop(u64::MAX, 5.0)
+        );
+        call!(KLANG_CAP_PORTALS, klang_listener_set_room(1));
+        call!(
+            KLANG_CAP_LIVE_TELEMETRY,
+            klang_engine_set_live_telemetry(KLANG_LIVE_FLAG_STAGES)
+        );
+    }
+    answers
+}
+
+/// The answer of a function of ABI 1.1 to a sound call depends on its capability bit alone.
+#[track_caller]
+fn assert_matches_capability(name: &str, bit: u32, status: KlangStatus) {
+    let there = klang_capabilities() & u64::from(bit) != 0;
+    assert_eq!(
+        status != KlangStatus::NotImplemented,
+        there,
+        "{name}: {status:?}"
+    );
+}
+
+#[test]
+fn functions_of_v11_answer_as_their_capability_says() {
+    let _turn = turn();
+    let engine = new_engine();
+    let voice = furnish(engine)[3];
+    for (name, _, status) in call_v11(engine, false, voice) {
+        assert_eq!(status, KlangStatus::NullPointer, "{name}");
+    }
+    let answers = call_v11(engine, true, voice);
+    assert_eq!(answers.len() + 5, 79 - 52, "one more for every default");
+    for (name, bit, status) in answers {
+        assert_matches_capability(name, bit, status);
+    }
+    ok(render_block(engine).0);
+    ok(klang_engine_update(engine));
+    ok(klang_engine_destroy(engine));
+    for (name, _, status) in call_v11(engine, true, voice) {
+        assert_eq!(status, KlangStatus::InvalidEngine, "{name}");
+    }
+
+    macro_rules! default_of {
+        ($bit:ident, $name:ident($($arg:expr),*), $type:ty) => {{
+            let mut value = <$type>::default();
+            // SAFETY: null or a valid local.
+            let (null, status) = unsafe { ($name($($arg,)* null_mut()), $name($($arg,)* &mut value)) };
+            assert_eq!(null, KlangStatus::NullPointer);
+            assert_matches_capability(stringify!($name), $bit, status);
+        }};
+    }
+    default_of!(
+        KLANG_CAP_SOUNDFIELD,
+        klang_soundfield_config_default(),
+        KlangSoundfieldConfig
+    );
+    default_of!(KLANG_CAP_HDR, klang_hdr_config_default(), KlangHdrConfig);
+    default_of!(
+        KLANG_CAP_EVENT_INSTANCES,
+        klang_event_rules_default(),
+        KlangEventRules
+    );
+    default_of!(
+        KLANG_CAP_MODULATION,
+        klang_modulator_desc_default(KLANG_MODULATOR_LFO),
+        KlangModulatorDesc
+    );
+    default_of!(
+        KLANG_CAP_ENCODED_CLIPS,
+        klang_streaming_config_default(),
+        KlangStreamingConfig
+    );
+}
+
+/// Rules 7 and 8 of SPEC 04 section 1.1.
+#[test]
+fn hosts_get_what_their_version_promised() {
+    let _turn = turn();
+    let create = |abi_version, max_real_voices| {
+        let config = KlangEngineConfig {
+            abi_version,
+            max_real_voices,
+            ..core_engine::default_config()
+        };
+        let mut engine = 0;
+        // SAFETY: valid locals.
+        let status = unsafe { klang_engine_create(&config, &mut engine) };
+        if status == KlangStatus::Ok {
+            ok(render_block(engine).0);
+            ok(klang_engine_destroy(engine));
+        }
+        status
+    };
+    let (ok, refused) = (KlangStatus::Ok, KlangStatus::InvalidArgument);
+    let mismatch = KlangStatus::AbiMismatch;
+    assert_eq!(klang_abi_version(), 0x0001_0001);
+    for (version, real_voices, expected) in [
+        (0x0001_0000, 64, ok),
+        (0x0001_0000, 128, ok),
+        (0x0001_0000, 129, refused),
+        (0x0001_0001, 129, ok),
+        (0x0001_0001, 256, ok),
+        (0x0001_0001, 257, refused),
+        (0x0001_0002, 64, mismatch),
+        (0x0002_0000, 64, mismatch),
+        (0x0000_0001, 64, mismatch),
+    ] {
+        let status = create(version, real_voices);
+        assert_eq!(status, expected, "{version:#x} with {real_voices}");
+    }
 }
 
 #[test]

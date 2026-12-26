@@ -4,7 +4,7 @@ using System;
 namespace Klang.Native
 {
     /// <summary>Forwards to the native library. The first use in a domain checks that both sides agree on the ABI.</summary>
-    internal sealed unsafe class KlangNativeBackend : KlangBackend
+    internal sealed unsafe partial class KlangNativeBackend : KlangBackend
     {
         internal static readonly KlangNativeBackend Instance = new KlangNativeBackend();
 
@@ -18,6 +18,11 @@ namespace Klang.Native
             sizeof(NativeParamValue), sizeof(NativeSnapshotTransition), sizeof(NativeMusicClockDesc), sizeof(NativeMusicMarker),
             sizeof(NativeMusicTrackDesc), sizeof(NativeMusicTransition), sizeof(NativeMusicPosition), sizeof(NativeEvent),
             sizeof(NativeMeterFrame), sizeof(NativeVoiceEnvelope), sizeof(NativeTelemetrySnapshot),
+            // ABI 1.1
+            sizeof(NativeSoundfieldConfig), sizeof(NativeHrtfTableDesc), sizeof(NativeHdrConfig), sizeof(NativeEventRules),
+            sizeof(NativeInstanceDesc), sizeof(NativeAdmission), sizeof(NativeModRoute), sizeof(NativeRtpcDesc),
+            sizeof(NativeModulatorDesc), sizeof(NativeStreamingConfig), sizeof(NativeEncodedClipDesc), sizeof(NativePortalDesc),
+            sizeof(NativePathInfo), sizeof(NativeEngineStats), sizeof(NativeVoiceRecord),
         };
 
         private KlangError _probe = KlangError.Uninitialized;

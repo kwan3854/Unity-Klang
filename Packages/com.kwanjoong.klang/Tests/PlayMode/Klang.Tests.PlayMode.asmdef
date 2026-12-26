@@ -2,14 +2,18 @@
   "name": "Klang.Tests.PlayMode",
   "rootNamespace": "Klang.Tests",
   "references": [
+    "Klang.Addressables",
     "Klang.Editor",
+    "Klang.LiveLink",
     "Klang.Runtime",
+    "Klang.UniTask",
     "Unity.Burst",
     "Unity.Collections",
     "Unity.Mathematics",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
-    "Unity.PerformanceTesting"
+    "Unity.PerformanceTesting",
+    "UniTask"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
@@ -27,6 +31,16 @@
       "name": "com.unity.test-framework.performance",
       "expression": "3.0.0",
       "define": "KLANG_PERFORMANCE_TESTS"
+    },
+    {
+      "name": "com.unity.addressables",
+      "expression": "2.0.0",
+      "define": "KLANG_ADDRESSABLES"
+    },
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "2.5.0",
+      "define": "KLANG_UNITASK"
     }
   ],
   "noEngineReferences": false

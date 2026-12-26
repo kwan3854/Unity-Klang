@@ -101,6 +101,7 @@ namespace Klang
             UploadFoleyPatches();
             _curves.Clear();
             _replaced.Clear();
+            UploadModulation();
             foreach (KlangEventData data in _events.Values) Bind(data);
             UploadMixer(null);
             foreach (KlangMusicData track in _tracks.Values) foreach (KlangSegmentData segment in track.Segments) segment.Track = 0;
@@ -245,6 +246,7 @@ namespace Klang
             }
 
             data.SpatialTemplate = spatial;
+            DefineEvent(data);
         }
 
         private uint CurveSlot(ulong id, float[] points, ref uint rolloff)

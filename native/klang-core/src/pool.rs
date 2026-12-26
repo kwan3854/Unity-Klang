@@ -4,12 +4,15 @@
 //! voice goes on silently.
 
 use crate::abi::*;
-use crate::dsp::{Fade, gain_to_db};
+use crate::dsp::{Fade, db_to_gain, gain_to_db};
 use crate::events::Outbox;
+use crate::field::Ranked;
 use crate::graph::Route;
 use crate::lane::{
     Context, HITS, Hit, Kit, Lane, Owner, STEAL_MS, TICK, patch, render_lane, strike,
 };
+use crate::modulation::{Heard, VoiceMod};
+use crate::parts::{Parts, Shape};
 use crate::resample::Scratch;
 use crate::rt::{QUANTUM, at, limit, quanta};
 use crate::source::{Continuous, Modal, Synth, continuous_level, strike_level};
@@ -22,7 +25,7 @@ use crate::voice::{
 use core::sync::atomic::Ordering;
 use std::sync::Arc;
 
-const REAL: usize = KLANG_MAX_REAL_VOICES as usize;
+const REAL: usize = KLANG_MAX_REAL_VOICES_1_1 as usize;
 /// Lanes beyond the real voices, for fades of stolen ones.
 const TAILS: usize = 32;
 /// Fade of a tail that has to go at once. Rounding may add a frame, and it has to be over at the end
@@ -49,6 +52,8 @@ pub struct Pool {
     sequence: u32,
     /// The choice of real voices is out of date.
     stale: bool,
+    /// HDR has left its mark on voices.
+    lifted: bool,
     spatial: BankReader<Tagged<KlangSpatialParams>>,
     acoustic: BankReader<Tagged<KlangAcousticState>>,
     continuous: BankReader<Tagged<KlangContinuousSynthParams>>,
@@ -87,7 +92,7 @@ impl Pool {
             most: most.min(REAL),
             voices: vec![NEW_VOICE; slots].into_boxed_slice(),
             lanes: (0..most.min(REAL) + TAILS)
-                .map(|_| Lane::new(sample_rate))
+                .map(|index| Lane::new(sample_rate, index as u16))
                 .collect(),
             banks: vec![Modal::new(sample_rate); slots].into_boxed_slice(),
             hits: vec![
@@ -103,6 +108,7 @@ impl Pool {
             real: 0,
             sequence: 0,
             stale: false,
+            lifted: false,
             spatial: links.spatial,
             acoustic: links.acoustic,
             continuous: links.continuous,
@@ -210,6 +216,12 @@ impl Pool {
             priority: 0.5 * command.priority as f32,
             ..NEW_VOICE
         };
+        if voice.has(KLANG_VOICE_FLAG_INSTANCE) {
+            voice.member = command.user_data;
+            let modulation = cx.parts.modulation.get();
+            let own = modulation.and_then(|modulation| modulation.user_data(voice.member));
+            voice.user_data = own.unwrap_or(voice.member);
+        }
         let mut over = false;
         match sound {
             Sound::Clip => {
@@ -239,6 +251,7 @@ impl Pool {
         }
         // Doppler belongs to the pitch from the first sample on.
         self.locate(&mut voice, slot, true, cx);
+        modulate(&mut voice, slot, now, cx.parts);
         let step = voice.target_step(rate);
         voice.head.step = step;
         voice.aims = [step; 2];
@@ -391,6 +404,13 @@ impl Pool {
         };
         if let Some(voice) = self.voices.get_mut(slot) {
             (voice.stop, voice.reason) = (Some(edge), reason);
+        }
+    }
+
+    /// Fades a voice out and ends it with `reason`.
+    pub fn end(&mut self, id: u64, fade_ms: f32, reason: u32, cx: &mut Context<'_>) {
+        if let Some(slot) = self.find(id) {
+            self.stop(slot, cx.now, fade_ms, None, reason, cx);
         }
     }
 
@@ -747,7 +767,7 @@ impl Pool {
     // ---- Control rate -----------------------------------------------------------------------
 
     /// Reads the mailboxes of a voice and finds out how the listener hears it.
-    fn locate(&mut self, voice: &mut Voice, slot: usize, jump: bool, cx: &Context<'_>) {
+    fn locate(&mut self, voice: &mut Voice, slot: usize, jump: bool, cx: &mut Context<'_>) {
         let generation = voice.generation();
         if voice.sound == Sound::Continuous
             && let Some(tagged) = self.continuous.read(slot)
@@ -772,7 +792,23 @@ impl Pool {
         let own = self.acoustic.read(slot);
         let own = own.filter(|state| state.generation == generation);
         let room = own.map(|state| &state.value).or(cx.room);
-        let placement = place(&tagged.value, cx.listener, room, cx.curves);
+        let mut params = &tagged.value;
+        let spread;
+        if voice.member != 0
+            && let Some(modulation) = cx.parts.modulation.get_mut()
+        {
+            modulation.moved(slot, params);
+            let degrees = params.spread_deg + modulation.of(slot).spread;
+            spread = KlangSpatialParams {
+                spread_deg: limit(degrees, 0.0, 360.0),
+                ..*params
+            };
+            params = &spread;
+        }
+        let paths = cx.parts.paths.get_mut();
+        let placement = paths
+            .and_then(|paths| paths.place(voice.id, params, cx.listener, room, cx.curves))
+            .unwrap_or_else(|| place(params, cx.listener, room, cx.curves));
         voice.echoes = Echoes::of(room);
         let first = voice.placement.replace(placement).is_none();
         // Chat keeps its pitch, whatever the speed of the talkers.
@@ -824,11 +860,56 @@ impl Pool {
         voice.level = level;
         let space = voice.placement.map_or(1.0, |placement| placement.audible());
         let chain = at(cx.chain, usize::from(voice.bus));
-        voice.audibility = gain_to_db(voice.gain.target * space * chain * level);
+        let swell = if voice.member == 0 {
+            1.0
+        } else {
+            let own = modulation_of(cx.parts, slot, &voice);
+            db_to_gain(own.gain_db) * own.weight
+        };
+        voice.audibility = gain_to_db(voice.gain.target * space * chain * level * swell);
         voice.score = voice.audibility + voice.priority;
         if let Some(entry) = self.voices.get_mut(slot) {
             *entry = voice;
         }
+    }
+
+    /// Moves the HDR window by one quantum, and finds out before a choice of real voices what it does
+    /// to each.
+    fn weigh(&mut self, choice: bool, parts: &mut Parts) {
+        let on = parts.hdr.is_on();
+        if !on && !self.lifted {
+            return;
+        }
+        for slot in self.slots() {
+            if let Some(voice) = self.voices.get(slot)
+                && voice.phase == Phase::Playing
+                && parts.hdr.covers(usize::from(voice.bus))
+            {
+                let own = modulation_of(parts, slot, voice).hdr_db;
+                parts.hdr.observe(voice.audibility + own);
+            }
+        }
+        parts.hdr.step();
+        if on && !choice {
+            return;
+        }
+        for index in 0..self.count {
+            let slot = usize::from(at(&self.live, index));
+            let Some(voice) = self.voices.get_mut(slot) else {
+                continue;
+            };
+            voice.lift = 0.0;
+            if parts.hdr.covers(usize::from(voice.bus)) {
+                let own = modulation_of(parts, slot, voice).hdr_db;
+                let (gain_db, knee) = parts.hdr.gain(own, voice.audibility + own);
+                voice.lift = if knee > 0.0 {
+                    gain_db
+                } else {
+                    f32::NEG_INFINITY
+                };
+            }
+        }
+        self.lifted = on;
     }
 
     /// Chooses the voices that deserve a lane.
@@ -854,10 +935,10 @@ impl Pool {
                     (0.0, FLOOR_DB)
                 };
                 let fading = voice.stop.is_some_and(|stop| stop.position(now) < 1.0);
-                if voice.audibility < floor || !real && fading {
+                if voice.audibility + voice.lift < floor || !real && fading {
                     continue;
                 }
-                ((voice.score + bonus + 1_000.0) * 1_024.0) as u32
+                ((voice.score + voice.lift + bonus + 1_000.0) * 1_024.0) as u32
             };
             best.offer(
                 u64::from(score) << 32 | u64::from(!voice.sequence),
@@ -922,6 +1003,18 @@ impl Pool {
                 lane.peak = f32::INFINITY;
             }
         }
+        if let Some(field) = cx.parts.field.get_mut() {
+            let voices = self.slots().filter_map(|slot| self.voices.get(slot));
+            field.rank(voices.filter_map(|voice| {
+                let placement = voice.placement.as_ref()?;
+                (voice.lane != NO_LANE).then(|| Ranked {
+                    lane: usize::from(voice.lane),
+                    voice: voice.id,
+                    score: voice.score + voice.lift,
+                    mode: placement.mode,
+                })
+            }));
+        }
     }
 
     // ---- Audio ------------------------------------------------------------------------------
@@ -946,6 +1039,7 @@ impl Pool {
                 self.rate(slot, starts, cx);
             }
         }
+        self.weigh(tick || self.stale, cx.parts);
         if tick || self.stale {
             self.select(now);
             self.settle(cx);
@@ -982,6 +1076,7 @@ impl Pool {
             return;
         }
         let offset = voice.start.saturating_sub(now).min(QUANTUM as u64 - 1) as usize;
+        modulate(voice, slot, now, cx.parts);
         voice.glide(sample_rate);
 
         let mut plan = None;
@@ -1024,6 +1119,7 @@ impl Pool {
             .get_mut(slot)
             .filter(|_| voice.sound == Sound::Modal);
         if let Some(lane) = self.lanes.get_mut(usize::from(voice.lane)) {
+            lane.shape = shape_of(cx.parts, slot, voice);
             render_lane(lane, voice, plan.as_ref(), hits, offset, &mut self.kit, cx);
         } else if let (Some(hits), Some(bank)) = (hits, self.banks.get_mut(slot)) {
             while let Some(hit) = hits
@@ -1187,7 +1283,8 @@ impl Pool {
                 .audibility
                 .store(voice.audibility.to_bits(), Ordering::Relaxed);
             status.rms.store(heard.to_bits(), Ordering::Relaxed);
-            status.score.store(voice.score.to_bits(), Ordering::Relaxed);
+            let score = voice.score + voice.lift;
+            status.score.store(score.to_bits(), Ordering::Relaxed);
             status
                 .generation
                 .store(voice.generation(), Ordering::Release);
@@ -1223,6 +1320,68 @@ impl Pool {
                 reserved: 0,
             });
         }
+    }
+}
+
+/// What the routes of its instance made of a voice in this quantum.
+#[inline]
+fn modulation_of(parts: &Parts, slot: usize, voice: &Voice) -> VoiceMod {
+    match parts.modulation.get() {
+        Some(modulation) if voice.member != 0 => modulation.of(slot),
+        _ => VoiceMod::NEUTRAL,
+    }
+}
+
+/// Runs the routes of a voice for this quantum and passes the pitch on to its playhead.
+#[inline]
+fn modulate(voice: &mut Voice, slot: usize, now: u64, parts: &mut Parts) {
+    if voice.member == 0 {
+        return;
+    }
+    let Some(modulation) = parts.modulation.get_mut() else {
+        return;
+    };
+    modulation.evaluate(
+        slot,
+        voice.member,
+        &Heard {
+            placement: voice.placement.as_ref(),
+            age: voice.elapsed.played,
+            starts: voice.elapsed.played == 0,
+            real: voice.lane != NO_LANE,
+            stopping: voice.stop.is_some_and(|stop| stop.start <= now as i64),
+        },
+    );
+    let bend = limit((modulation.of(slot).pitch / 12.0).exp2(), 0.125, 8.0);
+    if bend != voice.bend {
+        voice.bend = bend;
+        voice.moving = true;
+    }
+}
+
+/// Modulation and HDR as factors for the lane of a voice.
+#[inline]
+fn shape_of(parts: &Parts, slot: usize, voice: &Voice) -> Shape {
+    let covered = parts.hdr.covers(usize::from(voice.bus));
+    if voice.member == 0 && !covered {
+        return Shape::NEUTRAL;
+    }
+    let own = modulation_of(parts, slot, voice);
+    let (gain_db, knee) = if covered {
+        parts.hdr.gain(own.hdr_db, voice.audibility + own.hdr_db)
+    } else {
+        (0.0, 1.0)
+    };
+    let [reverb, delay] = own.sends.map(db_to_gain);
+    Shape {
+        gain: db_to_gain(own.gain_db + gain_db) * knee * own.weight,
+        lowpass: own.lowpass,
+        highpass: own.highpass,
+        pan: own.pan,
+        width: own.width,
+        reverb,
+        delay,
+        audio_rate: own.audio_rate,
     }
 }
 

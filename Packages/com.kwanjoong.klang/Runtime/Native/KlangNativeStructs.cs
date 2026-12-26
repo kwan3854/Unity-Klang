@@ -15,7 +15,7 @@ namespace Klang.Native
         public uint sample_rate; // 22050..192000, default 48000
         public uint flags; // KLANG_ENGINE_FLAG_*
         public uint max_virtual_voices; // real..512, default 512
-        public uint max_real_voices; // 64..128, default 64
+        public uint max_real_voices; // 64..128, or 256 when abi_version has minor >= 1; default 64
         public uint max_clips; // 1..4096, default 1024
         public uint max_pcm_streams; // 0..64, default 32
         public uint max_synth_patches; // 0..1024, default 128

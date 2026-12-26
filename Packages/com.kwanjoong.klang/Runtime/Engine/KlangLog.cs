@@ -21,7 +21,7 @@ namespace Klang
         internal static void Failure(KlangError error, string call)
         {
             // Everyday outcomes of a busy scene.
-            if (error == KlangError.CooldownActive || error == KlangError.PolyphonyLimitReached || error == KlangError.StaleHandle) return;
+            if (error == KlangError.CooldownActive || error == KlangError.Culled || error == KlangError.PolyphonyLimitReached || error == KlangError.StaleHandle) return;
             int slot = (int)error < LastLogged.Length ? (int)error : 0;
             long now = Stopwatch.GetTimestamp();
             if (LastLogged[slot] != 0 && now - LastLogged[slot] < Stopwatch.Frequency) return;

@@ -23,10 +23,16 @@ namespace Klang.Authoring
         public Steal steal = Steal.Quietest;
         [Range(0, 255), Tooltip("Higher survives longer when voices run out")] public int priority = 128;
         [Tooltip("Keep playing silently when inaudible, instead of ending")] public bool virtualize = true;
+        [Range(-144f, 0f), Tooltip("A one-shot that would arrive below this level does not start; -144 is off")] public float audibilityCullDb = -144f;
+        [Min(0f), Tooltip("A one-shot further away than this many metres does not start; 0 is off")] public float maxDistance;
+        [Tooltip("Count the limit and the cooldown per emitter instead of over all of them")] public bool limitPerEmitter;
+        [Range(0, 63), Tooltip("Limit shared with other events, see the mixer; 0 is none")] public int polyphonyGroup;
+        [Range(-40f, 60f), Tooltip("How loud the sound is in the world, beyond what speakers can play. Needs HDR in the mixer")] public float hdrLevelDb;
 
         [Header("Graph")] public int rootId = 1;
         [SerializeReference] public List<KlangNode> nodes = new List<KlangNode>();
         public List<KlangRtpcCurve> parameters = new List<KlangRtpcCurve>();
+        public List<KlangModulatorRoute> modulators = new List<KlangModulatorRoute>();
 
         // Saved, so that the id of a deleted node is not handed out again.
         [SerializeField, HideInInspector] private int _nextNodeId = 1;

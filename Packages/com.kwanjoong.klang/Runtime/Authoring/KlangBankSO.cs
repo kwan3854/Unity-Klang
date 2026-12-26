@@ -17,8 +17,10 @@ namespace Klang.Authoring
         public List<KlangMusicTrackSO> music = new List<KlangMusicTrackSO>();
         public List<KlangSnapshotSO> snapshots = new List<KlangSnapshotSO>();
         public List<KlangAcousticMaterialSO> acousticMaterials = new List<KlangAcousticMaterialSO>();
+        [Tooltip("Storage of single clips in a build. Every other clip follows the automatic choice")] public List<KlangMediaRule> media = new List<KlangMediaRule>();
+        [Tooltip("Ranges, defaults and speeds of the game parameters")] public KlangParametersSO? parameters;
 
-        /// <summary>Every asset the bank needs, once each, attenuations of its events included. Empty slots are skipped.</summary>
+        /// <summary>Every asset the bank needs, once each, attenuations and modulators of its events included. Empty slots are skipped.</summary>
         public void CollectAssets(List<KlangAssetSO> into)
         {
             var seen = new HashSet<KlangAssetSO>();
@@ -27,12 +29,15 @@ namespace Klang.Authoring
             foreach (KlangEventSO item in events)
             {
                 Add(item);
-                if (item != null) Add(item.attenuation);
+                if (item == null) continue;
+                Add(item.attenuation);
+                foreach (KlangModulatorRoute? route in item.modulators) if (route != null) Add(route.modulator);
             }
 
             foreach (KlangMusicTrackSO item in music) Add(item);
             foreach (KlangSnapshotSO item in snapshots) Add(item);
             foreach (KlangAcousticMaterialSO item in acousticMaterials) Add(item);
+            Add(parameters);
 
             void Add(KlangAssetSO? asset)
             {

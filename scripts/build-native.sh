@@ -5,15 +5,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 check=false
+tools=false
 universal=auto
 for arg in "$@"; do
   case "$arg" in
     --check) check=true ;;
+    --tools) tools=true ;;
     --universal) universal=true ;;
     -h|--help)
-      echo "Usage: scripts/build-native.sh [--check] [--universal]"
+      echo "Usage: scripts/build-native.sh [--check] [--universal] [--tools]"
       echo "Run Clippy and tests first with --check. A Mac with both Rust targets builds a universal"
-      echo "library; --universal makes a missing target an error."
+      echo "library; --universal makes a missing target an error. --tools also builds klang-bake, the"
+      echo "tool of the Editor, into Editor/Tools~."
       exit 0 ;;
     *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
@@ -66,6 +69,11 @@ trap 'rm -rf "$work"' EXIT
   for target in "${targets[@]}"; do
     cargo build --release -p klang-unity-plugin --target "$target" \
       --message-format=json-render-diagnostics > "$work/$target.jsonl"
+    # On its own, so that the library is the same with and without the tool.
+    if $tools; then
+      cargo build --release -p klang-bake --target "$target" \
+        --message-format=json-render-diagnostics > "$work/$target.tools.jsonl"
+    fi
   done
 )
 
@@ -95,19 +103,42 @@ cpu = "ARM64" if host.startswith("aarch64-") else "x86_64"
 if len(targets) == 2:
     cpu = "AnyCPU"
 
-runtime = Path("Packages/com.kwanjoong.klang/Runtime")
+package = Path("Packages/com.kwanjoong.klang")
+runtime = package / "Runtime"
 plugins = runtime / "Plugins" / platform
 name = "audioplugin_klang"
-artifacts = []
-for target in targets:
-    for line in (work / f"{target}.jsonl").read_text(encoding="utf-8").splitlines():
-        item = json.loads(line)
-        if item["reason"] != "compiler-artifact" or "cdylib" not in item["target"]["crate_types"]:
-            continue
-        if Path(item["manifest_path"]).parent.name == "klang-unity-plugin":
-            artifacts.extend(f for f in item["filenames"] if f.endswith(ext))
-if len(artifacts) != len(targets):
-    sys.exit(f"Expected one {ext} per target from native/klang-unity-plugin, got {artifacts}")
+
+def built(log, crate, kind):
+    """The files of one crate, one per target."""
+    files = []
+    for target in targets:
+        for line in (work / f"{target}{log}").read_text(encoding="utf-8").splitlines():
+            item = json.loads(line)
+            if item["reason"] != "compiler-artifact" or kind not in item["target"]["crate_types"]:
+                continue
+            if Path(item["manifest_path"]).parent.name == crate:
+                files.extend(f for f in item["filenames"] if kind == "bin" or f.endswith(ext))
+    files = [f for f in files if not f.endswith((".pdb", ".dSYM", ".dwp"))]
+    if len(files) != len(targets):
+        sys.exit(f"Expected one file per target from native/{crate}, got {files}")
+    return files
+
+def merge(files, staged):
+    if len(files) == 2:
+        subprocess.run(["lipo", "-create", *files, "-output", staged], check=True)
+    else:
+        shutil.copy2(files[0], staged)
+
+def sign(staged):
+    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", staged], check=True)
+
+def refuse_local_paths(staged):
+    contents = staged.read_bytes()
+    for folder in {str(Path.home()), os.getcwd()}:
+        if folder.encode() in contents:
+            sys.exit(f"{staged.name} contains the local path {folder}")
+
+artifacts = built(".jsonl", "klang-unity-plugin", "cdylib")
 
 def write_meta(path, body):
     meta = Path(str(path) + ".meta")
@@ -161,14 +192,11 @@ for directory in (runtime, plugins.parent, plugins):
 
 dest = plugins / f"{prefix}{name}{ext}"
 staged = work / dest.name
-if len(targets) == 2:
-    subprocess.run(["lipo", "-create", *artifacts, "-output", staged], check=True)
-else:
-    shutil.copy2(artifacts[0], staged)
+merge(artifacts, staged)
 if platform == "macOS":
     # The linker writes the build folder into the library's own name.
     subprocess.run(["install_name_tool", "-id", f"@rpath/{dest.name}", staged], check=True)
-    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", staged], check=True)
+    sign(staged)
 
 # Every function of the C header, the bridge to the Unity mixer, and Unity's entry point. A function
 # that is missing here would only fail in a game, at its first call.
@@ -193,9 +221,7 @@ for names in exported:
     if absent := sorted(wanted - names):
         sys.exit(f"{dest.name} does not export {', '.join(absent)}")
 
-for folder in {str(Path.home()), os.getcwd()}:
-    if folder.encode() in contents:
-        sys.exit(f"{dest.name} contains the local path {folder}")
+refuse_local_paths(staged)
 
 # A rename, so an Editor that has the old library loaded keeps running with it.
 partial = plugins / f".{dest.name}"
@@ -203,4 +229,17 @@ shutil.copy2(staged, partial)
 partial.replace(dest)
 plugin_meta(dest)
 print(f"Staged {dest} ({cpu}, {len(contents):,} bytes, {len(wanted)} functions)")
+
+# Unity ignores folders that end with ~, so the tool needs no .meta file and cannot reach a player.
+if (work / f"{host}.tools.jsonl").exists():
+    tool = work / ("klang-bake.exe" if platform == "Windows" else "klang-bake")
+    merge(built(".tools.jsonl", "klang-bake", "bin"), tool)
+    if platform == "macOS":
+        sign(tool)
+    refuse_local_paths(tool)
+    folder = package / "Editor/Tools~" / platform
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(tool, folder / f".{tool.name}")
+    (folder / f".{tool.name}").replace(folder / tool.name)
+    print(f"Staged {folder / tool.name} ({cpu}, {tool.stat().st_size:,} bytes)")
 PY

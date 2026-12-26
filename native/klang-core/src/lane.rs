@@ -5,12 +5,15 @@
 use crate::abi::*;
 use crate::clip::{ClipFeed, SAMPLE_LIMIT};
 use crate::dsp::{HalfBand, StereoSvf, SvfCoefficients, SvfKind};
+use crate::encoded::{Place, Reader};
 use crate::events::Outbox;
+use crate::live::Stage;
 use crate::mixer::{Mixer, apply_matrix, matrix, mix};
+use crate::parts::{Parts, Shape};
 use crate::resample::{Cursor, Resampler, Scratch};
 use crate::rt::{Block, QUANTUM, SILENCE, Stereo, at, limit};
 use crate::source::{Modal, Patch, Synth, strike_level};
-use crate::spatial_stage::{Curves, Listener, SpatialLane};
+use crate::spatial_stage::{Curves, Listener, Outlet, SpatialLane};
 use crate::store::Assets;
 use crate::stream::{StreamFeed, StreamPlan, apply_fade};
 use crate::voice::{Edge, NEVER, NEW_VOICE, Sound, Voice};
@@ -39,6 +42,7 @@ pub struct Context<'a> {
     pub room: Option<&'a KlangAcousticState>,
     /// Gain from each bus to the output.
     pub chain: &'a [f32; KLANG_MAX_BUSES as usize],
+    pub parts: &'a mut Parts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,11 +69,15 @@ pub(crate) struct Levels {
 /// Everything a voice needs to be heard.
 #[derive(Debug)]
 pub(crate) struct Lane {
+    /// Its place in the pool.
+    pub index: u16,
     pub owner: Owner,
     /// The voice at the moment it was detached, for tails.
     pub voice: Voice,
     pub fade: Option<Edge>,
     pub levels: Option<Levels>,
+    /// Modulation and HDR of this quantum.
+    pub shape: Shape,
     pub resampler: Resampler,
     pub low: StereoSvf,
     pub high: StereoSvf,
@@ -86,12 +94,14 @@ pub(crate) struct Lane {
 }
 
 impl Lane {
-    pub fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32, index: u16) -> Self {
         Self {
+            index,
             owner: Owner::Free,
             voice: NEW_VOICE,
             fade: None,
             levels: None,
+            shape: Shape::NEUTRAL,
             resampler: Resampler::default(),
             low: StereoSvf::default(),
             high: StereoSvf::default(),
@@ -109,6 +119,7 @@ impl Lane {
         self.owner = owner;
         self.fade = fade;
         self.levels = None;
+        self.shape = Shape::NEUTRAL;
         self.resampler.reset();
         self.filtering = [false; 2];
         self.space.reset();
@@ -193,7 +204,7 @@ fn sound(
     hits: Option<&mut [Hit; HITS]>,
     offset: usize,
     kit: &mut Kit,
-    cx: &Context<'_>,
+    cx: &mut Context<'_>,
 ) -> Option<(Stereo, usize)> {
     let now = cx.now;
     let mut audio = SILENCE;
@@ -205,14 +216,46 @@ fn sound(
     };
     match voice.sound {
         Sound::Clip => {
-            let clip = cx.assets.clips.get(voice.source)?;
+            let assets = cx.assets;
+            let clip = assets.clips.get(voice.source)?;
+            channels = clip.channels();
+            if let Some(encoded) = clip.encoded() {
+                let reader = Reader::Lane {
+                    lane: usize::from(lane.index),
+                    voice: voice.id,
+                };
+                let place = Place {
+                    cursor: &cursor,
+                    passes: voice.passes,
+                    wrapped: voice.wrapped,
+                    offset,
+                };
+                let media = cx.parts.media.get_mut();
+                let feed = media.and_then(|media| media.feed(reader, clip, encoded, &place));
+                let Some(feed) = feed else {
+                    // As for a stream that rests.
+                    lane.resampler.reset();
+                    return lane.levels.map(|_| (audio, channels));
+                };
+                lane.resampler.render(
+                    &feed,
+                    &cursor,
+                    &kit.half_band,
+                    &mut kit.scratch,
+                    &mut audio,
+                    offset,
+                );
+                if let Some(fade) = feed.fade {
+                    apply_fade(&mut audio, fade);
+                }
+                return Some((audio, channels));
+            }
             let feed = ClipFeed {
                 clip,
                 passes: voice.passes,
                 wrapped: voice.wrapped,
                 region: None,
             };
-            channels = clip.channels();
             lane.resampler.render(
                 &feed,
                 &cursor,
@@ -291,6 +334,16 @@ fn sound(
     Some((audio, channels))
 }
 
+/// `value` moved by an offset of the modulation, which keeps it within `low..=high`.
+#[inline(always)]
+fn moved(value: f32, by: f32, low: f32, high: f32) -> f32 {
+    if by == 0.0 {
+        value
+    } else {
+        limit(value + by, low, high)
+    }
+}
+
 /// One quantum of sound, from the source to the buses.
 pub(crate) fn render_lane(
     lane: &mut Lane,
@@ -313,10 +366,15 @@ pub(crate) fn render_lane(
     // Borrowed clips and renderers from outside may hold anything. The filters below must not.
     let wild = guard(audio.get_mut(..channels).unwrap_or_default());
     cx.mixer.sanitized += u64::from(wild);
+    cx.parts.lap(Stage::Sources);
+    let shape = lane.shape;
 
     // Filters. Each one glides in from and out to its own all-pass setting.
-    let low = voice.lowpass.value < LOWPASS_OFF.log2() - 1e-3;
-    let high = voice.highpass.value > HIGHPASS_OFF.log2() + 1e-3;
+    let (bottom, top) = (HIGHPASS_OFF.log2(), LOWPASS_OFF.log2());
+    let low_octave = moved(voice.lowpass.value, shape.lowpass, bottom + 1.0, top);
+    let high_octave = moved(voice.highpass.value, shape.highpass, bottom, top);
+    let low = low_octave < top - 1e-3;
+    let high = high_octave > bottom + 1e-3;
     let first = lane.levels.is_none();
     let aim = |on: bool, kind, octave: f32, filter: &mut StereoSvf, was: &mut bool| {
         if !on && !*was {
@@ -330,17 +388,11 @@ pub(crate) fn render_lane(
         Some(if on { setting } else { setting.through() })
     };
     let [low_was, high_was] = &mut lane.filtering;
-    let low = aim(
-        low,
-        SvfKind::LowPass,
-        voice.lowpass.value,
-        &mut lane.low,
-        low_was,
-    );
+    let low = aim(low, SvfKind::LowPass, low_octave, &mut lane.low, low_was);
     let high = aim(
         high,
         SvfKind::HighPass,
-        voice.highpass.value,
+        high_octave,
         &mut lane.high,
         high_was,
     );
@@ -358,8 +410,14 @@ pub(crate) fn render_lane(
     if lane.owner == Owner::Voice && lane.fade.is_some_and(|fade| fade.done(now)) {
         lane.fade = None;
     }
+    if shape.audio_rate
+        && let Some(modulation) = cx.parts.modulation.get_mut()
+    {
+        modulation.shape(voice.id, now, used);
+    }
+    cx.parts.lap(Stage::Filters);
 
-    let gain = voice.gain.value;
+    let gain = voice.gain.value * shape.gain;
     if voice.has(KLANG_VOICE_FLAG_EMIT_ENVELOPE) || voice.sound == Sound::Modal {
         let (mut energy, mut peak) = (0f32, 0f32);
         for channel in &*used {
@@ -386,17 +444,18 @@ pub(crate) fn render_lane(
         }
         Some(at) => (gain * (1.0 - at.blend), gain * at.blend * voice.near.value),
     };
+    let position = moved(voice.pan.value, shape.pan, -1.0, 1.0);
     let spread = if channels == 2 {
-        matrix(voice.width.value, voice.pan.value)
+        matrix(moved(voice.width.value, shape.width, 0.0, 2.0), position)
     } else {
-        let [left, right] = pan(voice.pan.value);
+        let [left, right] = pan(position);
         [left, 0.0, right, 0.0]
     };
     let to = Levels {
         flat: spread.map(|x| x * flat),
         space,
-        reverb: voice.reverb.value,
-        delay: voice.delay.value,
+        reverb: voice.reverb.value * shape.reverb,
+        delay: voice.delay.value * shape.delay,
     };
     let from = lane.levels.replace(to).unwrap_or(to);
     let mut out = SILENCE;
@@ -415,10 +474,27 @@ pub(crate) fn render_lane(
                 *l = 0.5 * (*l + *r);
             }
         }
-        let [mono, _] = &audio;
+        let [mono, _] = &mut audio;
         let mut direct = SILENCE;
-        lane.space
-            .process(mono, placement, &voice.echoes, &mut direct, &mut reflected);
+        let mut outlet = Outlet {
+            parts: cx.parts,
+            mixer: cx.mixer,
+            listener: cx.listener,
+            lane: usize::from(lane.index),
+            voice: voice.id,
+            bus: usize::from(voice.bus),
+            space: [from.space, to.space],
+            reverb: [from.reverb, to.reverb],
+            delay: [from.delay, to.delay],
+        };
+        lane.space.render(
+            mono,
+            placement,
+            &voice.echoes,
+            &mut direct,
+            &mut reflected,
+            &mut outlet,
+        );
         rings = lane.space.rings();
         mix(&mut out, &direct, [from.space, to.space]);
     } else {
@@ -448,6 +524,7 @@ pub(crate) fn render_lane(
         };
         lane.peak = loudest(&out).max(loudest(&reflected) * to.space);
     }
+    cx.parts.lap(Stage::Spatial);
 }
 
 /// Runs the filters that have a target.

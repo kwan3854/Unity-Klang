@@ -12,6 +12,8 @@
 
 use crate::abi::*;
 use crate::dsp::Fade;
+use crate::graph::Graph;
+use crate::parts::Features;
 use crate::rt::{QUANTUM, at, limit, quanta};
 
 const BUSES: usize = KLANG_MAX_BUSES as usize;
@@ -58,6 +60,25 @@ impl Target {
                 Some(Self::Engine { field })
             }
             _ => None,
+        }
+    }
+
+    /// Values the control thread accepts for it at the moment.
+    pub fn accepted(self, graph: &Graph, _features: &Features) -> (f32, f32) {
+        let kind = match self {
+            Self::Dsp { bus, slot, .. } => graph.kind(bus, slot),
+            _ => KLANG_DSP_NONE,
+        };
+        target_range(self, kind)
+    }
+
+    /// Whether there is anything at this address that could be moved now.
+    pub fn exists(self, graph: &Graph, _features: &Features) -> bool {
+        match self {
+            Self::Bus { bus, .. } => graph.is_active(bus as u32),
+            Self::Send { bus, to } => graph.has_send(bus, to),
+            Self::Dsp { bus, slot, .. } => graph.kind(bus, slot) != KLANG_DSP_NONE,
+            Self::Engine { .. } => true,
         }
     }
 

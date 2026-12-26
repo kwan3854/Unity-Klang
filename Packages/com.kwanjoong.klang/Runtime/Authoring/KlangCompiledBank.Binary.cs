@@ -13,7 +13,7 @@ namespace Klang.Authoring
     public sealed partial class KlangCompiledBank
     {
         /// <summary>Raise it with every change to a row struct or to the list in <see cref="Visit{T}"/>.</summary>
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
         private const uint Magic = 0x4B424C4Bu; // "KLBK"
         private const int HeaderBytes = 32, EntryBytes = 16;
 
@@ -47,6 +47,13 @@ namespace Klang.Authoring
             visitor.Table(ref _transitions);
             visitor.Table(ref _stingers);
             visitor.Table(ref _surfaces);
+            visitor.Table(ref _shuffles);
+            visitor.Table(ref _routes);
+            visitor.Table(ref _modulators);
+            visitor.Table(ref _parameters);
+            visitor.Table(ref _hdr);
+            visitor.Table(ref _polyphonyGroups);
+            visitor.Table(ref _media);
             visitor.Table(ref _links);
             visitor.Table(ref _ints);
             visitor.Table(ref _values);

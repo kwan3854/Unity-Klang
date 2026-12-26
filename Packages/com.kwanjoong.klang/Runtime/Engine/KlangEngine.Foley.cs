@@ -200,6 +200,7 @@ namespace Klang
 
             _voices[slot].Id = id;
             _voices[slot].Sent = mix;
+            OnVoiceStarted(slot);
             return KlangError.None;
         }
 

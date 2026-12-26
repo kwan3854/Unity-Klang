@@ -77,9 +77,11 @@ pub type KlangSynthId = u64;
 pub type KlangPcmStreamId = u64;
 pub type KlangMusicTrackId = u64;
 pub type KlangBusId = u32;
+/// Uses bits 0 to 47 only.
+pub type KlangInstanceId = u64;
 
 abi_consts! {
-    KLANG_ABI_VERSION = 0x00010000;
+    KLANG_ABI_VERSION = 0x00010001;
     KLANG_INVALID_ID = 0;
     KLANG_MAX_ENGINES = 8;
     KLANG_MAX_VIRTUAL_VOICES = 512;
@@ -324,6 +326,116 @@ abi_consts! {
     KLANG_END_INAUDIBLE = 2;
     KLANG_END_REPLACED = 3;
     KLANG_END_SOURCE_DESTROYED = 4;
+    // v1.1
+    KLANG_MAX_REAL_VOICES_1_1 = 256;
+    KLANG_MAX_SOUNDFIELD_ORDER = 2;
+    KLANG_MAX_SOUNDFIELD_CHANNELS = 9;
+    KLANG_MAX_HRTF_TAPS = 256;
+    KLANG_MAX_EVENTS = 4096;
+    KLANG_MAX_INSTANCES = 1024;
+    KLANG_MAX_LAYERS = 32;
+    KLANG_MAX_ROUTES = 32;
+    KLANG_MAX_RTPCS = 256;
+    KLANG_MAX_INSTANCE_RTPCS = 16;
+    KLANG_MAX_MODULATORS = 256;
+    KLANG_MAX_INSTANCE_MODULATORS = 8;
+    KLANG_MAX_CURVES = 256;
+    KLANG_CURVE_POINTS = 64;
+    KLANG_CURVE_LINEAR = 0x7FFFFFFF;
+    KLANG_MAX_POLYPHONY_GROUPS = 64;
+    KLANG_MAX_STREAMS = 32;
+    KLANG_MAX_PORTALS = 256;
+    KLANG_MAX_ROOMS = 128;
+    KLANG_MAX_PATH_PORTALS = 4;
+    KLANG_MAX_VOICE_PATHS = 2;
+    KLANG_CAP_SOUNDFIELD = 1 << 16;
+    KLANG_CAP_HRTF_TABLE = 1 << 17;
+    KLANG_CAP_EVENT_INSTANCES = 1 << 18;
+    KLANG_CAP_HDR = 1 << 19;
+    KLANG_CAP_ENCODED_CLIPS = 1 << 20;
+    KLANG_CAP_CODEC_VORBIS = 1 << 21;
+    KLANG_CAP_CODEC_OPUS = 1 << 22;
+    KLANG_CAP_MODULATION = 1 << 23;
+    KLANG_CAP_PORTALS = 1 << 24;
+    KLANG_CAP_SIMD_BATCH = 1 << 25;
+    KLANG_CAP_LIVE_TELEMETRY = 1 << 26;
+    KLANG_VOICE_FLAG_INSTANCE = 1 << 7;
+    KLANG_SPATIAL_SOUNDFIELD = 3;
+    KLANG_SPATIAL_HRTF_DIRECT = 4;
+    KLANG_DECODE_MAGLS = 0;
+    KLANG_DECODE_DUAL_BAND = 1;
+    KLANG_HRTF_FLAG_SYMMETRIC = 1 << 0;
+    KLANG_STEAL_REJECT = 0;
+    KLANG_STEAL_OLDEST = 1;
+    KLANG_STEAL_QUIETEST = 2;
+    KLANG_STEAL_FURTHEST = 3;
+    KLANG_SCOPE_GLOBAL = 0;
+    KLANG_SCOPE_EMITTER = 1;
+    KLANG_RULE_FLAG_CULL_LOOPS = 1 << 0;
+    KLANG_RULE_FLAG_KEEP_OPEN = 1 << 1;
+    KLANG_ADMIT_OK = 0;
+    KLANG_ADMIT_STOLE = 1;
+    KLANG_ADMIT_CULLED_DISTANCE = 2;
+    KLANG_ADMIT_CULLED_AUDIBILITY = 3;
+    KLANG_ADMIT_COOLDOWN = 4;
+    KLANG_ADMIT_POLYPHONY = 5;
+    KLANG_ADMIT_GROUP = 6;
+    KLANG_ADMIT_CAPACITY = 7;
+    KLANG_INSTANCE_FLAG_LOOP = 1 << 0;
+    KLANG_HDR_FLAG_ENABLE = 1 << 0;
+    KLANG_MOD_SOURCE_CONSTANT = 0;
+    KLANG_MOD_SOURCE_RTPC = 1;
+    KLANG_MOD_SOURCE_MODULATOR = 2;
+    KLANG_MOD_SOURCE_BUILTIN = 3;
+    KLANG_BUILTIN_DISTANCE_M = 0;
+    KLANG_BUILTIN_AZIMUTH_DEG = 1;
+    KLANG_BUILTIN_ELEVATION_DEG = 2;
+    KLANG_BUILTIN_SPEED_MPS = 3;
+    KLANG_BUILTIN_OCCLUSION = 4;
+    KLANG_BUILTIN_AGE_S = 5;
+    KLANG_MOD_GAIN_DB = 1;
+    KLANG_MOD_PITCH_SEMITONES = 2;
+    KLANG_MOD_LOWPASS_OCTAVES = 3;
+    KLANG_MOD_HIGHPASS_OCTAVES = 4;
+    KLANG_MOD_PAN = 5;
+    KLANG_MOD_WIDTH = 6;
+    KLANG_MOD_REVERB_SEND_DB = 7;
+    KLANG_MOD_DELAY_SEND_DB = 8;
+    KLANG_MOD_SPREAD_DEG = 9;
+    KLANG_MOD_HDR_LEVEL_DB = 10;
+    KLANG_MOD_WEIGHT = 11;
+    KLANG_RTPC_FLAG_INSTANCE = 1 << 0;
+    KLANG_MODULATOR_LFO = 1;
+    KLANG_MODULATOR_RANDOM = 2;
+    KLANG_MODULATOR_ENVELOPE = 3;
+    KLANG_LFO_SINE = 0;
+    KLANG_LFO_TRIANGLE = 1;
+    KLANG_LFO_SQUARE = 2;
+    KLANG_LFO_SAW = 3;
+    KLANG_LFO_SAMPLE_HOLD = 4;
+    KLANG_LFO_SMOOTH_RANDOM = 5;
+    KLANG_MODULATOR_FLAG_FREE_RUN = 1 << 0;
+    KLANG_MODULATOR_FLAG_AUDIO_RATE = 1 << 1;
+    KLANG_STORAGE_PCM_RAM = 0;
+    KLANG_STORAGE_ADPCM_RAM = 1;
+    KLANG_STORAGE_VORBIS_STREAM = 2;
+    KLANG_STORAGE_OPUS_STREAM = 3;
+    KLANG_ENCODED_FLAG_BORROW = 1 << 0;
+    KLANG_PATH_DIRECT = 0;
+    KLANG_PATH_PORTAL = 1;
+    KLANG_PATH_TRANSMISSION = 2;
+    KLANG_LIVE_FLAG_VOICES = 1 << 0;
+    KLANG_LIVE_FLAG_STAGES = 1 << 1;
+    KLANG_LIVE_FLAG_PATHS = 1 << 2;
+    KLANG_TARGET_RTPC = 5;
+    KLANG_TARGET_HDR = 6;
+    KLANG_HDR_P_WINDOW_TOP_DB = 0;
+    KLANG_HDR_P_WINDOW_SIZE_DB = 1;
+    KLANG_HDR_P_STRENGTH = 2;
+    KLANG_EVENT_INSTANCE_ENDED = 13;
+    KLANG_EVENT_CLIP_READY = 14;
+    KLANG_EVENT_STREAM_UNDERRUN = 15;
+    KLANG_END_STOLEN = 5;
 }
 
 abi_structs! {
@@ -671,4 +783,208 @@ abi_structs! {
         limiter_reduction_db: f32,
         reserved_f: [f32; 3],
     }
+    // v1.1
+    KlangSoundfieldConfig: 32 {
+        struct_size: u32,
+        order: u32,
+        decode_mode: u32,
+        taps: u32,
+        direct_voices: u32,
+        reflection_order: u32,
+        reflection_voices: u32,
+        reserved: u32,
+    }
+    KlangHrtfTableDesc: 32 {
+        struct_size: u32,
+        sample_rate: u32,
+        order: u32,
+        taps: u32,
+        flags: u32,
+        latency_frames: f32,
+        head_radius_m: f32,
+        reserved: u32,
+    }
+    KlangHdrConfig: 48 {
+        struct_size: u32,
+        flags: u32,
+        bus_mask: u32,
+        reserved: u32,
+        window_top_db: f32,
+        window_size_db: f32,
+        max_top_db: f32,
+        strength: f32,
+        attack_ms: f32,
+        hold_ms: f32,
+        release_db_per_s: f32,
+        knee_db: f32,
+    }
+    KlangEventRules: 64 {
+        struct_size: u32,
+        flags: u32,
+        max_polyphony: u32,
+        steal_policy: u32,
+        scope: u32,
+        group: u32,
+        priority: u32,
+        cooldown_ms: f32,
+        audibility_cull_db: f32,
+        max_distance_m: f32,
+        content_rms_db: f32,
+        hdr_level_db: f32,
+        steal_fade_ms: f32,
+        reserved: [u32; 3],
+    }
+    KlangInstanceDesc: 64 {
+        struct_size: u32,
+        event: u32,
+        emitter: u64,
+        user_data: u64,
+        source: u64,
+        source_kind: u32,
+        bus: KlangBusId,
+        gain: f32,
+        occlusion: f32,
+        flags: u32,
+        room: u32,
+        seed: u32,
+        reserved: u32,
+    }
+    KlangAdmission: 32 {
+        result: u32,
+        live: u32,
+        stolen: KlangInstanceId,
+        audibility_db: f32,
+        cooldown_left_ms: f32,
+        reserved: [u32; 2],
+    }
+    KlangModRoute: 32 {
+        source: u32,
+        target: u32,
+        layer_mask: u32,
+        curve: u32,
+        curve_min: f32,
+        curve_max: f32,
+        scale: f32,
+        offset: f32,
+    }
+    KlangRtpcDesc: 32 {
+        struct_size: u32,
+        flags: u32,
+        min_value: f32,
+        max_value: f32,
+        default_value: f32,
+        seek_up_per_s: f32,
+        seek_down_per_s: f32,
+        reserved: u32,
+    }
+    KlangModulatorDesc: 64 {
+        struct_size: u32,
+        kind: u32,
+        waveform: u32,
+        flags: u32,
+        rate_hz: f32,
+        depth: f32,
+        phase: f32,
+        pulse_width: f32,
+        delay_ms: f32,
+        attack_ms: f32,
+        hold_ms: f32,
+        decay_ms: f32,
+        sustain: f32,
+        release_ms: f32,
+        seed: u32,
+        reserved: u32,
+    }
+    KlangStreamingConfig: 32 {
+        struct_size: u32,
+        flags: u32,
+        max_streams: u32,
+        ring_frames: u32,
+        refill_frames: u32,
+        head_ms: f32,
+        reserved: [u32; 2],
+    }
+    KlangEncodedClipDesc: 64 {
+        struct_size: u32,
+        storage: u32,
+        flags: u32,
+        channels: u32,
+        sample_rate: u32,
+        rms_db: f32,
+        frame_count: u64,
+        loop_start_frame: u64,
+        loop_end_frame: u64,
+        user_data: u64,
+        reserved: [u32; 2],
+    }
+    KlangPortalDesc: 80 {
+        id: u32,
+        room_a: u32,
+        room_b: u32,
+        flags: u32,
+        center: [f32; 3],
+        right: [f32; 3],
+        up: [f32; 3],
+        half_width_m: f32,
+        half_height_m: f32,
+        openness: f32,
+        loss_db: [f32; 3],
+        reserved: u32,
+    }
+    KlangPathInfo: 104 {
+        kind: u32,
+        portal_count: u32,
+        portals: [u32; 4],
+        points: [f32; 12],
+        apparent_position: [f32; 3],
+        length_m: f32,
+        bend_deg: f32,
+        loss_db: [f32; 3],
+    }
+    KlangEngineStats: 136 {
+        struct_size: u32,
+        instances_live: u32,
+        instances_started: u64,
+        instances_culled: u64,
+        instances_cooldown: u64,
+        instances_rejected: u64,
+        instances_stolen: u64,
+        stream_underruns: u64,
+        stream_bytes_read: u64,
+        media_bytes: u64,
+        streams_active: u32,
+        direct_voices: u32,
+        soundfield_voices: u32,
+        soundfield_decodes: u32,
+        stream_fill_min: f32,
+        hdr_window_top_db: f32,
+        stage_us: [f32; 8],
+        portal_paths: u32,
+        reserved: u32,
+    }
+    KlangVoiceRecord: 72 {
+        voice: KlangVoiceId,
+        user_data: u64,
+        source: u64,
+        state: u32,
+        source_kind: u32,
+        bus: KlangBusId,
+        spatial: u32,
+        position: [f32; 3],
+        distance_m: f32,
+        audibility_db: f32,
+        hdr_gain_db: f32,
+        score: f32,
+        age_s: f32,
+    }
+}
+
+/// `KLANG_INSTANCE_VOICE` of the header: the `user_data` of a voice that belongs to an instance.
+pub const fn instance_voice(instance: KlangInstanceId, layer: u32) -> u64 {
+    instance | (layer as u64) << 56
+}
+
+/// `KLANG_MOD_SOURCE` of the header.
+pub const fn mod_source(kind: u32, index: u32) -> u32 {
+    kind << 24 | index
 }

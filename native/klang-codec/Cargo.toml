@@ -1,0 +1,27 @@
+[package]
+name = "klang-codec"
+description = "ADPCM, Vorbis and Opus for Unity-Klang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["codec-vorbis", "codec-opus"]
+codec-vorbis = ["dep:lewton", "dep:ogg"]
+codec-opus = ["dep:unsafe-libopus", "dep:ogg"]
+
+# Exact versions: these read untrusted files inside a game. All three are Rust, so a player needs no
+# C compiler on any platform.
+[dependencies]
+lewton = { workspace = true, optional = true }
+ogg = { workspace = true, optional = true }
+unsafe-libopus = { workspace = true, optional = true }
+
+[dev-dependencies]
+vorbis_rs.workspace = true
+
+[lints]
+workspace = true

@@ -8,15 +8,19 @@ pub use crate::control::Controller;
 use crate::dsp::SILENCE_DB;
 use crate::events::Outbox;
 use crate::graph::{Graph, Route};
+use crate::kernels::Kernels;
 use crate::lane::{Context, STEAL_MS, TICK};
+use crate::live::Stage;
 use crate::master::Master;
 use crate::mixer::{Mixer, Surroundings};
 use crate::music::MusicClock;
 use crate::music_player::Player;
+use crate::parts::{Extra, Parts, Place, parts};
 use crate::pool::{Links, Pool};
 use crate::rt::{FpGuard, QUANTUM, SILENCE, Stereo, at, microseconds_per_tick, sanitize, ticks};
 use crate::snapshots::{Params, Target};
 use crate::spatial_stage::{Curves, Listener};
+use crate::stats::AudioStats;
 use crate::store::{Assets, Kind, shelf};
 use crate::sync::{Consumer, MailboxReader, MailboxWriter, Producer, mailbox, mailbox_bank, ring};
 use crate::voice::{Status, Tagged};
@@ -32,8 +36,19 @@ const SNAPSHOTS: usize = KLANG_MAX_SNAPSHOTS as usize;
 /// Retired blocks looked at per quantum.
 const CHECKS: usize = 8;
 
-/// Bits of `klang_capabilities()` that this build implements.
-pub const CAPABILITIES: u32 = KLANG_CAP_RENDER
+/// Bits of `klang_capabilities()` that this build implements. Every feature of v1.1 raises its own.
+pub const CAPABILITIES: u32 = CORE
+    | crate::field::CAPABILITIES
+    | crate::instances::CAPABILITIES
+    | crate::hdr::CAPABILITIES
+    | crate::modulation::CAPABILITIES
+    | crate::encoded::CAPABILITIES
+    | crate::paths::CAPABILITIES
+    | crate::kernels::CAPABILITIES
+    | crate::live::CAPABILITIES;
+
+/// Those of v1.0.
+const CORE: u32 = KLANG_CAP_RENDER
     | KLANG_CAP_TEST_TONE
     | KLANG_CAP_MUSIC_CLOCK
     | KLANG_CAP_MASTER_LIMITER
@@ -115,6 +130,19 @@ pub(crate) enum Command {
     StopAll {
         fade_ms: f32,
     },
+    /// Fades a voice out and reports `reason`, for features that end voices on their own.
+    End {
+        voice: u64,
+        fade_ms: f32,
+        reason: u32,
+    },
+    /// A block for the audio half of a feature.
+    Seat {
+        place: Place,
+        cell: u8,
+    },
+    /// A message to the audio half of a feature.
+    Extra(Extra),
 }
 
 // The slab size promised in section 2: a whole voice command and a tag.
@@ -136,6 +164,9 @@ pub(crate) struct Published {
     pub music_busy: bool,
     /// Transitions received so far.
     pub transitions: u64,
+    /// Gain from each bus to the output, without effects.
+    pub chain: [f32; KLANG_MAX_BUSES as usize],
+    pub stats: AudioStats,
 }
 
 /// Acoustics of the listener's room.
@@ -171,12 +202,19 @@ pub fn default_config() -> KlangEngineConfig {
 pub fn validate(config: &KlangEngineConfig) -> KlangStatus {
     if config.struct_size as usize != size_of::<KlangEngineConfig>()
         || config.abi_version >> 16 != KLANG_ABI_VERSION >> 16
+        || config.abi_version > KLANG_ABI_VERSION
     {
         return KlangStatus::AbiMismatch;
     }
+    // A host of v1.0 was promised its own limit.
+    let real_voices = if config.abi_version & 0xFFFF == 0 {
+        KLANG_MAX_REAL_VOICES
+    } else {
+        KLANG_MAX_REAL_VOICES_1_1
+    };
     let valid = (22_050..=192_000).contains(&config.sample_rate)
         && config.flags & !KLANG_ENGINE_FLAG_TEST_TONE == 0
-        && (KLANG_MIN_REAL_VOICES..=KLANG_MAX_REAL_VOICES).contains(&config.max_real_voices)
+        && (KLANG_MIN_REAL_VOICES..=real_voices).contains(&config.max_real_voices)
         && (config.max_real_voices..=KLANG_MAX_VIRTUAL_VOICES).contains(&config.max_virtual_voices)
         && (1..=4096).contains(&config.max_clips)
         && config.max_pcm_streams <= MAX_PCM_STREAMS
@@ -245,6 +283,7 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
         continuous,
         board: Arc::clone(&board),
     };
+    let (features, parts) = parts(Kernels::detect());
     let renderer = Renderer {
         sample_rate: config.sample_rate,
         test_tone: config.flags & KLANG_ENGINE_FLAG_TEST_TONE != 0,
@@ -270,6 +309,7 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
             listener: Listener::default(),
             room: Room::default(),
             chain: [1.0; KLANG_MAX_BUSES as usize],
+            parts,
         },
         pool: Pool::new(
             config.sample_rate,
@@ -333,6 +373,7 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
             snapshots,
             graph,
         },
+        features,
     );
     Ok((controller, renderer))
 }
@@ -347,6 +388,7 @@ struct World {
     listener: Listener,
     room: Room,
     chain: [f32; KLANG_MAX_BUSES as usize],
+    parts: Parts,
 }
 
 impl World {
@@ -361,6 +403,7 @@ impl World {
             listener: &self.listener,
             room: self.room.state.as_ref(),
             chain: &self.chain,
+            parts: &mut self.parts,
         }
     }
 }
@@ -608,6 +651,16 @@ impl Renderer {
             Command::StopAll { fade_ms } => {
                 self.pool.stop_all(*fade_ms, &mut world.context(now));
             }
+            Command::End {
+                voice,
+                fade_ms,
+                reason,
+            } => {
+                let mut context = world.context(now);
+                self.pool.end(*voice, *fade_ms, *reason, &mut context);
+            }
+            Command::Seat { place, cell } => world.parts.install(*place, *cell),
+            Command::Extra(extra) => world.parts.apply(extra, now, &mut self.params),
         }
     }
 
@@ -680,11 +733,13 @@ impl Renderer {
         if now.is_multiple_of(TICK) {
             self.world.chain = self.world.mixer.chain_gains(&self.params);
         }
+        self.world.parts.begin(now, &self.params);
 
         self.world.mixer.begin();
         let mut context = self.world.context(now);
         self.player.render(&mut context);
         self.pool.render(&mut context);
+        self.world.parts.finish(now, &mut self.world.outbox);
         if self.test_tone {
             self.add_test_tone();
         }
@@ -694,9 +749,10 @@ impl Renderer {
             beat: self.player.beat(),
             room: self.world.room.state.as_ref(),
             room_changed: core::mem::take(&mut self.room_changed),
+            listener: &self.world.listener,
         };
-        let mixer = &mut self.world.mixer;
-        mixer.process(&self.params, &changes.dsp, &around);
+        let (mixer, parts) = (&mut self.world.mixer, &mut self.world.parts);
+        mixer.process(&self.params, &changes.dsp, &around, parts);
         if changes.engine {
             self.master.configure(&self.params);
         }
@@ -708,6 +764,7 @@ impl Renderer {
         let bad = sanitize(self.block.as_flattened_mut());
         self.snapshot.sanitized_samples += u64::from(bad);
         self.master.process(&self.params, &mut self.block);
+        self.world.parts.lap(Stage::Master);
         self.now = end;
         if self.now >= self.next_meter {
             self.report();
@@ -753,6 +810,7 @@ impl Renderer {
         let block_us = frames as f32 * 1e6 / self.sample_rate.max(1) as f32;
         let (real, silent) = self.pool.counts();
         let [momentary, short_term, integrated] = self.master.loudness();
+        self.world.parts.record(&self.pool, self.now);
         let snapshot = &mut self.snapshot;
         snapshot.sample_clock = self.now;
         snapshot.render_calls += 1;
@@ -780,7 +838,10 @@ impl Renderer {
             position: self.player.position(self.now, &self.world.assets),
             music_busy: self.player.busy(),
             transitions: self.player.transitions,
+            chain: self.world.chain,
+            stats: self.world.parts.stats,
         });
+        self.world.parts.stats.next_block();
         self.sample_clock.store(self.now, Ordering::Release);
     }
 }

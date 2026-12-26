@@ -1,0 +1,19 @@
+{
+  "name": "Klang.LiveLink",
+  "rootNamespace": "Klang.LiveLink",
+  "references": [
+    "Klang.Runtime",
+    "Unity.Collections"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

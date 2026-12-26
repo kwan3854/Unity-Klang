@@ -23,6 +23,8 @@ namespace Klang.Authoring
         /// <summary>The nodes that can be reached from the root, root first.</summary>
         public KlangSlice Nodes;
         public KlangSlice Rtpcs;
+        /// <summary>Modulators on the event and its nodes.</summary>
+        public KlangSlice Routes;
         /// <summary>Row in Attenuations, or -1 for the native default.</summary>
         public int Attenuation;
         public KlangBusKind Bus;
@@ -33,9 +35,19 @@ namespace Klang.Authoring
         public int Priority, MaxInstances;
         public float ReverbSend, CooldownSeconds;
         public float GainDbMin, GainDbMax, PitchSemitonesMin, PitchSemitonesMax;
+        /// <summary>One-shots predicted below this level do not start; -144 is off.</summary>
+        public float AudibilityCullDb;
+        /// <summary>One-shots further away do not start; 0 is off.</summary>
+        public float MaxDistance;
+        public float HdrLevelDb;
+        /// <summary>1 counts MaxInstances and the cooldown per emitter.</summary>
+        public int LimitPerEmitter;
+        /// <summary>Id of a row in PolyphonyGroups, 0 for none.</summary>
+        public int PolyphonyGroup;
+        public int Reserved;
     }
 
-    public enum KlangCompiledNodeKind { Sample = 0, Random = 1, Sequence = 2, Switch = 3, Blend = 4, Timeline = 5, ModalSynth = 6, ContinuousSynth = 7 }
+    public enum KlangCompiledNodeKind { Sample = 0, Random = 1, Sequence = 2, Switch = 3, Blend = 4, Timeline = 5, ModalSynth = 6, ContinuousSynth = 7, Shuffle = 8 }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangCompiledNode
@@ -43,7 +55,7 @@ namespace Klang.Authoring
         /// <summary>The id from the asset, for telemetry and Klang Studio.</summary>
         public int SourceId;
         public KlangCompiledNodeKind Kind;
-        /// <summary>Row in the table of this kind: Samples, Randoms, Sequences, Switches, Blends, Timelines, Modals or Continuous.</summary>
+        /// <summary>Row in the table of this kind: Samples, Randoms, Sequences, Switches, Blends, Timelines, Modals, Continuous or Shuffles.</summary>
         public int Payload;
         public float Gain;
         /// <summary>Rows in Links; each link is a row in Nodes.</summary>
@@ -87,7 +99,13 @@ namespace Klang.Authoring
         public KlangRtpcId Parameter;
         /// <summary>Rows in Values, one position per child, rising.</summary>
         public KlangSlice Positions;
+        /// <summary>1 crossfades in a straight line, 0 at equal power.</summary>
+        public int Linear;
+        public int Reserved;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledShuffle { public int NoRepeat, SharedByAllEmitters; }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangCompiledTimeline
@@ -130,6 +148,42 @@ namespace Klang.Authoring
         /// <summary>Which block of 64 points in CurvePoints.</summary>
         public int Table;
         public float Min, Max, SmoothingSeconds;
+    }
+
+    /// <summary>What a modulator moves. The curves of game parameters are in Rtpcs.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledRoute
+    {
+        /// <summary>Row in Modulators.</summary>
+        public int Modulator;
+        public KlangRtpcCurve.Target Target;
+        public byte Reserved0, Reserved1, Reserved2;
+        /// <summary>Row in Nodes, or -1 for the whole event.</summary>
+        public int Node;
+        public float Amount;
+    }
+
+    /// <summary>The authored part of <c>KlangModulatorDesc</c>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledModulator
+    {
+        public KlangId Id;
+        public KlangModulatorSO.Kind Kind;
+        public KlangModulatorSO.Wave Wave;
+        public byte FreeRun, AudioRate;
+        public float RateHz, Depth, Phase, PulseWidth;
+        public float DelayMs, AttackMs, HoldMs, DecayMs, Sustain, ReleaseMs;
+        public int Reserved;
+    }
+
+    /// <summary>The definition of a game parameter.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledParameter
+    {
+        public KlangRtpcId Id;
+        public float Min, Max, Default, SeekUpPerSecond, SeekDownPerSecond;
+        /// <summary>1 when each sound has its own value.</summary>
+        public int PerInstance;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -178,6 +232,22 @@ namespace Klang.Authoring
         public int Priority;
         public float FadeInSeconds, FadeOutSeconds;
         public int Reserved;
+    }
+
+    /// <summary>The HDR window. A bank has one row, or none for the defaults of the library.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledHdr
+    {
+        public int Enabled;
+        public float WindowTopDb, WindowSizeDb, MaxTopDb, Strength, AttackMs, HoldMs, ReleaseDbPerSecond, KneeDb;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KlangCompiledPolyphonyGroup
+    {
+        public int Id, MaxInstances;
+        public KlangEventSO.Steal Steal;
+        public byte Reserved0, Reserved1, Reserved2;
     }
 
     /// <summary>Levels stay in dB and the cutoff in Hz, because snapshots blend in those units.</summary>

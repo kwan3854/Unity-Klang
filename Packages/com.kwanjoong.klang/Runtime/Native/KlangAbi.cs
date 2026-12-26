@@ -1,13 +1,13 @@
 #nullable enable
 
-// Constants of klang.h v1.0 under their C names, so either side can be found with one search.
+// Constants of klang.h under their C names, so either side can be found with one search. KlangAbi.V11.cs has those of v1.1.
 // KlangEngineLifecycleTests reads the header and fails when a name or value differs.
 
 namespace Klang.Native
 {
-    internal static class KlangAbi
+    internal static partial class KlangAbi
     {
-        internal const uint KLANG_ABI_VERSION = 0x00010000; // major << 16 | minor
+        internal const uint KLANG_ABI_VERSION = 0x00010001; // major << 16 | minor
         internal const uint KLANG_INVALID_ID = 0;
         internal const uint KLANG_MAX_ENGINES = 8;
         internal const uint KLANG_MAX_VIRTUAL_VOICES = 512;
