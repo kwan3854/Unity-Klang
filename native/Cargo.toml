@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = [
+    "klang-core",
+    "klang-ffi",
+    "klang-bench",
+    # Phase 1 merge adds "klang-synth", "klang-spatial"
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/kwan3854/Unity-Klang"
+publish = false
+
+[workspace.dependencies]
+klang-core = { path = "klang-core" }
+klang-ffi = { path = "klang-ffi" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+# The render path must be total. These catch the obvious cases; the `verify-no-panic` link check
+# in klang-ffi proves the rest on optimised code.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
