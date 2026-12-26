@@ -62,12 +62,17 @@ impl Rig {
     }
 
     fn soundfield(&mut self, edit: impl FnOnce(&mut KlangSoundfieldConfig)) {
+        self.try_soundfield(edit).unwrap();
+    }
+
+    fn try_soundfield(
+        &mut self,
+        edit: impl FnOnce(&mut KlangSoundfieldConfig),
+    ) -> Result<(), KlangStatus> {
         let mut config = defaults::soundfield();
         edit(&mut config);
-        let sent = self
-            .control
-            .feature(|features, desk| features.field.configure(&config, desk));
-        sent.unwrap();
+        self.control
+            .feature(|features, desk| features.field.configure(&config, desk))
     }
 
     fn head(&mut self, table: Option<(&KlangHrtfTableDesc, &[f32])>) -> Result<(), KlangStatus> {
@@ -793,9 +798,10 @@ fn memory_comes_on_first_use_and_goes_again() {
     rig.run(4);
     let mut most = 0;
     let mut watch = |rig: &mut Rig, blocks: usize| {
+        most = most.max(rig.bytes() - base - with_clip);
         for _ in 0..blocks {
-            most = most.max(rig.bytes() - base - with_clip);
             rig.run(1);
+            most = most.max(rig.bytes() - base - with_clip);
         }
         rig.bytes() - base - with_clip
     };
@@ -821,6 +827,23 @@ fn memory_comes_on_first_use_and_goes_again() {
         rig.head(Some((&desc, &zeros))).unwrap();
         watch(&mut rig, 20);
     }
+    // Heads that come faster than the audio thread can take them.
+    let mut refused = 0;
+    for _ in 0..8 {
+        let sent = rig.head(Some((&desc, &zeros)));
+        refused += u32::from(sent == Err(KlangStatus::CommandRingFull));
+        watch(&mut rig, 0);
+    }
+    assert!((1..8).contains(&refused), "{refused}");
+    watch(&mut rig, 20);
+    rig.head(Some((&desc, &zeros))).unwrap();
+    watch(&mut rig, 20);
+    // Off, and on again with the longest filters and a head at once.
+    rig.soundfield(|config| config.order = 0);
+    watch(&mut rig, 60);
+    rig.soundfield(|config| config.taps = 256);
+    rig.head(Some((&desc, &zeros))).unwrap();
+    watch(&mut rig, 20);
     rig.soundfield(|config| config.order = 0);
     watch(&mut rig, 60);
     let left = rig.bytes() - base - with_clip;
@@ -830,8 +853,55 @@ fn memory_comes_on_first_use_and_goes_again() {
     );
     assert!(most <= BUDGET, "{most}");
     // What the control thread keeps, among it the last configuration.
-    assert!(left < 1_536, "{left}");
+    assert!(left < 256, "{left}");
     assert_eq!(rig.heap, 0);
+}
+
+/// The limit of the memory is for heads in a row, not for one change at a time: that always works, at
+/// any sample rate and with the largest heads.
+#[test]
+fn a_single_change_of_head_does_not_have_to_wait() {
+    for rate in [44_100, 48_000, 96_000, 192_000] {
+        let mut rig = Rig::with(|config| config.sample_rate = rate);
+        let zeros = vec![0.0; 2 * 9 * 256];
+        let head = |rig: &mut Rig, order: u32| {
+            let desc = KlangHrtfTableDesc {
+                struct_size: size_of::<KlangHrtfTableDesc>() as u32,
+                sample_rate: rate,
+                order,
+                taps: 256,
+                flags: 0,
+                latency_frames: 40.0,
+                head_radius_m: 0.09,
+                reserved: 0,
+            };
+            let count = 2 * (order as usize + 1).pow(2) * 256;
+            rig.head(Some((&desc, &zeros[..count])))
+        };
+        for taps in [128, 256] {
+            for order in [2, 1, 2, 0, 1, 0, 2] {
+                // As `KlangEngine.SetSoundfield` does it for a measured head.
+                let sent = rig.try_soundfield(|config| (config.order, config.taps) = (order, taps));
+                assert_eq!(sent, Ok(()), "{rate} Hz, {taps} taps, order {order}");
+                if order > 0 {
+                    let sent = head(&mut rig, order);
+                    assert_eq!(
+                        sent,
+                        Ok(()),
+                        "{rate} Hz, {taps} taps, head of order {order}"
+                    );
+                }
+                rig.run(40);
+            }
+            rig.head(None).unwrap();
+            rig.run(40);
+            for taps in [64, 256, 128, 256] {
+                rig.soundfield(|config| config.taps = taps);
+                rig.run(40);
+            }
+        }
+        assert_eq!(rig.heap, 0);
+    }
 }
 
 /// Rendering never reaches the allocator, whatever a host does to the field.
@@ -871,17 +941,21 @@ fn the_audio_thread_does_not_allocate() {
         voices.push((voice, place, mode));
     }
     let mut report = Vec::new();
+    let mut refused = 0;
     for turn in 0..160 {
+        let mut sent = Ok(());
         match turn % 16 {
-            0 => rig.soundfield(|config| config.reflection_voices = 20),
-            3 => rig.soundfield(|config| config.order = 1),
+            0 => sent = rig.try_soundfield(|config| config.reflection_voices = 20),
+            3 => sent = rig.try_soundfield(|config| config.order = 1),
             5 => rig.listen(1, 20.0),
-            6 => rig.soundfield(|config| {
-                config.direct_voices = 3;
-                config.taps = 256;
-            }),
+            6 => {
+                sent = rig.try_soundfield(|config| {
+                    config.direct_voices = 3;
+                    config.taps = 256;
+                });
+            }
             8 => rig.listen(0, -70.0),
-            9 => rig.soundfield(|config| config.reflection_order = 0),
+            9 => sent = rig.try_soundfield(|config| config.reflection_order = 0),
             11 => {
                 let eq = defaults::dsp(KLANG_DSP_EQ4).unwrap();
                 rig.control.set_bus_dsp(KLANG_BUS_SFX, 1, &eq).unwrap();
@@ -893,8 +967,16 @@ fn the_audio_thread_does_not_allocate() {
                 };
                 rig.control.set_bus_dsp(KLANG_BUS_SFX, 1, &none).unwrap();
             }
-            14 => rig.soundfield(|config| config.order = 0),
+            14 => sent = rig.try_soundfield(|config| config.order = 0),
             _ => {}
+        }
+        // These come faster than heads fade, so there is not always room for another one.
+        match sent {
+            Ok(()) => {}
+            Err(status) => {
+                assert_eq!(status, KlangStatus::CommandRingFull);
+                refused += 1;
+            }
         }
         for (voice, place, mode) in &voices {
             let step = noise.next() * 0.2;
@@ -907,10 +989,12 @@ fn the_audio_thread_does_not_allocate() {
     }
     let report = AudioReport::measure(&report, RATE as u32);
     println!(
-        "      hostile session: {} heap operations, {} samples not finite, true peak {:.2} dB",
+        "      hostile session: {} heap operations, {} samples not finite, true peak {:.2} dB; \
+         {refused} of 50 changes had to wait",
         rig.heap, report.non_finite, report.true_peak_db
     );
     assert_eq!((rig.heap, report.non_finite), (0, 0));
+    assert!(refused < 25);
     assert!(report.rms_db > -60.0 && report.true_peak_db <= -0.29);
 }
 

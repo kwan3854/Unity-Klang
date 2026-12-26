@@ -134,8 +134,10 @@ impl Drop for Counted {
 
 // ---- Audio thread: lanes ------------------------------------------------------------------------
 
-/// Where one lane is on its way between v0.1 and the field. Times are counted in quanta.
+/// Where one lane is on its way between v0.1 and the field. Times are counted in quanta. Packed, or
+/// the 8 bytes of the voice would align it to 8 and leave a gap in each.
 #[derive(Clone, Copy, Debug)]
+#[repr(Rust, packed(4))]
 struct Lane {
     voice: KlangVoiceId,
     /// Gains per channel at the end of the last quantum.
@@ -175,7 +177,7 @@ struct Lane {
 }
 
 /// There is one for every voice and tail, and the budget has room for this much.
-const _: () = assert!(size_of::<Lane>() <= 96);
+const _: () = assert!(size_of::<Lane>() <= 92);
 
 const NEVER: u32 = u32::MAX;
 
@@ -304,18 +306,20 @@ struct State {
 }
 
 impl State {
+    fn bytes(lanes: usize, depth: usize) -> usize {
+        size_of::<Self>()
+            + BUSES * (size_of::<Sums>() + depth * size_of::<Frames>())
+            + lanes * size_of::<Lane>()
+    }
+
     fn new(shared: &Arc<Shared>, lanes: usize, depth: usize) -> Box<Self> {
-        let sums = vec![Sums::SILENCE; BUSES].into_boxed_slice();
-        let past = vec![Frames::SILENCE; BUSES * depth].into_boxed_slice();
-        let lanes = vec![NOBODY; lanes].into_boxed_slice();
-        let bytes =
-            size_of::<Self>() + size_of_val(&*sums) + size_of_val(&*past) + size_of_val(&*lanes);
+        let bytes = Self::bytes(lanes, depth);
         Box::new(Self {
-            sums,
-            past,
+            sums: vec![Sums::SILENCE; BUSES].into_boxed_slice(),
+            past: vec![Frames::SILENCE; BUSES * depth].into_boxed_slice(),
             depth,
             buses: [Meadow::default(); BUSES],
-            lanes,
+            lanes: vec![NOBODY; lanes].into_boxed_slice(),
             turns: None,
             clock: 0,
             busy: 0,
@@ -350,19 +354,19 @@ struct Head {
 }
 
 impl Head {
-    fn new(shared: &Arc<Shared>, table: HrtfTable) -> Self {
+    fn new(shared: &Arc<Shared>, table: HrtfTable, brief: bool) -> Box<Self> {
         let mut bytes = table.heap_bytes();
-        // Order 1 is as fast without.
-        let memory = (table.order() > 1)
+        // Order 1 is as fast without, and a head that will not stay does not need it.
+        let memory = (table.order() > 1 && !brief)
             .then(|| Memory::new(table.blocks()))
             .filter(|memory| bytes + memory.heap_bytes() <= HEAD_BYTES);
         bytes += memory.as_ref().map_or(0, Memory::heap_bytes);
-        Self {
+        Box::new(Self {
             table,
             memory,
             owner: (BUSES, 0),
-            _bytes: Counted::new(shared, bytes),
-        }
+            _bytes: Counted::new(shared, size_of::<Self>() + bytes),
+        })
     }
 }
 
@@ -379,7 +383,7 @@ pub struct Field {
     fade: u8,
     patience: u32,
     /// `None` on the way here if the one of the predecessor stays.
-    head: Option<Head>,
+    head: Option<Box<Head>>,
     state: Option<Box<State>>,
     /// The predecessor, whose head fades out. A field that is off keeps it to give the memory back.
     old: Option<Box<Field>>,
@@ -476,7 +480,7 @@ impl Field {
     /// Head that is fading out.
     fn leaving(&self) -> Option<&Head> {
         let old = self.old.as_deref().filter(|_| self.faded < self.fade)?;
-        old.head.as_ref()
+        old.head.as_deref()
     }
 
     /// Share of the new head at the start and at the end of this quantum.
@@ -489,7 +493,7 @@ impl Field {
     #[inline]
     fn channels(&self) -> usize {
         let order = |head: Option<&Head>| head.map_or(0, |head| head.table.order());
-        let order = order(self.head.as_ref()).max(order(self.leaving()));
+        let order = order(self.head.as_deref()).max(order(self.leaving()));
         soundfield::channels(order).min(CHANNELS)
     }
 
@@ -809,7 +813,7 @@ impl Field {
             memory,
             owner,
             ..
-        }) = &mut self.head
+        }) = self.head.as_deref_mut()
         else {
             return;
         };
@@ -1120,20 +1124,32 @@ impl Soundfield {
         self.detail.as_ref().map_or(0, |detail| detail.config.order)
     }
 
-    /// Sends a new configuration, with a new head if there is one.
+    /// Sends a new configuration, with a new head if there is one. Two heads fit into the memory of a
+    /// field, the one in use and the next. More have to wait until the audio thread has let go of the
+    /// first, as they would if the ring was full.
     fn send(
         supply: &mut Supply<Field>,
         detail: &mut Detail,
         config: &KlangSoundfieldConfig,
         table: Option<HrtfTable>,
+        brief: bool,
         desk: &mut Desk<'_>,
     ) -> Outcome {
+        supply.collect();
         let rate = desk.config.sample_rate;
+        let (lanes, depth) = ((desk.config.max_real_voices + TAILS) as usize, depth(rate));
         let mut field = Field::new(&detail.shared, rate, config.order, Tuning::of(config));
-        field.head = table.map(|table| Head::new(&detail.shared, table));
+        field.head = table.map(|table| Head::new(&detail.shared, table, brief));
         if config.order > 0 && !detail.lent {
-            let lanes = desk.config.max_real_voices + TAILS;
-            field.state = Some(State::new(&detail.shared, lanes as usize, depth(rate)));
+            field.state = Some(State::new(&detail.shared, lanes, depth));
+        }
+        // Filters are as long in time at every sample rate.
+        let head = HEAD_BYTES * (depth * QUANTUM).div_ceil(KLANG_MAX_HRTF_TAPS as usize);
+        // A field that is off is still there while two others change places.
+        let most =
+            State::bytes(lanes, depth) + 2 * (head + size_of::<Head>()) + 3 * size_of::<Field>();
+        if field.head.is_some() && detail.shared.bytes.load(Ordering::Relaxed) > most {
+            return Err(KlangStatus::CommandRingFull);
         }
         detail.shared.idle.store(false, Ordering::Release);
         desk.install(supply, Place::Field, Box::new(field), [])?;
@@ -1164,7 +1180,7 @@ impl Soundfield {
         });
         let was = detail.config;
         if config.order == 0 {
-            Self::send(&mut self.supply, detail, config, None, desk)?;
+            Self::send(&mut self.supply, detail, config, None, false, desk)?;
             (detail.custom, detail.latency) = (false, 0);
             return Ok(());
         }
@@ -1176,7 +1192,9 @@ impl Soundfield {
         }
         let rate = desk.config.sample_rate;
         let table = built_in(config, rate, radius)?;
-        Self::send(&mut self.supply, detail, config, Some(table), desk)?;
+        // Who has a head of their own sends it again for the other order.
+        let brief = detail.custom;
+        Self::send(&mut self.supply, detail, config, Some(table), brief, desk)?;
         detail.custom = false;
         detail.latency = common_delay(rate);
         (detail.radius, detail.seen) = (radius, radius);
@@ -1203,7 +1221,7 @@ impl Soundfield {
             if let Some(detail) = detail.filter(|detail| detail.custom) {
                 let config = detail.config;
                 let table = built_in(&config, rate, radius)?;
-                Self::send(&mut self.supply, detail, &config, Some(table), desk)?;
+                Self::send(&mut self.supply, detail, &config, Some(table), false, desk)?;
                 (detail.custom, detail.latency) = (false, common_delay(rate));
                 (detail.radius, detail.seen) = (radius, radius);
             }
@@ -1225,7 +1243,7 @@ impl Soundfield {
         );
         let table = table.ok_or(KlangStatus::InvalidArgument)?;
         let config = detail.config;
-        Self::send(&mut self.supply, detail, &config, Some(table), desk)?;
+        Self::send(&mut self.supply, detail, &config, Some(table), false, desk)?;
         detail.custom = true;
         detail.latency = desc.latency_frames.round() as u32;
         Ok(())
@@ -1260,7 +1278,7 @@ impl Soundfield {
         if !detail.custom && rests && (radius - detail.radius).abs() > 1e-3 {
             let config = detail.config;
             if let Ok(table) = built_in(&config, desk.config.sample_rate, radius) {
-                let sent = Self::send(&mut self.supply, detail, &config, Some(table), desk);
+                let sent = Self::send(&mut self.supply, detail, &config, Some(table), false, desk);
                 if sent.is_err() {
                     return;
                 }
