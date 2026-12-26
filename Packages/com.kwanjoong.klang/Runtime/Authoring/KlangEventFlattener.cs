@@ -64,6 +64,8 @@ namespace Klang.Authoring
                 ReverbSend = KlangUnits.Gain(asset.reverbSendDb), CooldownSeconds = asset.cooldownSeconds,
                 GainDbMin = Math.Min(asset.gainDb.min, asset.gainDb.max), GainDbMax = Math.Max(asset.gainDb.min, asset.gainDb.max),
                 PitchSemitonesMin = Math.Min(asset.pitchSemitones.min, asset.pitchSemitones.max), PitchSemitonesMax = Math.Max(asset.pitchSemitones.min, asset.pitchSemitones.max),
+                AudibilityCullDb = asset.audibilityCullDb, MaxDistance = asset.maxDistance, HdrLevelDb = asset.hdrLevelDb,
+                LimitPerEmitter = Flag(asset.limitPerEmitter), PolyphonyGroup = asset.polyphonyGroup,
             };
         }
 
@@ -145,7 +147,7 @@ namespace Klang.Authoring
                     foreach (int i in order) _tables.Values.Add(blend.positions[i]);
                     return (KlangCompiledNodeKind.Blend, Add(_blends, new KlangCompiledBlend
                     {
-                        Parameter = KlangRtpcId.From(blend.parameter), Positions = KlangTableBuilder.Slice(firstPosition, _tables.Values.Count),
+                        Parameter = KlangRtpcId.From(blend.parameter), Positions = KlangTableBuilder.Slice(firstPosition, _tables.Values.Count), Linear = Flag(blend.linear),
                     }));
                 case KlangTimelineNode timeline:
                     int firstClip = _timelineClips.Count;

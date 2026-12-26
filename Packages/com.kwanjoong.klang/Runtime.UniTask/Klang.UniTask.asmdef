@@ -1,0 +1,25 @@
+{
+  "name": "Klang.UniTask",
+  "rootNamespace": "Klang",
+  "references": [
+    "Klang.Runtime",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "KLANG_UNITASK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "2.5.0",
+      "define": "KLANG_UNITASK"
+    }
+  ],
+  "noEngineReferences": false
+}

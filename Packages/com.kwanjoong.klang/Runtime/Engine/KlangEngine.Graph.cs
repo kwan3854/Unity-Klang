@@ -168,6 +168,7 @@ namespace Klang
             voice.Id = id;
             voice.Endless = double.IsInfinity(seconds);
             if (instance.HasObstruction) instance.AcousticsDirty = true;
+            OnVoiceStarted(slot);
             start.Voices++;
             return seconds;
         }

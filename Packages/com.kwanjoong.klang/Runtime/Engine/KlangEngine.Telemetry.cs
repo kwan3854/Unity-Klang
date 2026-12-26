@@ -67,6 +67,10 @@ namespace Klang
                         case KlangAbi.KLANG_EVENT_MUSIC_BEAT:
                             Raise(Beat, e);
                             break;
+                        case KlangAbi.KLANG_EVENT_INSTANCE_ENDED: OnInstanceEnded(e); break;
+                        case KlangAbi.KLANG_EVENT_CLIP_READY: OnClipReady(e); break;
+                        case KlangAbi.KLANG_EVENT_CLIP_RELEASED: OnClipReleased(e); break;
+                        case KlangAbi.KLANG_EVENT_STREAM_UNDERRUN: OnStreamUnderrun(e); break;
                     }
 
                     if (_engine == 0UL) return; // a handler disposed the engine

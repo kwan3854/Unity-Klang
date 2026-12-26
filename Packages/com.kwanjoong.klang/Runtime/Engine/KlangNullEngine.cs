@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Klang
 {
     /// <summary>What callers get while no engine runs, so nobody has to check for null.</summary>
-    internal sealed class KlangNullEngine : IKlangEngine, IKlangFoley, IKlangMixer, IKlangMusic, IKlangVoiceChat, IKlangTelemetry
+    internal sealed class KlangNullEngine : IKlangEngine, IKlangFoley, IKlangMixer, IKlangHdr, IKlangPortals, IKlangMusic, IKlangVoiceChat, IKlangTelemetry
     {
         internal static readonly KlangNullEngine Instance = new KlangNullEngine();
         private const KlangError Off = KlangError.EngineNotRunning;
@@ -31,6 +31,16 @@ namespace Klang
         public KlangResult SetBusMute(KlangBusKind bus, bool muted) => Off;
         public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = 0.5f) => Off;
         public bool TryReadMeter(KlangBusKind bus, out KlangBusMeter meter) { meter = default; return false; }
+
+        public KlangResult SetHdr(in KlangHdrSettings settings) => Off;
+        public bool TryReadHdr(out float windowTopDb, out float windowBottomDb) { windowTopDb = windowBottomDb = 0f; return false; }
+
+        public KlangResult SetPortal(in KlangPortalState portal) => Off;
+        public KlangResult SetPortalOpenness(int portal, float openness) => Off;
+        public KlangResult RemovePortal(int portal) => Off;
+        public KlangResult SetRoom(KlangHandle handle, int room) => Off;
+        public KlangResult SetListenerRoom(int room) => Off;
+        public int CopyPath(KlangHandle handle, int path, Span<Vector3> points) => 0;
 
         public KlangResult<KlangHandle> PlayTrack(KlangId track, KlangQuantize at = KlangQuantize.Immediate) => Off;
         public KlangResult TransitionTo(KlangId segment, KlangQuantize at = KlangQuantize.NextBar) => Off;

@@ -6,7 +6,7 @@ namespace Klang.Native
     /// What <see cref="KlangEngine"/> needs from the ABI. Two implementations: the native library, and a silent one that
     /// keeps handles and time working on a machine where the library was never built. Statuses are raw KlangStatus values.
     /// </summary>
-    internal abstract unsafe class KlangBackend
+    internal abstract unsafe partial class KlangBackend
     {
         internal abstract bool IsSilent { get; }
         /// <summary><see cref="KlangError.None"/> when engines can be created.</summary>

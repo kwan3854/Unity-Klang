@@ -45,6 +45,7 @@ namespace Klang.Authoring
     {
         public string parameter = "Velocity";
         [Tooltip("Parameter position of each child; neighbours crossfade at equal power")] public List<float> positions = new List<float>();
+        [Tooltip("Crossfade in a straight line: for loops of the same recording, which add up at full level")] public bool linear;
     }
 
     [Serializable] public sealed class KlangTimelineNode : KlangNode

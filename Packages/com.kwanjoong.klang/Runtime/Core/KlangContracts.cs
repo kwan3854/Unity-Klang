@@ -49,6 +49,8 @@ namespace Klang
         VoiceLimitReached = 52,
         PolyphonyLimitReached = 53,
         CooldownActive = 54,
+        /// <summary>Too quiet or too far away to be worth a voice.</summary>
+        Culled = 55,
 
         // 70-89: capacity
         CommandQueueFull = 70,

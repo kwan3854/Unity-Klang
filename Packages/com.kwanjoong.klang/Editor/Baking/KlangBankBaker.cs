@@ -50,11 +50,13 @@ namespace Klang.Editor.Baking
 
             KlangResult<KlangCompiledBank> compiled = KlangBankCompiler.Compile(bank);
             if (compiled.IsError) return compiled.Error;
+            folder = string.IsNullOrEmpty(folder) ? DefaultFolder : folder!;
+            KlangError media = KlangMediaBaker.Bake(bank, compiled.Value, folder, report);
+            if (media != KlangError.None) return media;
             byte[] binary = compiled.Value.ToBytes();
             string binaryHash = Hash(binary), sourceHash = SourceHash(sources);
             string manifest = Manifest(bank, sources, compiled.Value, binary.Length, binaryHash, sourceHash);
 
-            folder = string.IsNullOrEmpty(folder) ? DefaultFolder : folder!;
             string name = Path.Combine(folder, FileName(bank.Id));
             try
             {

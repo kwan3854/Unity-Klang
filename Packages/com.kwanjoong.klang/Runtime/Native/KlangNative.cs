@@ -5,12 +5,12 @@ using System.Security;
 namespace Klang.Native
 {
     /// <summary>
-    /// The whole C ABI of klang.h: 52 functions, in header order. Read every status with <see cref="KlangResult.FromNative"/>.
+    /// The C ABI of klang.h in header order: 52 functions of v1.0 here, 27 of v1.1 in KlangNative.V11.cs. Read every status with <see cref="KlangResult.FromNative"/>.
     /// Engine handles are generational, 0 is none. Nothing here takes a delegate: managed code on the mixer thread would
     /// attach that thread to the scripting runtime, and garbage collections would interrupt all sound again.
     /// </summary>
     [SuppressUnmanagedCodeSecurity]
-    internal static unsafe class KlangNative
+    internal static unsafe partial class KlangNative
     {
 #if (UNITY_IOS || UNITY_TVOS || UNITY_VISIONOS) && !UNITY_EDITOR
         internal const string Lib = "__Internal";

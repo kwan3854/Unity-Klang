@@ -43,14 +43,26 @@ namespace Klang.Authoring
             [Min(0f)] public float attackMs = 40f, holdMs = 200f, releaseMs = 400f;
         }
 
+        /// <summary>One limit for several events, which name it by its id in <see cref="KlangEventSO.polyphonyGroup"/>.</summary>
+        [Serializable] public sealed class PolyphonyGroup
+        {
+            [Range(1, 63)] public int id = 1;
+            public string name = "";
+            [Range(1, 1024)] public int maxInstances = 16;
+            public KlangEventSO.Steal steal = KlangEventSO.Steal.Quietest;
+        }
+
         public List<Bus> buses = new List<Bus>();
         public List<DuckRule> ducking = new List<DuckRule>();
+        public KlangHdrSettings hdr = KlangHdrSettings.Default;
+        public List<PolyphonyGroup> polyphonyGroups = new List<PolyphonyGroup>();
 
-        /// <summary>Duck rules have no order. Buses keep theirs: it is the order of the strips.</summary>
+        /// <summary>Duck rules and polyphony groups have no order. Buses keep theirs: it is the order of the strips.</summary>
         public override bool Canonicalize()
         {
-            bool renamed = base.Canonicalize();
-            return Sort(ducking, static (a, b) => Order(a).CompareTo(Order(b))) || renamed;
+            bool changed = base.Canonicalize();
+            changed |= Sort(polyphonyGroups, static (a, b) => (a?.id ?? int.MaxValue).CompareTo(b?.id ?? int.MaxValue));
+            return Sort(ducking, static (a, b) => Order(a).CompareTo(Order(b))) || changed;
         }
 
         private static int Order(DuckRule? rule) => rule == null ? int.MaxValue : ((int)rule.trigger << 8) | (int)rule.target;
