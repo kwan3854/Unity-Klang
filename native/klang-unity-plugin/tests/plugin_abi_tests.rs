@@ -1,6 +1,13 @@
 //! Drives the plugin the way Unity does: through `UnityGetAudioEffectDefinitions` and the callbacks
 //! it returns.
 
+// Every unsafe block here is a call of the plugin ABI on the fake host's own live buffers.
+#![allow(
+    clippy::undocumented_unsafe_blocks,
+    clippy::unwrap_used,
+    clippy::expect_used
+)]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{CStr, c_char, c_int};
@@ -17,6 +24,7 @@ use audioplugin_klang::{
     klang_unity_plugin_bind_callback, klang_unity_plugin_bind_engine,
     klang_unity_plugin_unbind_callback,
 };
+use klang_ffi::abi::{KLANG_ENGINE_FLAG_TEST_TONE, KlangEngineConfig, KlangStatus};
 
 // ---- Counting allocator -------------------------------------------------------------------------
 
@@ -874,15 +882,62 @@ fn tokens_identify_one_binding() {
     assert_eq!(new.frames(), 512);
 }
 
-/// Until Phase 2 links `klang-ffi`, `bind_engine` must refuse without disturbing the current
-/// binding.
+/// An engine of this library, as C# makes one.
+fn linked_engine(flags: u32) -> u64 {
+    let mut config = KlangEngineConfig::default();
+    let mut engine = 0;
+    let created = unsafe {
+        klang_ffi::klang_engine_config_default(&mut config);
+        config.flags = flags;
+        klang_ffi::klang_engine_create(&config, &mut engine)
+    };
+    assert_eq!(created, KlangStatus::Ok);
+    engine
+}
+
 #[test]
-fn bind_engine_refuses_while_no_engine_is_linked() {
+fn the_linked_engine_plays_through_the_mixer_effect() {
     let _bridge = exclusive_bridge();
+    let engine = linked_engine(KLANG_ENGINE_FLAG_TEST_TONE);
+    let token = klang_unity_plugin_bind_engine(engine);
+    assert_ne!(token, INVALID_TOKEN);
+
+    let mut effect = Effect::master();
+    let (mut input, mut output) = (vec![0.0; 2_048], vec![0.0; 2_048]);
+    effect.process_into(&mut input, &mut output, 2);
+    let before = HEAP.get();
+    let mut peak = 0.0_f32;
+    for _ in 0..200 {
+        effect.process_into(&mut input, &mut output, 2);
+        peak = output.iter().fold(peak, |peak, x| peak.max(x.abs()));
+    }
+    assert_eq!(HEAP.get(), before, "rendering touched the heap");
+    assert!((0.05..=OUTPUT_CEILING).contains(&peak), "peak {peak}");
+
+    // Its clock counts what the mixer asked for: 201 blocks of 1,024 frames.
+    let mut clock = 0;
+    let read = unsafe { klang_ffi::klang_engine_get_sample_clock(engine, &mut clock) };
+    assert_eq!((read, clock), (KlangStatus::Ok, 201 * 1_024));
+
+    // Destroyed while attached, as after a crash in managed code: it fades out, and no pointer
+    // dangles.
+    assert_eq!(klang_ffi::klang_engine_destroy(engine), KlangStatus::Ok);
+    effect.process_into(&mut input, &mut output, 2);
+    effect.process_into(&mut input, &mut output, 2);
+    assert!(output.iter().all(|x| x.abs() < 1e-5)); // -100 dBFS
+    unbind(token);
+}
+
+#[test]
+fn a_handle_of_no_engine_leaves_the_binding_alone() {
+    let _bridge = exclusive_bridge();
+    let gone = linked_engine(0);
+    assert_eq!(klang_ffi::klang_engine_destroy(gone), KlangStatus::Ok);
     let engine = Engine::new(0.5);
     let token = engine.bind();
-    assert_eq!(klang_unity_plugin_bind_engine(0), INVALID_TOKEN);
-    assert_eq!(klang_unity_plugin_bind_engine(1), INVALID_TOKEN);
+    for handle in [0, 1, gone, u64::MAX] {
+        assert_eq!(klang_unity_plugin_bind_engine(handle), INVALID_TOKEN);
+    }
     Effect::master().silence();
     assert_eq!(engine.frames(), 256);
     unbind(token);

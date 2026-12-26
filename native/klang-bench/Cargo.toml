@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 klang-core.workspace = true
 klang-ffi.workspace = true
+klang-spatial = { path = "../klang-spatial" }
+klang-synth = { path = "../klang-synth" }
 
 [lints]
 workspace = true

@@ -8,6 +8,8 @@ version = "0.1.0"
 dependencies = [
  "klang-core",
  "klang-ffi",
+ "klang-spatial",
+ "klang-synth",
 ]
 
 [[package]]
@@ -35,3 +37,10 @@ dependencies = [
 [[package]]
 name = "klang-synth"
 version = "0.1.0"
+
+[[package]]
+name = "klang-unity-plugin"
+version = "0.1.0"
+dependencies = [
+ "klang-ffi",
+]

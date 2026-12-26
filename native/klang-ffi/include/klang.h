@@ -342,8 +342,8 @@ typedef struct KlangSynthPatchDesc { /* custom modal body */
     float freq_hz[16];
     float gain[16];
     float t60_s[16];
-    float contact_ms;
-    float noise_gain;
+    float contact_ms; /* contact time at 1.5 m/s, shorter when hit harder; 0 = from the hardness */
+    float noise_gain; /* contact noise on top of that of the base material */
     float reference_mass_kg; /* mass at which freq_hz holds; pitch follows m^(-1/3) */
     float body_gain;
 } KlangSynthPatchDesc;
@@ -428,7 +428,7 @@ typedef struct KlangAcousticState {
     float room_volume_m3;
     float rt60_s;
     float direct_occlusion;    /* 0 = clear, 1 = blocked */
-    float transmission_lpf_hz; /* cutoff applied to the blocked part */
+    float transmission_lpf_hz; /* of what gets through; fades out below an occlusion of 0.25 */
     float tap_delay_ms[6];
     float tap_gain[6];
     float tap_pan[6]; /* -1..1 */
@@ -470,7 +470,7 @@ typedef struct KlangContinuousSynthParams { /* latest value wins */
     float roughness; /* 0..1 */
     float tension;   /* 0..1 */
     float flow_rate_lps;
-    float splash_litres;
+    float splash_litres; /* a change to another positive value is one splash */
     float nozzle_pressure_kpa;
     float turbulence; /* 0..1 */
     float pitch_hz;

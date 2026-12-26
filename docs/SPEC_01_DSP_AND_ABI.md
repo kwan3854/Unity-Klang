@@ -287,7 +287,7 @@ in ─► low cut ─► pre-delay ─┬─► 6 early taps ──────�
 - **Velvet noise**: 45 taps of ±1 per channel over 30 ms (1,500 per second), one per grid cell at a seeded random offset, −60 dB exponential envelope. `DIFFUSION` crossfades it with the dry feed.
 - **Level**: late output × √(1 − ḡ²), with ḡ the mean line gain, keeps loudness steady as RT60 changes.
 - **Moving between rooms**: gains, poles and taps ramp over `blend_ms`. A room-size change reads old and new line lengths and crossfades over 100 ms, so there is no pitch sweep. `MOD_DEPTH` moves four lines by up to 0.3 ms at 0.1 to 0.5 Hz to break up metallic tails.
-- With `FOLLOW_ACOUSTICS`, RT60, pre-delay, HF ratio, both gains and the six taps come from the listener's `KlangAcousticState`.
+- With `FOLLOW_ACOUSTICS`, RT60, pre-delay, HF ratio and the late gain come from the listener's `KlangAcousticState`. The six early taps of the reverb are off then: every spatial voice brings the reflections of its own place (`SPEC_02` section 3).
 
 ### 5.7 Delay
 

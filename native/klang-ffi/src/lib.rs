@@ -23,6 +23,9 @@ mod telemetry;
 mod tests;
 mod voices;
 
+/// The structs, constants and status codes of `klang.h`.
+pub use klang_core::abi;
+
 pub use acoustics::*;
 pub use assets::*;
 pub use engine::*;

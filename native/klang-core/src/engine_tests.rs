@@ -985,6 +985,158 @@ fn distance_direction_and_occlusion_shape_a_spatial_voice() {
     assert!(l == r && l > 0.0);
 }
 
+/// A room that answers once, from the left, 100 ms after the direct sound.
+fn echoing() -> KlangAcousticState {
+    let mut room = KlangAcousticState {
+        early_gain: 1.0,
+        transmission_lpf_hz: 20_000.0,
+        ..Default::default()
+    };
+    (room.tap_delay_ms[0], room.tap_gain[0], room.tap_pan[0]) = (100.0, 0.5, -1.0);
+    room
+}
+
+#[test]
+fn walls_answer_after_the_clip_is_over() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&noise(12, 0.4, 960));
+    rig.control.set_acoustic_state(0, &echoing()).unwrap();
+    let front = KlangSpatialParams {
+        position: [0.0, 0.0, 1.0],
+        ..defaults::spatial()
+    };
+    let voice = rig.control.play(&command(clip), Some(&front)).unwrap();
+    rig.render(1_536);
+    assert_eq!(rig.state(voice), KLANG_VOICE_STATE_ENDED);
+    // The answer needs no clip.
+    rig.control.destroy_clip(clip).unwrap();
+    rig.render(9_600);
+    let start = rig.left.iter().position(|x| *x != 0.0).unwrap() - rig.latency;
+    let direct = rms(rig.heard(start, 960));
+    assert!(rms(rig.heard(start + 1_400, 3_000)) < 1e-3 * direct);
+    let answer = rms(rig.heard(start + 4_800, 960));
+    assert!((0.4..0.6).contains(&(answer / direct)), "{answer} {direct}");
+    let right = &rig.right[rig.latency + start + 4_700..];
+    assert!(rms(&right[..1_200]) < 1e-3 * direct);
+    assert!(silent(rig.heard(start + 6_000, 2_000)));
+}
+
+/// More sounds end than there are lanes for their reflections.
+#[test]
+fn a_crowd_of_echoes_makes_room_without_a_click() {
+    let run = |real: u32| {
+        let mut rig = Rig::with(|config| config.max_real_voices = real);
+        let smooth: Vec<f32> = sine(300.0, 0.02, 1_600)
+            .iter()
+            .enumerate()
+            .map(|(i, x)| x * (std::f32::consts::PI * i as f32 / 1_600.0).sin())
+            .collect();
+        let clip = rig.clip(&smooth);
+        let mut room = echoing();
+        room.tap_delay_ms[0] = 40.0;
+        rig.control.set_acoustic_state(0, &room).unwrap();
+        // About 50 sounds and 60 reflections at a time.
+        for index in 0..400 {
+            let angle = index as f32;
+            let place = KlangSpatialParams {
+                position: [angle.sin(), 0.0, angle.cos()],
+                ..defaults::spatial()
+            };
+            rig.control.play(&command(clip), Some(&place)).unwrap();
+            if index % 4 == 3 {
+                rig.render(128);
+            }
+        }
+        rig.render(9_600);
+        assert!(silent(&rig.left[rig.left.len() - 1_000..]));
+        assert_eq!(rig.events_of(KLANG_EVENT_VOICE_ENDED).len(), 400);
+        rig
+    };
+    let (roomy, tight) = (run(128), run(64));
+    let loudest = |rig: &Rig| rig.left.iter().fold(0f32, |m, x| m.max(x.abs()));
+    println!("{} {}", max_step(&roomy.left), max_step(&tight.left));
+    assert!(loudest(&tight) > 0.02);
+    // A cut in the middle of a wave would be a step of up to the whole level.
+    assert!(max_step(&tight.left) < 2.0 * max_step(&roomy.left));
+}
+
+/// Layers of one contact are loaded in advance and let go together.
+#[test]
+fn a_body_that_waited_starts_like_any_other() {
+    let run = |wait: bool| {
+        let mut rig = Rig::new();
+        rig.render(256);
+        let play = KlangVoiceCommand {
+            flags: if wait {
+                KLANG_VOICE_FLAG_START_PAUSED
+            } else {
+                0
+            },
+            ..defaults::voice_command()
+        };
+        if wait {
+            let voice = rig.control.play_modal(&play, None, &trigger()).unwrap();
+            rig.render(1_024);
+            submit(&mut rig, order(KLANG_VOICE_CMD_RESUME, voice));
+        } else {
+            rig.render(1_024);
+            rig.control.play_modal(&play, None, &trigger()).unwrap();
+        }
+        rig.render(4_800);
+        rig.heard(0, 5_000).to_vec()
+    };
+    let (waited, plain) = (run(true), run(false));
+    assert!(rms(&plain) > 0.01);
+    same(&waited, &plain);
+}
+
+#[test]
+fn a_paused_body_goes_on_where_it_stopped() {
+    let mut rig = Rig::new();
+    let play = defaults::voice_command();
+    let voice = rig.control.play_modal(&play, None, &trigger()).unwrap();
+    rig.render(9_600);
+    let before = rms(rig.heard(7_000, 1_500));
+    submit(&mut rig, order(KLANG_VOICE_CMD_PAUSE, voice));
+    rig.render(48_000 * 20);
+    assert_eq!(rig.state(voice), KLANG_VOICE_STATE_PAUSED);
+    assert!(silent(&rig.left[rig.left.len() - 40_000..]));
+    let start = rig.left.len() - rig.latency;
+    submit(&mut rig, order(KLANG_VOICE_CMD_RESUME, voice));
+    rig.render(4_800);
+    let after = rms(rig.heard(start + 500, 1_500));
+    assert!((0.7..1.0).contains(&(after / before)), "{before} {after}");
+    rig.render(48_000 * 10);
+    assert_eq!(rig.state(voice), KLANG_VOICE_STATE_ENDED);
+}
+
+/// SPEC 02 section 3: every voice brings the first reflections of its own place.
+#[test]
+fn a_reverb_that_follows_the_room_adds_no_second_set_of_taps() {
+    let level = |flags: u32| {
+        let mut rig = Rig::new();
+        let clip = rig.clip(&noise(13, 0.3, 480));
+        rig.control.set_acoustic_state(0, &echoing()).unwrap();
+        let mut reverb = defaults::dsp(KLANG_DSP_REVERB).unwrap();
+        reverb.flags = flags;
+        reverb.p[KLANG_REVERB_P_LATE_GAIN as usize] = 0.0;
+        rig.control
+            .set_bus_dsp(KLANG_BUS_REVERB_SEND, 0, &reverb)
+            .unwrap();
+        rig.render(4_800);
+        let send = KlangVoiceCommand {
+            reverb_send: 1.0,
+            ..command(clip)
+        };
+        rig.control.play(&send, None).unwrap();
+        rig.render(9_600);
+        // The dry sound is over by then.
+        rms(rig.heard(5_600, 6_000))
+    };
+    assert!(level(0) > 1e-3, "the pattern of the reverb itself");
+    assert!(level(KLANG_DSP_FLAG_FOLLOW_ACOUSTICS) < 1e-9);
+}
+
 #[test]
 fn hostile_requests_are_refused_and_do_not_disturb_the_output() {
     let mut rig = Rig::new();

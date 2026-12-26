@@ -6,6 +6,7 @@ members = [
     "klang-bench",
     "klang-synth",
     "klang-spatial",
+    "klang-unity-plugin",
 ]
 
 [workspace.package]

@@ -4,6 +4,8 @@
 //! cargo run --release -p klang-bench -- --wav /tmp/klang
 //! ```
 
+mod foley;
+
 use klang_bench::engine::{Engine, Outcome, clip_desc, param, play, track_desc};
 use klang_bench::scene::{FRAME, Options, Scene, timed};
 use klang_bench::{AudioReport, write_wav};
@@ -103,13 +105,15 @@ fn speed() -> Done {
 /// A tour of the engine as WAV files.
 fn listen(directory: &Path) -> Done {
     type Demo = fn() -> Outcome<Vec<f32>>;
-    let demos: [(&str, Demo); 6] = [
+    let demos: [(&str, Demo); 8] = [
         ("1_everything_at_once", everything),
         ("2_music_transitions", music),
         ("3_room_grows", room),
         ("4_around_the_head", around),
         ("5_effects_one_by_one", effects),
         ("6_struck_bodies", bodies),
+        ("7_rubbed_blown_and_spoken", foley::continuous),
+        ("8_through_the_house", foley::rooms),
     ];
     std::fs::create_dir_all(directory)?;
     println!("| File | s | LUFS | true peak dB | largest step | NaN |");
@@ -373,7 +377,7 @@ fn effects() -> Outcome<Vec<f32>> {
     })
 }
 
-/// Every target material struck soft and hard. This is the simple built-in model.
+/// Every target material struck soft and hard.
 fn bodies() -> Outcome<Vec<f32>> {
     let engine = Engine::new(|_| {})?;
     let mut next = 0u32;

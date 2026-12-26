@@ -4,6 +4,10 @@
 //! **Klang Master Output** mixes the bound Klang engine into an AudioMixer group, and
 //! **Klang Spatializer** is a transparent placeholder for per-AudioSource spatialization.
 //!
+//! The engine is linked in, so this one library also exports the whole C ABI (`klang.h`). A handle
+//! from `klang_engine_create` goes to [`klang_unity_plugin_bind_engine`], and no managed code comes
+//! near the mixer thread.
+//!
 //! The process callbacks run on Unity's native mixer thread. They never allocate, lock, make a
 //! syscall or panic, and they never enter managed code. See `docs/NATIVE_PLUGIN_ABI.md` for
 //! integration.
@@ -168,25 +172,42 @@ pub unsafe extern "C" fn klang_unity_plugin_bind_callback(
     }
 }
 
-/// The render function of the engine linked into this library, if any.
+/// Renders the engine with this handle. It checks the handle on every call, so one that was
+/// destroyed gives silence.
 ///
-/// Phase 2 adds the `klang-ffi` dependency and replaces `None` with `Some(render_linked_engine)`, a
-/// one-line `extern "C"` wrapper that returns `klang_engine_render_interleaved_f32(..) as i32`.
-const LINKED_ENGINE: Option<KlangUnityRenderFn> = None;
+/// # Safety
+/// `out` must hold `frames * channels` samples.
+unsafe extern "C" fn render_linked_engine(
+    engine: u64,
+    out: *mut f32,
+    frames: u32,
+    channels: u32,
+) -> i32 {
+    let (frames, channels) = (frames as usize, channels as usize);
+    // SAFETY: the caller's contract. The bridge never asks for more than its own buffer holds.
+    let out = unsafe { core::slice::from_raw_parts_mut(out, frames * channels) };
+    if klang_ffi::render_by_handle(engine, out, frames, channels) {
+        0
+    } else {
+        -1
+    }
+}
 
 /// Attaches a `KlangEngineHandle`. This is the entry point for C#: only an integer crosses the
 /// boundary, so no delegate can end up on the mixer thread.
 ///
-/// Returns a token for [`klang_unity_plugin_unbind_callback`], or 0 when the handle is 0, when an
-/// earlier engine is still rendering, or when no engine is linked into this library. In those cases
-/// nothing is attached.
+/// Returns a token for [`klang_unity_plugin_unbind_callback`], or 0 when there is no such engine, or
+/// when an earlier one is still rendering.
 #[unsafe(no_mangle)]
 pub extern "C" fn klang_unity_plugin_bind_engine(engine: u64) -> u64 {
-    match LINKED_ENGINE {
-        // SAFETY: the engine validates its handle on every call, so a stale one renders silence.
-        Some(render_fn) if engine != 0 => unsafe { BRIDGE.bind(render_fn, engine, DRAIN_TIMEOUT) },
-        _ => INVALID_TOKEN,
+    let mut clock = 0;
+    // SAFETY: a valid local. The call only asks whether the engine is there.
+    let known = unsafe { klang_ffi::klang_engine_get_sample_clock(engine, &mut clock) };
+    if known != klang_ffi::abi::KlangStatus::Ok {
+        return INVALID_TOKEN;
     }
+    // SAFETY: the function is part of this library, and a stale handle renders silence.
+    unsafe { BRIDGE.bind(render_linked_engine, engine, DRAIN_TIMEOUT) }
 }
 
 /// Detaches the engine. When the result is 0 or positive, no audio thread uses the engine any more
@@ -467,8 +488,9 @@ impl MasterOutput {
 
 // ---- Klang Spatializer --------------------------------------------------------------------------
 
-/// Placeholder until Phase 2: passes the source through unchanged. Unity still applies the
-/// AudioSource's distance attenuation, because `AppliesDistanceAttenuation` is not set.
+/// Passes the source through unchanged: Klang places its own voices in space inside the engine.
+/// Unity still applies the AudioSource's distance attenuation, because
+/// `AppliesDistanceAttenuation` is not set.
 unsafe extern "system" fn spatializer_process(
     _state: *mut UnityAudioEffectState,
     inbuffer: *mut f32,
