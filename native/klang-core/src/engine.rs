@@ -145,6 +145,9 @@ pub(crate) struct Room {
     pub state: Option<KlangAcousticState>,
 }
 
+/// Most PCM streams an engine can be configured for.
+pub const MAX_PCM_STREAMS: u32 = 64;
+
 pub fn default_config() -> KlangEngineConfig {
     KlangEngineConfig {
         struct_size: size_of::<KlangEngineConfig>() as u32,
@@ -176,7 +179,7 @@ pub fn validate(config: &KlangEngineConfig) -> KlangStatus {
         && (KLANG_MIN_REAL_VOICES..=KLANG_MAX_REAL_VOICES).contains(&config.max_real_voices)
         && (config.max_real_voices..=KLANG_MAX_VIRTUAL_VOICES).contains(&config.max_virtual_voices)
         && (1..=4096).contains(&config.max_clips)
-        && config.max_pcm_streams <= 64
+        && config.max_pcm_streams <= MAX_PCM_STREAMS
         && config.max_synth_patches <= 1024
         && config.max_music_tracks <= 64
         && (10..=120).contains(&config.telemetry_rate_hz)
