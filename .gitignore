@@ -19,6 +19,8 @@
 /unity-test-project/[Uu]ser[Ss]ettings/
 # The Editor writes this one per computer.
 /unity-test-project/ProjectSettings/PackageManager.policy
+# Written as soon as something creates a scene; the host project has no scene templates.
+/unity-test-project/ProjectSettings/SceneTemplateSettings.json
 *.csproj
 *.unityproj
 *.sln

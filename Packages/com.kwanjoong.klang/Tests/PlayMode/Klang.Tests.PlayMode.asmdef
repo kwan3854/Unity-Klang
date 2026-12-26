@@ -2,6 +2,7 @@
   "name": "Klang.Tests.PlayMode",
   "rootNamespace": "Klang.Tests",
   "references": [
+    "Klang.Editor",
     "Klang.Runtime",
     "Unity.Burst",
     "Unity.Collections",

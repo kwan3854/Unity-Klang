@@ -4,6 +4,7 @@ using Klang.Authoring;
 using Klang.Components;
 using Klang.Native;
 using Klang.Output;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace Klang
@@ -17,6 +18,7 @@ namespace Klang
     {
         private readonly KlangBackend _api;
         private readonly KlangEngineConfig _config;
+        private static readonly ProfilerMarker Marker = new ProfilerMarker("Klang.Engine");
         private readonly KlangScratch _scratch;
         private KlangOutputDriver? _output;
         private ulong _engine;
@@ -218,6 +220,7 @@ namespace Klang
         public void Update()
         {
             if (_engine == 0UL) return;
+            using var scope = Marker.Auto();
             _frame++;
             _api.SampleClock(_engine, out _clock);
             if (_clips.Waiting > 0 || _tracksWaiting) FinishLoading();
