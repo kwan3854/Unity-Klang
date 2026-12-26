@@ -19,15 +19,16 @@ namespace Klang.Editor.Studio
         public static event Action? Changed;
 
         /// <summary>
-        /// Makes the native engine available for auditions in Edit Mode. Return null when it cannot start; Studio then uses
-        /// its built-in preview. Studio disposes the engine if it is <see cref="IDisposable"/>.
+        /// Makes an engine available for auditions in Edit Mode; the package sets it to its native engine. Return null when it
+        /// cannot start; Studio then uses its built-in preview. Studio disposes the engine if it is <see cref="IDisposable"/>.
         /// </summary>
         public static Func<IKlangEngine?>? CreatePreviewEngine { get; set; }
 
         /// <summary>
         /// Loads an asset as it is now, unsaved edits included, into the engine Studio plays through. Studio calls it before
-        /// an audition, once per change of the asset, with events, matrices, snapshots and music tracks. The engine
-        /// interfaces have no call for this; without it, a native engine plays what its bank contains.
+        /// an audition, once per change of the asset, with events, matrices, snapshots and music tracks, and while the open
+        /// mixer changes. The engine interfaces have no call for this; without it, a native engine plays what its bank contains.
+        /// The engine of this package is connected already.
         /// </summary>
         public static Func<IKlangEngine, ScriptableObject, KlangResult>? LoadAsset { get; set; }
 

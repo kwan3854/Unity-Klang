@@ -86,7 +86,7 @@ namespace Klang.Editor.Studio
             _key.SetValueWithoutNotify(Asset != null ? Asset.Key : "");
             _key.SetEnabled(Asset != null);
             _reroll.SetEnabled(Asset != null);
-            _compare.SetEnabled(Asset != null && Session.UsesPreview);
+            _compare.SetEnabled(Asset != null && Session.Backend != StudioBackend.RunningEngine);
             BuildList();
             BuildRows();
             BuildInspector();
@@ -288,7 +288,7 @@ namespace Klang.Editor.Studio
             {
                 KlangError.UnknownEvent => Session.UsesPreview ? "Give the event a key first" : "This event is not in the loaded bank",
                 KlangError.InvalidId => "Give the event a key first",
-                KlangError.AssetNotBaked => "Nothing to play: add a clip or a synth",
+                KlangError.AssetNotBaked => "Nothing to play: add a clip or a synth, or fix the errors that the Console lists",
                 _ => result.Error.ToString(),
             };
             return result.IsOk;

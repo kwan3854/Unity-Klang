@@ -510,12 +510,14 @@ namespace Klang.Tests
         public readonly StudioRoot Root;
         public readonly StudioCamera Camera;
         private readonly List<UnityEngine.Object> _copies = new List<UnityEngine.Object>();
+        private readonly Func<IKlangEngine?>? _createEngine = KlangStudioBridge.CreatePreviewEngine;
 
         /// <param name="sample">Opens copies of these assets, so a test can edit them.</param>
         public StudioHost(int tab = 1, FakeEngine? engine = null, StudioSample? sample = null, bool dark = true, int width = 1440, int height = 860)
         {
             if (sample != null) { State.openEvent = Copy(sample.Event); State.matrix = Copy(sample.Matrix); State.mixer = Copy(sample.Mixer); State.track = Copy(sample.Track); }
             State.tab = tab - 1;
+            KlangStudioBridge.CreatePreviewEngine = null; // these tests are about the window and its built-in preview
             Session = new StudioSession(() => Now, silent: true, engine: engine);
             Root = new StudioRoot(Session, State, dark);
             Camera = new StudioCamera(width, height, 1f, dark);
@@ -568,6 +570,7 @@ namespace Klang.Tests
             Root.Dispose();
             Session.Dispose();
             Camera.Dispose();
+            KlangStudioBridge.CreatePreviewEngine = _createEngine;
             foreach (UnityEngine.Object copy in _copies) { Undo.ClearUndo(copy); UnityEngine.Object.DestroyImmediate(copy); }
         }
     }

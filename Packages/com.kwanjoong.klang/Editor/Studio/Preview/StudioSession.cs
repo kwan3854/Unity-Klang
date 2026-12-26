@@ -94,6 +94,7 @@ namespace Klang.Editor.Studio
             Backend = backend;
             Current = default;
             _loaded.Clear();
+            _syncedMixer = null;
             ApplyMutes();
             BackendChanged?.Invoke();
         }
@@ -104,21 +105,52 @@ namespace Klang.Editor.Studio
             double now = _clock();
             if (now >= _nextProbe) { _nextProbe = now + 0.5; Probe(); }
             _output.Pump(now);
+            SyncMixer();
             if (Loop && _replay != null && Current.IsAssigned && !Engine.IsPlaying(Current)) _replay();
         }
 
-        private readonly Dictionary<ScriptableObject, int> _loaded = new Dictionary<ScriptableObject, int>();
+        /// <summary>What the engine has under each id: two versions of one asset, edited and saved, take turns there.</summary>
+        private readonly Dictionary<KlangId, (KlangAssetSO Asset, int Version)> _loaded = new Dictionary<KlangId, (KlangAssetSO, int)>();
+        private KlangMixerSO? _syncedMixer;
+        private int _mixerVersion;
+        private KlangEventSO? _layer;
 
         /// <summary>Gives the engine the edited asset. The built-in preview reads assets directly and needs none of this.</summary>
-        private KlangResult Load(ScriptableObject? asset)
+        private KlangResult Load(KlangAssetSO? asset)
         {
             if (UsesPreview || asset == null || KlangStudioBridge.LoadAsset == null) return KlangResult.Ok;
             int version = EditorUtility.GetDirtyCount(asset);
-            if (_loaded.TryGetValue(asset, out int known) && known == version) return KlangResult.Ok;
+            if (_loaded.TryGetValue(asset.Id, out (KlangAssetSO Asset, int Version) known) && known.Asset == asset && known.Version == version) return KlangResult.Ok;
             KlangResult result = KlangStudioBridge.LoadAsset(Engine, asset);
-            if (result.IsOk) _loaded[asset] = version;
-            Record("LoadAsset", asset.name, "", result.Error);
+            if (result.IsOk) _loaded[asset.Id] = (asset, version);
+            Record("LoadAsset", asset.Key, "", result.Error);
             return result;
+        }
+
+        /// <summary>
+        /// Racks, sends and routing of the open mixer follow every edit, a refused one is not tried again. A running game has
+        /// its own mixer: it hears this one only once it is edited here.
+        /// </summary>
+        private void SyncMixer()
+        {
+            if (UsesPreview || MixerAsset == null) return;
+            int version = EditorUtility.GetDirtyCount(MixerAsset);
+            bool first = _syncedMixer != MixerAsset;
+            if (!first && version == _mixerVersion) return;
+            _syncedMixer = MixerAsset;
+            _mixerVersion = version;
+            if (!first || Backend == StudioBackend.NativePreview) Load(MixerAsset);
+        }
+
+        /// <summary>One layer as an event of its own, because an engine plays events from their root.</summary>
+        private KlangEventSO Layer(KlangEventSO asset, int layerId)
+        {
+            if (_layer != null) UnityEngine.Object.DestroyImmediate(_layer);
+            _layer = UnityEngine.Object.Instantiate(asset);
+            _layer.hideFlags = HideFlags.HideAndDontSave;
+            _layer.SetKey("Klang/Studio/Layer");
+            _layer.rootId = layerId;
+            return _layer;
         }
 
         // ---- auditions ----
@@ -133,8 +165,9 @@ namespace Klang.Editor.Studio
             // The preview reads its global values at the start, so the first sample is already right. A running game keeps
             // its own global values: there, only the instance Studio started is touched.
             if (UsesPreview) foreach (KeyValuePair<string, float> p in parameters) Preview.SetGlobalRtpc(KlangRtpcId.From(p.Key), p.Value);
-            KlangPlayRequest request = new KlangPlayRequest(asset.Id).With(KlangPlayFlags.Preview | KlangPlayFlags.IgnoreCooldown).WithSeed(seed);
-            KlangResult loaded = Load(asset);
+            KlangEventSO played = layerId != 0 && !UsesPreview && KlangStudioBridge.LoadAsset != null ? Layer(asset, layerId) : asset;
+            KlangPlayRequest request = new KlangPlayRequest(played.Id).With(KlangPlayFlags.Preview | KlangPlayFlags.IgnoreCooldown).WithSeed(seed);
+            KlangResult loaded = Load(played);
             KlangResult<KlangHandle> result = loaded.IsError ? loaded.Error : UsesPreview && layerId != 0 ? Preview.Play(asset, request, layerId) : Engine.Play(request);
             Record("Play", asset.Key + (layerId != 0 ? " node " + layerId : ""), "", result.Error);
             if (result.TryGetValue(out KlangHandle handle))
@@ -210,6 +243,7 @@ namespace Klang.Editor.Studio
         {
             MixerAsset = mixer;
             Preview.Mixer = mixer;
+            SyncMixer();
             ApplyMutes();
         }
 
@@ -347,6 +381,7 @@ namespace Klang.Editor.Studio
             Unsilence();
             _output.Dispose();
             Preview.Dispose();
+            if (_layer != null) UnityEngine.Object.DestroyImmediate(_layer);
             (_nativePreview as IDisposable)?.Dispose();
         }
     }
