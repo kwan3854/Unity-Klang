@@ -9,8 +9,9 @@ use crate::events::Outbox;
 use crate::field::Ranked;
 use crate::graph::Route;
 use crate::lane::{
-    Context, HITS, Hit, Kit, Lane, Owner, STEAL_MS, TICK, patch, render_lane, strike,
+    Batch, Context, HITS, Hit, Kit, Lane, Owner, STEAL_MS, TICK, begin, deliver, patch, strike,
 };
+use crate::live::Stage;
 use crate::modulation::{Heard, VoiceMod};
 use crate::parts::{Parts, Shape};
 use crate::resample::Scratch;
@@ -18,6 +19,7 @@ use crate::rt::{QUANTUM, at, limit, quanta};
 use crate::source::{Continuous, Modal, Synth, continuous_level, strike_level};
 use crate::spatial_stage::{Echoes, place};
 use crate::store::{Assets, Kind};
+use crate::stream::StreamPlan;
 use crate::sync::BankReader;
 use crate::voice::{
     Edge, NEVER, NEW_VOICE, NO_LANE, Phase, Ramp, Sound, Status, Tagged, Voice, slot_of,
@@ -42,6 +44,7 @@ pub struct Pool {
     most: usize,
     voices: Box<[Voice]>,
     lanes: Box<[Lane]>,
+    batch: Box<Batch>,
     /// Modal bodies of voices nobody hears, by slot.
     banks: Box<[Modal]>,
     hits: Box<[[Hit; HITS]]>,
@@ -94,6 +97,7 @@ impl Pool {
             lanes: (0..most.min(REAL) + TAILS)
                 .map(|index| Lane::new(sample_rate, index as u16))
                 .collect(),
+            batch: Batch::new(),
             banks: vec![Modal::new(sample_rate); slots].into_boxed_slice(),
             hits: vec![
                 [Hit {
@@ -134,6 +138,7 @@ impl Pool {
             + size_of_val(&*self.live)
             + size_of_val(&*self.board)
             + size_of::<Scratch>()
+            + size_of::<Batch>()
     }
 
     /// Real voices and virtual ones.
@@ -1046,26 +1051,17 @@ impl Pool {
         }
 
         self.each(|pool, slot| pool.run(slot, cx));
-        for lane in &mut self.lanes {
-            if !matches!(lane.owner, Owner::Tail | Owner::Echo) {
-                continue;
-            }
-            let mut voice = lane.voice;
-            voice.glide(self.kit.sample_rate);
-            render_lane(lane, &mut voice, None, None, 0, &mut self.kit, cx);
-            if lane.owner == Owner::Tail {
-                let region = loop_of(&voice, cx.assets);
-                voice.advance(0, region);
-            }
-            lane.voice = voice;
-            if lane.owner == Owner::Echo || lane.fade.is_none_or(|fade| fade.done(end)) {
-                lane.fall_silent();
-            }
+        // What has ended may go on as a tail, already in this quantum.
+        self.drain(cx);
+        for index in 0..self.lanes.len() {
+            self.run_tail(index, cx);
         }
+        self.drain(cx);
         self.release_streams(cx.assets);
     }
 
-    /// One quantum of one voice, heard or not.
+    /// First half of the quantum of a voice: everything up to its filters. The second half follows in
+    /// [`Self::drain`], together with that of other voices.
     fn run(&mut self, slot: usize, cx: &mut Context<'_>) {
         let (now, end) = (cx.now, cx.now + QUANTUM as u64);
         let sample_rate = self.kit.sample_rate;
@@ -1082,21 +1078,27 @@ impl Pool {
         let mut plan = None;
         if voice.sound == Sound::Stream {
             let Some(source) = cx.assets.streams.get(voice.source) else {
+                // Whatever others see has to come in the order of the voices.
+                self.drain(cx);
                 return self.finish(slot, KLANG_END_SOURCE_DESTROYED, now, cx);
             };
             let next = voice
                 .stream
                 .plan(source, &voice.head, now, sample_rate as f32);
-            if next.underrun {
-                self.underruns += 1;
-                cx.outbox.event(voice.event(KLANG_EVENT_PCM_UNDERRUN, now));
-            }
             if next.ratio != voice.stretch {
                 voice.stretch = next.ratio;
                 voice.aims[1] = voice.target_step(sample_rate);
             }
-            if next.cut {
-                self.fork(slot, now);
+            if next.underrun || next.cut {
+                let event = voice.event(KLANG_EVENT_PCM_UNDERRUN, now);
+                self.drain(cx);
+                if next.underrun {
+                    self.underruns += 1;
+                    cx.outbox.event(event);
+                }
+                if next.cut {
+                    self.fork(slot, now);
+                }
             }
             plan = Some(next);
         }
@@ -1118,9 +1120,22 @@ impl Pool {
             .hits
             .get_mut(slot)
             .filter(|_| voice.sound == Sound::Modal);
+        let Some(take) = self.batch.next() else {
+            return;
+        };
+        let real = voice.lane != NO_LANE;
         if let Some(lane) = self.lanes.get_mut(usize::from(voice.lane)) {
             lane.shape = shape_of(cx.parts, slot, voice);
-            render_lane(lane, voice, plan.as_ref(), hits, offset, &mut self.kit, cx);
+            begin(
+                lane,
+                voice,
+                plan.as_ref(),
+                hits,
+                offset,
+                &mut self.kit,
+                cx,
+                take,
+            );
         } else if let (Some(hits), Some(bank)) = (hits, self.banks.get_mut(slot)) {
             while let Some(hit) = hits
                 .iter_mut()
@@ -1135,21 +1150,44 @@ impl Pool {
                 hit.at = NEVER;
             }
         }
+        let ended = self.advance(slot, offset, plan, cx);
+        let voice = self.voices.get(slot);
+        if !real && ended.is_none() && voice.is_none_or(|voice| !voice.turns(end)) {
+            return;
+        }
+        if let Some(take) = self.batch.next() {
+            // Without a lane there is nothing to hear, but the end has to wait for its turn.
+            if !real {
+                take.mute();
+            }
+            (take.slot, take.ended) = (Some(slot as u16), ended);
+        }
+        self.queue(cx);
+    }
 
+    /// Moves the playhead of a voice over this quantum. Returns when its sound was over, if it is.
+    fn advance(
+        &mut self,
+        slot: usize,
+        offset: usize,
+        plan: Option<StreamPlan>,
+        cx: &Context<'_>,
+    ) -> Option<u64> {
+        let (now, end) = (cx.now, cx.now + QUANTUM as u64);
+        let voice = self.voices.get_mut(slot)?;
         voice.elapsed.played += (QUANTUM - offset) as u64;
-        let ended = match voice.sound {
-            Sound::Clip => match cx.assets.clips.get(voice.source) {
-                Some(clip) => {
-                    let region = (clip.region.start, clip.region.end);
-                    voice.advance(offset, Some(region));
-                    let last = clip.frames << 32;
-                    (voice.passes == 0 && voice.head.position >= last).then(|| {
-                        let past = (voice.head.position - last) / voice.head.step.max(1);
-                        end.saturating_sub(past).max(now)
-                    })
-                }
-                None => Some(now),
-            },
+        match voice.sound {
+            Sound::Clip => {
+                let Some(clip) = cx.assets.clips.get(voice.source) else {
+                    return Some(now);
+                };
+                voice.advance(offset, Some((clip.region.start, clip.region.end)));
+                let last = clip.frames << 32;
+                (voice.passes == 0 && voice.head.position >= last).then(|| {
+                    let past = (voice.head.position - last) / voice.head.step.max(1);
+                    end.saturating_sub(past).max(now)
+                })
+            }
             Sound::Stream => {
                 let plan = plan.unwrap_or_default();
                 if plan.running {
@@ -1161,24 +1199,92 @@ impl Pool {
                 plan.finished.then_some(end)
             }
             Sound::Modal => {
-                let waiting = self
-                    .hits
-                    .get(slot)
-                    .is_some_and(|hits| hits.iter().any(|hit| hit.at != NEVER));
+                let hits = self.hits.get(slot);
+                let waiting = hits.is_some_and(|hits| hits.iter().any(|hit| hit.at != NEVER));
                 (!waiting && voice.ends <= end).then_some(end)
             }
             Sound::Continuous => {
-                let synth = self.lanes.get(usize::from(voice.lane));
-                let over = match synth.map(|lane| &lane.synth) {
+                let lane = self.lanes.get(usize::from(voice.lane));
+                let over = match lane.map(|lane| &lane.synth) {
                     Some(Synth::Continuous(synth)) => synth.finished,
                     // Nobody hears it, so the clock has to tell.
                     _ => {
-                        let age = voice.elapsed.played as f32 / sample_rate as f32;
+                        let age = voice.elapsed.played as f32 / self.kit.sample_rate as f32;
                         Continuous::duration(&voice.params).is_some_and(|length| age >= length)
                     }
                 };
                 over.then_some(end)
             }
+        }
+    }
+
+    /// First half of the quantum of a lane that fades out on its own.
+    fn run_tail(&mut self, index: usize, cx: &mut Context<'_>) {
+        let Some(lane) = self.lanes.get_mut(index) else {
+            return;
+        };
+        if !matches!(lane.owner, Owner::Tail | Owner::Echo) {
+            return;
+        }
+        let Some(take) = self.batch.next() else {
+            return;
+        };
+        let mut voice = lane.voice;
+        voice.glide(self.kit.sample_rate);
+        begin(lane, &mut voice, None, None, 0, &mut self.kit, cx, take);
+        if lane.owner == Owner::Tail {
+            let region = loop_of(&voice, cx.assets);
+            voice.advance(0, region);
+        }
+        lane.voice = voice;
+        self.queue(cx);
+    }
+
+    /// Puts the next take in the queue, and empties it once there is enough work.
+    fn queue(&mut self, cx: &mut Context<'_>) {
+        self.batch.push();
+        if self.batch.is_full() {
+            self.drain(cx);
+        }
+    }
+
+    /// Second half of the quantum for all voices and tails that wait.
+    fn drain(&mut self, cx: &mut Context<'_>) {
+        if self.batch.takes().is_empty() {
+            return;
+        }
+        let kernels = cx.parts.kernels;
+        self.batch.filter(&kernels, &mut self.lanes);
+        cx.parts.lap(Stage::Filters);
+        let end = cx.now + QUANTUM as u64;
+        for index in 0..self.batch.takes().len() {
+            let Some(take) = self.batch.takes().get_mut(index) else {
+                break;
+            };
+            let lane = self.lanes.get_mut(usize::from(take.lane));
+            if let Some(slot) = take.slot.map(usize::from) {
+                if let (Some(lane), Some(voice)) = (lane, self.voices.get_mut(slot)) {
+                    deliver(lane, voice, take, cx);
+                }
+                let ended = take.ended;
+                self.close(slot, ended, cx);
+            } else if let Some(lane) = lane {
+                let mut voice = lane.voice;
+                deliver(lane, &mut voice, take, cx);
+                lane.voice = voice;
+                if lane.owner == Owner::Echo || lane.fade.is_none_or(|fade| fade.done(end)) {
+                    lane.fall_silent();
+                }
+            }
+        }
+        self.batch.clear();
+    }
+
+    /// Ends or pauses a voice whose sound or fade is over with this quantum.
+    fn close(&mut self, slot: usize, ended: Option<u64>, cx: &mut Context<'_>) {
+        let end = cx.now + QUANTUM as u64;
+        let Some(voice) = self.voices.get_mut(slot) else {
+            return;
         };
         if let Some(time) = ended {
             let index = usize::from(voice.lane);
@@ -1453,5 +1559,167 @@ impl Best {
             index = child;
         }
         self.items[index & MASK] = (key, slot);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::abi::*;
+    use crate::defaults;
+    use crate::engine_tests::{Rig, command, noise, order, same};
+    use crate::rt::Rng;
+
+    fn submit(rig: &mut Rig, command: KlangVoiceCommand) -> u64 {
+        let mut commands = [command];
+        assert_eq!(rig.control.submit(&mut commands), (1, KlangStatus::Ok));
+        commands[0].voice
+    }
+
+    /// A voice with a swept low-pass that starts, fades, pauses and stops, among `crowd` silent voices
+    /// that come and go. They use the same groups, but nobody hears them.
+    fn in_a_crowd(crowd: usize, channels: u32) -> Rig {
+        let mut rig = Rig::with(|config| config.max_real_voices = 128);
+        let sound = noise(5, 0.4, 48_000);
+        let clip = rig.clip_with(&sound, channels, |_| {});
+        let nothing = [
+            rig.clip_with(&[0.0; 9_600], 1, |_| {}),
+            rig.clip_with(&[0.0; 9_600], 2, |_| {}),
+        ];
+        let mut rng = Rng::new(17);
+        let mut silent = |rig: &mut Rig| {
+            let random = rng.next_u32();
+            submit(
+                rig,
+                KlangVoiceCommand {
+                    // Else silence would be virtual and in no group at all.
+                    flags: KLANG_VOICE_FLAG_NEVER_VIRTUAL,
+                    loop_count: -1,
+                    lowpass_hz: if random & 1 == 0 { 20_000.0 } else { 3_000.0 },
+                    highpass_hz: if random & 6 == 0 { 10.0 } else { 200.0 },
+                    ..command(nothing[random as usize / 8 % 2])
+                },
+            )
+        };
+        let mut others: Vec<u64> = (0..crowd / 2).map(|_| silent(&mut rig)).collect();
+        let voice = submit(
+            &mut rig,
+            KlangVoiceCommand {
+                loop_count: -1,
+                pitch: 0.83,
+                lowpass_hz: 900.0,
+                fade_in_ms: 40.0,
+                ..command(clip)
+            },
+        );
+        for step in 0..60 {
+            if crowd > 0 {
+                let other = silent(&mut rig);
+                others.push(other);
+                if others.len() > crowd {
+                    let gone = others.remove(step * 7 % crowd);
+                    let stop = KlangVoiceCommand {
+                        fade_out_ms: (step % 5) as f32 * 4.0,
+                        ..order(KLANG_VOICE_CMD_STOP, gone)
+                    };
+                    submit(&mut rig, stop);
+                }
+            }
+            let sweep = |mask, hz| KlangVoiceCommand {
+                param_mask: mask,
+                lowpass_hz: hz,
+                highpass_hz: hz,
+                ramp_ms: 25.0,
+                ..order(KLANG_VOICE_CMD_SET_PARAMS, voice)
+            };
+            match step {
+                8 => submit(&mut rig, sweep(KLANG_VOICE_PARAM_LOWPASS, 7_000.0)),
+                16 => submit(&mut rig, sweep(KLANG_VOICE_PARAM_HIGHPASS, 400.0)),
+                24 => submit(&mut rig, sweep(KLANG_VOICE_PARAM_LOWPASS, 20_000.0)),
+                32 => submit(&mut rig, order(KLANG_VOICE_CMD_PAUSE, voice)),
+                36 => submit(&mut rig, order(KLANG_VOICE_CMD_RESUME, voice)),
+                44 => submit(&mut rig, sweep(KLANG_VOICE_PARAM_HIGHPASS, 10.0)),
+                50 => submit(
+                    &mut rig,
+                    KlangVoiceCommand {
+                        fade_out_ms: 30.0,
+                        ..order(KLANG_VOICE_CMD_STOP, voice)
+                    },
+                ),
+                _ => 0,
+            };
+            rig.render(256);
+            let real = rig.control.telemetry().real_voices as usize;
+            assert!(real >= others.len(), "{real} real in step {step}");
+        }
+        rig
+    }
+
+    /// Alone it takes the scalar path, in the crowd another lane of another group all the time.
+    #[test]
+    fn a_voice_that_changes_groups_in_the_middle_of_a_fade_sounds_the_same() {
+        for channels in [1, 2] {
+            let alone = in_a_crowd(0, channels);
+            assert!(alone.left.iter().any(|x| x.abs() > 0.05));
+            for crowd in [1, 7, 8, 40] {
+                let among = in_a_crowd(crowd, channels);
+                same(&among.left, &alone.left);
+                same(&among.right, &alone.right);
+            }
+        }
+    }
+
+    /// Voices wait for each other's filters. Nobody may notice from the order of the reports.
+    #[test]
+    fn voices_that_end_together_report_in_the_order_of_the_house() {
+        let mut rig = Rig::new();
+        let clips = [1, 2].map(|channels| {
+            let pcm = noise(3, 0.1, 1_000 * channels as usize);
+            rig.clip_with(&pcm, channels, |_| {})
+        });
+        let voices: Vec<u64> = (0..60)
+            .map(|index: usize| {
+                let start = KlangVoiceCommand {
+                    // Some are too quiet to be real, and some have no filter.
+                    gain: if index % 7 == 3 { 0.0 } else { 0.1 },
+                    lowpass_hz: if index.is_multiple_of(3) {
+                        20_000.0
+                    } else {
+                        2_000.0
+                    },
+                    highpass_hz: if index.is_multiple_of(5) { 100.0 } else { 10.0 },
+                    ..command(clips[index % 4 / 3])
+                };
+                submit(&mut rig, start)
+            })
+            .collect();
+        rig.render(2_048);
+        let ended = rig.events_of(KLANG_EVENT_VOICE_ENDED);
+        // The house is walked from the last voice to the first.
+        let order: Vec<u64> = ended.iter().rev().map(|event| event.voice).collect();
+        assert_eq!(order, voices);
+    }
+
+    #[test]
+    fn the_whole_house_can_be_real() {
+        let mut rig = Rig::with(|config| {
+            config.max_real_voices = KLANG_MAX_REAL_VOICES_1_1;
+            config.max_virtual_voices = 300;
+        });
+        let clip = rig.clip(&noise(9, 0.5, 48_000));
+        for index in 0..300 {
+            let start = KlangVoiceCommand {
+                loop_count: -1,
+                gain: 0.02,
+                lowpass_hz: 500.0 + 50.0 * index as f32,
+                ..defaults::voice_command()
+            };
+            let source = clip;
+            submit(&mut rig, KlangVoiceCommand { source, ..start });
+        }
+        rig.render(9_600);
+        let telemetry = rig.control.telemetry();
+        assert_eq!((telemetry.real_voices, telemetry.virtual_voices), (256, 44));
+        assert_eq!(telemetry.sanitized_samples, 0);
+        assert!(rig.left.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
     }
 }
