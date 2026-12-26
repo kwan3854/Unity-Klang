@@ -1,0 +1,392 @@
+/* Klang Studio. Surfaces and text come from the Editor theme; only the tokens below are Klang's own (SPEC_03, 7.2). */
+
+.klang-studio {
+    --klang-text: var(--unity-colors-default-text);
+    --klang-well: var(--unity-colors-input_field-background);
+    --klang-panel: var(--unity-colors-inspector_titlebar-background);
+    --klang-line: var(--unity-colors-default-border);
+    flex-grow: 1;
+    background-color: var(--unity-colors-window-background);
+    color: var(--unity-colors-default-text);
+    font-size: 12px;
+}
+
+.klang-dark {
+    --klang-accent: #4CC2B0;
+    --klang-safe: #5BBF73;
+    --klang-warm: #E0A93B;
+    --klang-hot: #E5604D;
+    --klang-virtual: #8C93A1;
+    --klang-ramp-low: #34423F;
+    --klang-ramp-high: #93F2E2;
+    --klang-faint: rgba(255, 255, 255, 0.28);
+    --klang-grid: rgba(255, 255, 255, 0.10);
+    --klang-hover: rgba(255, 255, 255, 0.07);
+    --klang-tint: rgba(76, 194, 176, 0.18);
+    --klang-on-accent: #10201D;
+}
+
+.klang-light {
+    --klang-accent: #0B7A6B;
+    --klang-safe: #2E7D46;
+    --klang-warm: #8F6200;
+    --klang-hot: #B3321F;
+    --klang-virtual: #5F6675;
+    --klang-ramp-low: #CFE0DC;
+    --klang-ramp-high: #064D43;
+    --klang-faint: rgba(0, 0, 0, 0.36);
+    --klang-grid: rgba(0, 0, 0, 0.13);
+    --klang-hover: rgba(0, 0, 0, 0.06);
+    --klang-tint: rgba(11, 122, 107, 0.16);
+    --klang-on-accent: #FFFFFF;
+}
+
+/* Custom-drawn elements can only read properties of a rule that matches them, so the tokens are repeated here. */
+.klang-canvas {
+    --draw-accent: var(--klang-accent);
+    --draw-safe: var(--klang-safe);
+    --draw-warm: var(--klang-warm);
+    --draw-hot: var(--klang-hot);
+    --draw-virtual: var(--klang-virtual);
+    --draw-text: var(--klang-text);
+    --draw-faint: var(--klang-faint);
+    --draw-grid: var(--klang-grid);
+    --draw-well: var(--klang-well);
+    --draw-ramp-low: var(--klang-ramp-low);
+    --draw-ramp-high: var(--klang-ramp-high);
+}
+
+/* ---- layout helpers ---- */
+.klang-row { flex-direction: row; align-items: center; }
+.klang-column { flex-direction: column; }
+.klang-spacer { flex-grow: 1; }
+.klang-grow { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; min-height: 0; }
+.klang-hidden { display: none; }
+.klang-dim { opacity: 0.62; }
+.klang-wrap { white-space: normal; }
+.klang-number { font-size: 11px; -unity-text-align: middle-right; }
+.klang-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.klang-caption { font-size: 10px; opacity: 0.68; }
+.klang-heading { font-size: 14px; -unity-font-style: bold; }
+.klang-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; min-width: 0; }
+.klang-warm-text { color: var(--klang-warm); }
+.klang-hot-text { color: var(--klang-hot); }
+.klang-safe-text { color: var(--klang-safe); }
+
+/* ---- buttons ---- */
+.klang-button {
+    flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0;
+    height: 22px; padding: 0 8px; margin: 0 2px;
+    border-width: 1px; border-radius: 4px; border-color: var(--unity-colors-button-border);
+    background-color: var(--unity-colors-button-background); color: var(--unity-colors-button-text);
+    transition-property: background-color, border-color; transition-duration: 100ms;
+}
+.klang-button:hover { background-color: var(--unity-colors-button-background-hover); }
+.klang-button:active { background-color: var(--unity-colors-button-background-pressed); }
+.klang-button:focus { border-color: var(--klang-accent); }
+.klang-button:disabled { opacity: 0.4; }
+.klang-button__text { margin: 0; padding: 0; -unity-text-align: middle-center; }
+.klang-button > .klang-icon { width: 14px; height: 14px; }
+.klang-button__text--after { margin-left: 4px; }
+.klang-button--icon { width: 24px; padding: 0; }
+.klang-button.klang-on { background-color: var(--klang-tint); border-color: var(--klang-accent); -unity-font-style: bold; }
+.klang-button--primary { background-color: var(--klang-accent); border-color: var(--klang-accent); color: var(--klang-on-accent); -unity-font-style: bold; }
+.klang-button--primary:hover { background-color: var(--klang-accent); opacity: 0.88; }
+.klang-button--primary:active { opacity: 0.75; background-color: var(--klang-accent); }
+.klang-button--primary:focus { border-color: var(--unity-colors-default-text); }
+.klang-button--quiet { background-color: rgba(0, 0, 0, 0); border-color: rgba(0, 0, 0, 0); }
+.klang-button--quiet:hover { background-color: var(--klang-hover); }
+.klang-button--mute.klang-on { background-color: var(--klang-hot); border-color: var(--klang-hot); color: #FFFFFF; }
+.klang-button--solo.klang-on { background-color: var(--klang-warm); border-color: var(--klang-warm); color: var(--klang-on-accent); }
+.klang-button--small { width: 22px; height: 20px; padding: 0; margin: 0 1px; font-size: 11px; }
+
+/* ---- value bar ---- */
+.klang-value { flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; border-radius: 4px; border-width: 1px; border-color: rgba(0, 0, 0, 0); }
+.klang-value:focus { border-color: var(--klang-accent); }
+.klang-value__label { width: 92px; flex-shrink: 0; margin: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
+.klang-value__track { flex-grow: 1; flex-shrink: 1; flex-basis: 0; height: 18px; min-width: 24px; }
+.klang-value__number { width: 64px; flex-shrink: 0; margin: 0; padding: 0 4px; }
+.klang-value--compact { height: 20px; padding: 0; }
+.klang-value--compact .klang-value__track { height: 18px; justify-content: center; }
+.klang-value--compact .klang-value__number { width: 100%; padding: 0 5px; -unity-text-align: middle-center; }
+.klang-value:disabled { opacity: 0.4; }
+.klang-value__editor { position: absolute; right: 0; top: 0; width: 72px; margin: 0; }
+
+/* ---- panels ---- */
+.klang-panel { border-width: 1px; border-color: var(--klang-line); border-radius: 4px; margin: 4px; overflow: hidden; flex-shrink: 0; }
+.klang-panel__header { flex-direction: row; align-items: center; height: 26px; flex-shrink: 0; padding: 0 4px 0 8px; background-color: var(--klang-panel); border-bottom-width: 1px; border-color: var(--klang-line); }
+.klang-panel__title { -unity-font-style: bold; margin: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.klang-panel__body { padding: 6px; }
+.klang-panel--fill { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-panel--fill > .klang-panel__body { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-panel--flush > .klang-panel__body { padding: 0; }
+
+.klang-empty { flex-grow: 1; align-items: center; justify-content: center; padding: 24px; }
+.klang-empty__icon { width: 40px; height: 40px; color: var(--klang-virtual); margin-bottom: 8px; }
+.klang-empty__title { font-size: 14px; -unity-font-style: bold; margin-bottom: 4px; }
+.klang-empty__hint { max-width: 380px; white-space: normal; -unity-text-align: upper-center; opacity: 0.72; margin-bottom: 12px; }
+.klang-empty__actions { justify-content: center; }
+
+.klang-stat { min-width: 60px; margin: 0 10px 0 0; }
+.klang-stat__value { font-size: 18px; -unity-text-align: middle-left; padding: 0; margin: 0; }
+.klang-stat__caption { font-size: 10px; opacity: 0.68; padding: 0; margin: 0; }
+
+.klang-badge { flex-direction: row; align-items: center; height: 18px; padding: 0 7px; margin: 0 3px; border-radius: 9px; border-width: 1px; border-color: var(--klang-virtual); flex-shrink: 0; }
+.klang-badge > Label { font-size: 10px; margin: 0; padding: 0; }
+.klang-badge > .klang-icon { width: 11px; height: 11px; margin-right: 4px; }
+.klang-badge--safe { border-color: var(--klang-safe); }
+.klang-badge--safe > .klang-icon { color: var(--klang-safe); }
+.klang-badge--hot { border-color: var(--klang-hot); }
+.klang-badge--hot > .klang-icon { color: var(--klang-hot); }
+.klang-badge--warm { border-color: var(--klang-warm); }
+.klang-badge--warm > .klang-icon { color: var(--klang-warm); }
+
+/* ---- shell ---- */
+.klang-topbar { flex-direction: row; align-items: center; height: 40px; flex-shrink: 0; padding: 0 6px; background-color: var(--unity-colors-toolbar-background); border-bottom-width: 1px; border-color: var(--klang-line); }
+.klang-topbar__group { flex-direction: row; align-items: center; flex-shrink: 0; }
+.klang-topbar__divider { width: 1px; height: 22px; margin: 0 6px; background-color: var(--klang-grid); flex-shrink: 0; }
+.klang-topbar .klang-button { height: 26px; }
+.klang-topbar .klang-button--icon { width: 28px; }
+.klang-tabs { flex-direction: row; align-items: stretch; height: 40px; flex-shrink: 1; overflow: hidden; }
+.klang-tab { flex-direction: row; align-items: center; height: 40px; padding: 0 10px; margin: 0; border-width: 0; border-bottom-width: 2px; border-radius: 0; border-color: rgba(0, 0, 0, 0); background-color: rgba(0, 0, 0, 0); opacity: 0.72; }
+.klang-topbar .klang-tab { height: 40px; }
+.klang-tab:hover { background-color: var(--klang-hover); opacity: 1; }
+.klang-tab:focus { border-color: var(--klang-faint); }
+.klang-tab.klang-on { opacity: 1; border-color: rgba(0, 0, 0, 0); border-bottom-color: var(--klang-accent); background-color: rgba(0, 0, 0, 0); }
+.klang-tab.klang-on > .klang-icon { color: var(--klang-accent); }
+.klang-master { width: 200px; }
+.klang-master .klang-value__label { width: 52px; }
+.klang-master .klang-value__number { width: 58px; }
+.klang-level { width: 54px; height: 12px; margin: 0 4px; }
+.klang-content { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-page { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-statusbar { flex-direction: row; align-items: center; height: 24px; flex-shrink: 0; padding: 0 6px; background-color: var(--unity-colors-toolbar-background); border-top-width: 1px; border-color: var(--klang-line); font-size: 11px; }
+.klang-statusbar .klang-icon { width: 13px; height: 13px; margin-right: 4px; }
+.klang-statusbar .klang-button { height: 18px; font-size: 11px; }
+.klang-statusbar__item { margin-left: 12px; }
+.klang-key { font-size: 10px; padding: 0 4px; margin: 0 3px 0 10px; border-width: 1px; border-radius: 3px; border-color: var(--klang-faint); }
+
+.klang-picker { flex-direction: row; align-items: center; height: 32px; flex-shrink: 0; padding: 0 6px; border-bottom-width: 1px; border-color: var(--klang-line); }
+.klang-picker__label { -unity-font-style: bold; margin-right: 6px; }
+.klang-picker__field { width: 230px; flex-shrink: 1; margin: 0 4px; }
+.klang-picker__key { flex-grow: 1; flex-shrink: 1; flex-basis: 0; max-width: 260px; min-width: 60px; }
+
+/* below 1000 px labels give way to icons; below 860 px side panels move under the content */
+.klang-compact .klang-tab .klang-button__text { display: none; }
+.klang-compact .klang-tab.klang-on .klang-button__text { display: flex; }
+.klang-compact .klang-master { width: 128px; }
+.klang-compact .klang-master .klang-value__label { display: none; }
+.klang-compact .klang-hide-compact { display: none; }
+.klang-narrow .klang-master { width: 92px; }
+.klang-narrow .klang-hide-text .klang-button__text { display: none; }
+.klang-narrow .klang-topbar__divider { margin: 0 3px; }
+.klang-narrow .klang-tab { padding: 0 8px; }
+
+/* ---- events ---- */
+.klang-browser { width: 190px; flex-shrink: 0; border-right-width: 1px; border-color: var(--klang-line); }
+.klang-browser__search { margin: 4px; width: auto; }
+.klang-browser__list { flex-grow: 1; }
+.klang-browser__group { height: 22px; padding: 0 8px; font-size: 10px; opacity: 0.68; -unity-font-style: bold; -unity-text-align: middle-left; margin: 0; }
+.klang-browser__item { height: 22px; padding: 0 8px 0 16px; margin: 0; -unity-text-align: middle-left; border-width: 0; border-left-width: 2px; border-color: rgba(0, 0, 0, 0); border-radius: 0; background-color: rgba(0, 0, 0, 0); overflow: hidden; text-overflow: ellipsis; }
+.klang-browser__item:hover { background-color: var(--klang-hover); }
+.klang-browser__item:focus { background-color: var(--klang-hover); }
+.klang-browser__item.klang-on { background-color: var(--klang-tint); border-color: var(--klang-accent); }
+.klang-events__center { flex-grow: 1; flex-shrink: 1; min-width: 380px; flex-basis: 0; }
+.klang-inspector { width: 270px; flex-shrink: 0; border-left-width: 1px; border-color: var(--klang-line); }
+.klang-compact .klang-browser { width: 150px; }
+.klang-compact .klang-inspector { width: 230px; }
+.klang-narrow .klang-browser { display: none; }
+
+.klang-node-head { flex-direction: row; height: 20px; align-items: center; padding: 0 6px; border-bottom-width: 1px; border-color: var(--klang-line); flex-shrink: 0; }
+.klang-node-head > Label { font-size: 10px; opacity: 0.68; margin: 0; padding: 0 2px; }
+.klang-node { flex-direction: row; align-items: center; height: 42px; padding: 0 6px; border-bottom-width: 1px; border-color: var(--klang-grid); border-left-width: 2px; border-left-color: rgba(0, 0, 0, 0); flex-shrink: 0; }
+.klang-node:hover { background-color: var(--klang-hover); }
+.klang-node:focus { border-left-color: var(--klang-faint); }
+.klang-node.klang-on { background-color: var(--klang-tint); border-left-color: var(--klang-accent); }
+.klang-node__name { width: 176px; flex-direction: row; align-items: center; flex-shrink: 0; overflow: hidden; }
+.klang-node__chip { width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 4px; background-color: var(--klang-well); margin-right: 6px; flex-shrink: 0; }
+.klang-node__chip--source { color: var(--klang-accent); }
+.klang-node__label { margin: 0; padding: 0; -unity-font-style: bold; overflow: hidden; text-overflow: ellipsis; }
+.klang-node__kind { margin: 0; padding: 0; font-size: 10px; opacity: 0.68; overflow: hidden; text-overflow: ellipsis; }
+.klang-node__visual { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 40px; height: 30px; margin: 0 6px; background-color: var(--klang-well); border-radius: 3px; overflow: hidden; }
+.klang-node__parent { width: 92px; flex-shrink: 0; margin: 0 2px; }
+.klang-node__gain { width: 84px; flex-shrink: 0; margin: 0 2px; }
+.klang-node__pitch { width: 66px; flex-shrink: 0; margin: 0 2px; }
+.klang-node__delay { width: 66px; flex-shrink: 0; margin: 0 2px; }
+.klang-node__tools { width: 54px; flex-direction: row; flex-shrink: 0; justify-content: flex-end; }
+.klang-compact .klang-node__pitch, .klang-compact .klang-node__delay { display: none; }
+.klang-compact .klang-node__name { width: 140px; }
+.klang-narrow .klang-inspector { display: none; }
+.klang-indent { width: 14px; height: 42px; flex-shrink: 0; }
+.klang-drop { border-width: 1px; border-color: var(--klang-faint); border-radius: 4px; margin: 8px; padding: 8px; align-items: center; justify-content: center; opacity: 0.72; min-height: 34px; }
+.klang-drop--over { border-color: var(--klang-accent); background-color: var(--klang-tint); opacity: 1; }
+
+.klang-rtpc { flex-shrink: 0; border-top-width: 1px; border-color: var(--klang-line); padding: 6px 8px; }
+.klang-rtpc__grid { flex-direction: row; flex-wrap: wrap; }
+.klang-rtpc__cell { flex-direction: row; align-items: center; width: 50%; padding-right: 10px; }
+.klang-rtpc__cell .klang-value { flex-grow: 1; flex-shrink: 1; }
+.klang-rtpc__cell .klang-value__label { width: 78px; }
+.klang-rtpc__dot { width: 7px; height: 7px; border-radius: 4px; border-width: 1px; border-color: var(--klang-virtual); margin-right: 3px; flex-shrink: 0; }
+.klang-rtpc__dot--used { background-color: var(--klang-accent); border-color: var(--klang-accent); }
+.klang-readout { flex-direction: row; align-items: center; margin-top: 4px; padding-top: 6px; border-top-width: 1px; border-color: var(--klang-grid); }
+.klang-readout__item { flex-direction: row; align-items: center; margin-right: 14px; }
+.klang-scope { height: 38px; margin-right: 8px; flex-grow: 1; flex-basis: 0; background-color: var(--klang-well); border-radius: 3px; }
+
+/* ---- matrix ---- */
+.klang-matrix { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-matrix__left { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; padding: 6px 8px; }
+.klang-matrix__side { width: 350px; flex-shrink: 0; border-left-width: 1px; border-color: var(--klang-line); }
+.klang-grid { flex-grow: 1; flex-shrink: 1; min-height: 240px; border-width: 1px; border-color: rgba(0, 0, 0, 0); border-radius: 4px; }
+.klang-grid:focus { border-color: var(--klang-faint); }
+.klang-grid__row { flex-direction: row; flex-grow: 1; flex-basis: 0; min-height: 14px; max-height: 44px; }
+.klang-grid__row--header { flex-grow: 0; flex-basis: auto; height: 20px; }
+.klang-grid__row--header > .klang-grid__head { font-size: 9px; padding: 0 4px 0 0; }
+.klang-grid__head { width: 98px; flex-shrink: 0; margin: 0; padding: 0 6px 0 0; font-size: 11px; -unity-text-align: middle-right; opacity: 0.72; overflow: hidden; }
+.klang-grid__column { flex-grow: 1; flex-basis: 0; margin: 0; padding: 0; font-size: 10px; -unity-text-align: middle-center; opacity: 0.72; overflow: hidden; }
+.klang-grid__head.klang-on, .klang-grid__column.klang-on { opacity: 1; color: var(--klang-accent); -unity-font-style: bold; }
+.klang-cell { flex-grow: 1; flex-basis: 0; margin: 1px; border-radius: 3px; border-width: 2px; border-color: rgba(0, 0, 0, 0); align-items: flex-end; justify-content: flex-start; }
+.klang-cell:hover { border-color: var(--klang-faint); }
+.klang-cell.klang-on { border-color: var(--unity-colors-default-text); }
+.klang-cell__dot { width: 7px; height: 7px; margin: 1px; border-radius: 4px; border-width: 1px; border-color: var(--klang-well); background-color: var(--unity-colors-default-text); }
+.klang-legend { height: 10px; width: 90px; margin: 0 6px; border-radius: 3px; }
+.klang-narrow .klang-matrix { flex-direction: column; }
+.klang-narrow .klang-matrix__left { flex-basis: 286px; flex-shrink: 0; }
+.klang-narrow .klang-matrix__help { display: none; }
+.klang-matrix__help { margin-top: 4px; }
+.klang-narrow .klang-matrix__side { width: auto; border-left-width: 0; border-top-width: 1px; flex-shrink: 1; flex-grow: 4; flex-basis: 0; }
+.klang-narrow .klang-grid__head { width: 80px; }
+.klang-matrix__side .unity-decorator-drawers-container, .klang-snapshot .unity-decorator-drawers-container { display: none; }
+.klang-modes { height: 96px; background-color: var(--klang-well); border-radius: 3px; margin: 4px 0; }
+.klang-mode-row { flex-direction: row; align-items: center; height: 22px; }
+.klang-mode-row .klang-value { flex-grow: 1; flex-basis: 0; margin: 0 2px; }
+.klang-mode-row > Label { width: 22px; }
+
+/* ---- mixer ---- */
+.klang-mixer { flex-grow: 1; flex-shrink: 1; min-height: 0; flex-direction: row; }
+.klang-mixer__main { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.klang-mixer__side { width: 250px; flex-shrink: 0; border-left-width: 1px; border-color: var(--klang-line); }
+.klang-strips { flex-grow: 1; flex-shrink: 1; min-height: 240px; }
+.klang-strips__content { flex-direction: row; flex-grow: 1; padding: 6px; }
+.klang-strip { width: 86px; flex-shrink: 0; margin-right: 4px; padding: 6px 5px; border-width: 1px; border-radius: 4px; border-color: var(--klang-line); background-color: var(--klang-panel); align-items: stretch; }
+.klang-strip:focus { border-color: var(--klang-faint); }
+.klang-strip.klang-on { border-color: var(--klang-accent); }
+.klang-strip--master { width: 104px; margin-left: 8px; }
+.klang-strip--silent .klang-strip__name { opacity: 0.45; }
+.klang-strip__name { -unity-font-style: bold; -unity-text-align: middle-center; margin: 0 0 4px 0; padding: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.klang-strip__rack { height: 58px; flex-shrink: 0; overflow: hidden; }
+.klang-slot { flex-direction: row; align-items: center; height: 17px; margin-bottom: 2px; padding: 0 5px; border-radius: 3px; background-color: var(--klang-well); flex-shrink: 0; }
+.klang-slot > Label { font-size: 10px; margin: 0; padding: 0; flex-grow: 1; overflow: hidden; }
+.klang-slot__lamp { width: 6px; height: 6px; border-radius: 3px; background-color: var(--klang-accent); border-width: 1px; border-color: var(--klang-accent); }
+.klang-slot--off { opacity: 0.6; }
+.klang-slot--off .klang-slot__lamp { background-color: rgba(0, 0, 0, 0); border-color: var(--klang-virtual); }
+.klang-strip__body { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 110px; margin: 4px 0; }
+.klang-strip__meter { width: 30px; flex-shrink: 0; }
+.klang-fader { flex-grow: 1; border-width: 1px; border-color: rgba(0, 0, 0, 0); border-radius: 3px; }
+.klang-fader:focus { border-color: var(--klang-accent); }
+.klang-strip__gain { -unity-text-align: middle-center; margin: 0; padding: 0; font-size: 12px; }
+.klang-strip__lufs { -unity-text-align: middle-center; margin: 0; padding: 0; font-size: 10px; opacity: 0.68; }
+.klang-strip__clip { height: 14px; margin: 0 0 3px 0; padding: 0; font-size: 9px; -unity-text-align: middle-center; -unity-font-style: bold; border-radius: 3px; border-width: 1px; border-color: var(--klang-grid); background-color: rgba(0, 0, 0, 0); color: rgba(0, 0, 0, 0); flex-shrink: 0; }
+.klang-strip__clip.klang-on { background-color: var(--klang-hot); border-color: var(--klang-hot); color: #FFFFFF; }
+.klang-strip__buttons { flex-direction: row; justify-content: center; margin-top: 4px; flex-shrink: 0; }
+.klang-meter-bridge { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.klang-rack { height: 262px; flex-shrink: 0; border-top-width: 1px; border-color: var(--klang-line); }
+.klang-rack__cards { flex-direction: row; padding: 4px; }
+.klang-card { width: 236px; flex-shrink: 0; margin: 2px 4px 2px 0; border-width: 1px; border-radius: 4px; border-color: var(--klang-line); overflow: hidden; }
+.klang-card--wide { width: 400px; }
+.klang-card--off .klang-card__body { opacity: 0.45; }
+.klang-card__head { flex-direction: row; align-items: center; height: 24px; padding: 0 3px 0 7px; background-color: var(--klang-panel); }
+.klang-card__head > Label { -unity-font-style: bold; margin: 0; padding: 0; }
+.klang-card__body { padding: 4px 6px; flex-grow: 1; }
+.klang-card .klang-value { height: 20px; }
+.klang-card .klang-value__label { width: 66px; font-size: 11px; }
+.klang-card .klang-value__number { width: 62px; }
+.klang-curve { background-color: var(--klang-well); border-radius: 3px; height: 66px; margin-bottom: 3px; flex-shrink: 0; }
+.klang-curve--eq { height: 118px; }
+.klang-snapshot { padding: 4px 6px; border-width: 1px; border-color: var(--klang-line); border-radius: 4px; margin-bottom: 4px; }
+.klang-snapshot.klang-on { border-color: var(--klang-accent); background-color: var(--klang-tint); }
+.klang-narrow .klang-mixer__side { width: 200px; }
+.klang-narrow .klang-mixer__side .klang-value__label { width: 60px; }
+.klang-narrow .klang-mixer__side .klang-value__number { width: 58px; }
+.klang-snapshot__name { padding: 0 4px; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; overflow: hidden; justify-content: flex-start; }
+.klang-snapshot__name > .klang-button__text { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left; }
+.klang-snapshot__weight { width: 74px; }
+.klang-narrow .klang-snapshot__weight { width: 58px; }
+.klang-narrow .klang-rack__title { display: none; }
+.klang-rack__name { width: 120px; flex-shrink: 1; min-width: 60px; }
+.klang-rack__send { width: 280px; flex-shrink: 1; min-width: 150px; }
+.klang-rack__send .klang-value__label { width: 86px; }
+
+/* ---- music ---- */
+.klang-music { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-music__transport { flex-direction: row; align-items: center; height: 54px; flex-shrink: 0; padding: 0 10px; border-bottom-width: 1px; border-color: var(--klang-line); }
+.klang-music__position { font-size: 24px; width: 92px; flex-shrink: 0; -unity-text-align: middle-left; margin: 0; padding: 0; }
+.klang-music__beats { width: 150px; height: 30px; flex-shrink: 1; margin: 0 12px 0 0; }
+.klang-music__tempo { width: 210px; flex-shrink: 1; }
+.klang-music__tempo .klang-value__label { width: 40px; }
+.klang-music__queue { flex-direction: row; align-items: center; height: 28px; padding: 0 4px 0 10px; border-radius: 4px; border-width: 1px; border-color: var(--klang-grid); flex-shrink: 1; min-width: 0; }
+.klang-music__queue.klang-on { border-color: var(--klang-accent); background-color: var(--klang-tint); }
+.klang-segments { width: 178px; flex-shrink: 0; border-right-width: 1px; border-color: var(--klang-line); }
+.klang-segment { flex-direction: row; align-items: center; height: 40px; padding: 0 6px 0 8px; border-bottom-width: 1px; border-color: var(--klang-grid); border-left-width: 2px; border-left-color: rgba(0, 0, 0, 0); }
+.klang-segment:hover { background-color: var(--klang-hover); }
+.klang-segment:focus { border-left-color: var(--klang-faint); }
+.klang-segment.klang-on { background-color: var(--klang-tint); border-left-color: var(--klang-accent); }
+.klang-segment--queued { background-color: var(--klang-hover); border-left-color: var(--klang-warm); }
+.klang-segment__name { margin: 0; padding: 0; -unity-font-style: bold; }
+.klang-lanes { flex-grow: 1; flex-shrink: 1; min-height: 0; min-width: 0; }
+.klang-lanes__head { flex-direction: row; align-items: center; height: 32px; flex-shrink: 0; padding: 0 8px; border-bottom-width: 1px; border-color: var(--klang-grid); }
+.klang-ruler { height: 26px; flex-shrink: 0; margin-left: 220px; }
+.klang-lane { flex-direction: row; align-items: stretch; height: 60px; flex-shrink: 0; border-bottom-width: 1px; border-color: var(--klang-grid); }
+.klang-lane__head { width: 220px; flex-shrink: 0; justify-content: center; padding: 0 6px; border-right-width: 1px; border-color: var(--klang-line); }
+.klang-lane__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 30px; margin: 1px 2px; }
+.klang-lane__clip { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.klang-lane__warning { position: absolute; right: 6px; bottom: 3px; font-size: 10px; margin: 0; padding: 1px 5px; border-radius: 3px; background-color: var(--klang-well); color: var(--klang-text); border-width: 1px; border-color: var(--klang-warm); }
+.klang-playhead { position: absolute; top: 0; width: 2px; background-color: var(--klang-accent); }
+.klang-music__bottom { flex-direction: row; flex-shrink: 0; height: 248px; border-top-width: 1px; border-color: var(--klang-line); }
+.klang-music__bottom > .klang-panel { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
+.klang-music__bottom > .klang-panel > .klang-panel__body { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-stems { flex-direction: row; flex-grow: 1; }
+.klang-stem { width: 58px; align-items: stretch; margin-right: 4px; }
+.klang-stem > .klang-fader { margin: 2px 0; }
+.klang-rule { flex-direction: row; align-items: center; height: 24px; border-radius: 4px; }
+.klang-rule.klang-on { background-color: var(--klang-tint); }
+.klang-rule > Label { margin: 0 2px; padding: 0; }
+.klang-rule > .unity-base-field { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 40px; margin: 0 1px; }
+.klang-rule > .klang-value { width: 62px; margin: 0 2px; }
+.klang-rule > .unity-enum-field { min-width: 78px; }
+.klang-rule .unity-base-popup-field__text { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.klang-rule .unity-enum-field__text { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.klang-narrow .klang-rule > .klang-value { width: 54px; margin: 0 1px; }
+.klang-stinger__play { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; overflow: hidden; }
+.klang-narrow .klang-stinger { flex-wrap: wrap; height: 50px; }
+.klang-narrow .klang-stinger > .klang-stinger__play { flex-basis: 90%; }
+.klang-music__bottom > .klang-stem-mix { min-width: 190px; }
+.klang-narrow .klang-music__bottom > .klang-stem-mix { flex-grow: 0; flex-basis: 202px; }
+.klang-quantize { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
+.klang-quantize > .klang-button { flex-grow: 1; height: 30px; margin: 2px; min-width: 88px; }
+.klang-narrow .klang-segments { width: 130px; }
+.klang-narrow .klang-lane__head { width: 170px; }
+.klang-narrow .klang-ruler { margin-left: 170px; }
+.klang-narrow .klang-music__beats { display: none; }
+
+/* ---- profiler ---- */
+.klang-profiler { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-profiler__top { flex-direction: row; flex-shrink: 0; }
+.klang-profiler__cpu { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 300px; }
+.klang-profiler__side { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 260px; }
+.klang-cpu-graph { height: 116px; background-color: var(--klang-well); border-radius: 3px; margin-top: 6px; }
+.klang-voice-bar { height: 16px; border-radius: 3px; margin: 4px 0 2px 0; background-color: var(--klang-well); overflow: hidden; }
+.klang-profiler__health { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 5px 8px; margin: 0 4px; border-width: 1px; border-color: var(--klang-line); border-radius: 4px; flex-shrink: 0; }
+.klang-health { flex-direction: row; align-items: center; margin-right: 18px; height: 20px; }
+.klang-health > .klang-icon { width: 13px; height: 13px; margin-right: 4px; }
+.klang-health > Label { margin: 0; padding: 0 2px; }
+.klang-profiler__bottom { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 150px; }
+.klang-voices { flex-grow: 1; }
+.klang-voices .unity-label { padding-left: 6px; }
+.klang-voices__cell { height: 22px; -unity-text-align: middle-left; margin: 0; padding: 0 6px 0 12px; overflow: hidden; text-overflow: ellipsis; }
+.klang-profiler__acoustics { width: 330px; flex-shrink: 0; }
+.klang-room { height: 170px; background-color: var(--klang-well); border-radius: 3px; margin: 4px 0; flex-shrink: 0; }
+.klang-path { flex-direction: row; align-items: center; height: 20px; }
+.klang-path__mark { width: 14px; height: 10px; margin-right: 5px; flex-shrink: 0; }
+.klang-path > Label { margin: 0; padding: 0 3px; }
+.klang-narrow .klang-profiler__acoustics { width: 240px; }
+.klang-narrow .klang-profiler__side { flex-grow: 1; min-width: 220px; }
