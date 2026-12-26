@@ -1,0 +1,55 @@
+Unity-Klang
+Third-party notices for the source preview
+
+Project code and tools
+----------------------
+Copyright (c) 2026 Kwanjoong Lee. The MIT license is in LICENSE at the
+repository root. These notices describe the source tree and its declared
+dependencies. Inspect separately assembled player builds and added assets
+for their own notices.
+
+Foley Playground audio
+----------------------
+The original WAVs under Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio
+are dedicated under CC0 1.0 Universal (CC0-1.0).
+https://creativecommons.org/publicdomain/zero/1.0/
+
+CORPUS_MANIFEST.json in that directory records the files, SHA-256 hashes,
+format and provenance. The generator in tools/generate_corpus.py uses
+procedural synthesis and an original score. No external samples, soundfonts
+or recordings were used. The generator itself is MIT licensed.
+
+Unity dependencies
+------------------
+The package manifest requests the following Unity packages and modules
+from Unity Package Manager.
+
+  com.unity.burst                  1.8.18
+  com.unity.collections            2.5.1
+  com.unity.mathematics            1.3.2
+  com.unity.modules.animation      1.0.0
+  com.unity.modules.audio          1.0.0
+  com.unity.modules.physics        1.0.0
+  com.unity.modules.uielements     1.0.0
+
+The test project also requests Unity Test Framework and uGUI and pins
+Burst 1.8.21. Unity resolves these packages separately. Refer to the
+license and third-party notices supplied with each resolved version and
+the Unity installation. Unity software is distributed under its own terms.
+
+Rust workspace and offline tools
+--------------------------------
+The preview's native/Cargo.lock lists only first-party Klang crates.
+The Rust toolchain and standard library have separate license notices.
+
+The optional corpus generator uses NumPy 2.3.5 and SciPy 1.16.3. Both
+are installed separately. Consult their distributions for the applicable
+licenses and the notices for bundled numerical libraries. The offline
+WAV verifier uses the Python standard library.
+
+Product names
+-------------
+Unity, FMOD, FMOD Studio and Wwise are names or trademarks of their
+respective owners. References in the documentation describe integration
+or migration concepts. This source preview includes no FMOD or Wwise SDK,
+project, SoundBank or proprietary authoring application.
