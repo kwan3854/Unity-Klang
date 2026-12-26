@@ -1,6 +1,6 @@
 //! Telemetry.
 
-use crate::{Outcome, put, with};
+use crate::{list, put, ready, with};
 use klang_core::abi::*;
 
 #[unsafe(no_mangle)]
@@ -12,39 +12,6 @@ pub unsafe extern "C" fn klang_engine_get_telemetry(
         // SAFETY: forwarded contract.
         unsafe { put(out_snapshot, control.telemetry()) }
     })
-}
-
-/// Copies up to `capacity` items out and reports how many.
-///
-/// # Safety
-/// `out` must be valid for writing `capacity` items, and `out_count` for writing one number.
-unsafe fn list<T>(
-    items: impl Iterator<Item = T>,
-    out: *mut T,
-    capacity: u32,
-    out_count: *mut u32,
-) -> Outcome {
-    let mut count = 0;
-    for item in items.take(capacity as usize) {
-        // SAFETY: `count < capacity`.
-        unsafe { out.add(count as usize).write(item) };
-        count += 1;
-    }
-    // SAFETY: forwarded contract.
-    unsafe { put(out_count, count) }
-}
-
-/// The two outputs of a list, the count zeroed.
-///
-/// # Safety
-/// `out_count` must be null or valid for writing.
-unsafe fn ready<T>(out: *mut T, out_count: *mut u32) -> Outcome {
-    // SAFETY: forwarded contract.
-    unsafe { put(out_count, 0) }?;
-    if out.is_null() {
-        return Err(KlangStatus::NullPointer);
-    }
-    Ok(())
 }
 
 #[unsafe(no_mangle)]

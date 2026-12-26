@@ -5,6 +5,7 @@
 
 use crate::abi::*;
 use crate::dsp::{bessel_i0, hermite4, quarter_sine};
+use crate::encoded::Encoded;
 use crate::resample::{Feed, Window};
 use crate::rt::{at, limit};
 use core::f64::consts::PI;
@@ -111,6 +112,8 @@ pub struct ClipData {
     pub region: LoopRegion,
     levels: Box<[f32]>,
     pub user_data: u64,
+    /// Compressed audio in place of `copies`.
+    encoded: Option<Box<Encoded>>,
 }
 
 // SAFETY: the data is never written after `build`, and borrowed PCM is only read.
@@ -231,6 +234,7 @@ impl ClipData {
             region: LoopRegion::default(),
             levels: Box::default(),
             user_data: desc.user_data,
+            encoded: None,
         };
         clip.levels = clip.measure();
         clip.region = clip.region_for(desc.loop_start_frame as u32, end as u32);
@@ -255,6 +259,13 @@ impl ClipData {
             .map(|copy| copy.pcm.owned_bytes() + size_of_val(&*copy.tail) * 2)
             .sum::<usize>()
             + size_of_val(&*self.levels)
+            + self.encoded().map_or(0, Encoded::heap_bytes)
+    }
+
+    /// Compressed audio, for a clip that has to be read through [`crate::encoded::Media`].
+    #[inline(always)]
+    pub fn encoded(&self) -> Option<&Encoded> {
+        self.encoded.as_deref()
     }
 
     pub fn channels(&self) -> usize {

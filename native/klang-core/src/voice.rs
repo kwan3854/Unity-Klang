@@ -184,6 +184,8 @@ pub(crate) struct Voice {
     pub id: u64,
     pub source: u64,
     pub user_data: u64,
+    /// Instance and layer as in `KLANG_INSTANCE_VOICE`, 0 for a voice on its own.
+    pub member: u64,
     /// Order of arrival; older voices win ties.
     pub sequence: u32,
     pub flags: u32,
@@ -225,6 +227,8 @@ pub(crate) struct Voice {
     pub echoes: Echoes,
     pub near: Ramp,
     pub doppler: Ramp,
+    /// Pitch ratio of the modulation, 1 without.
+    pub bend: f32,
     /// Speed correction of a voice-chat stream.
     pub stretch: f32,
 
@@ -242,6 +246,8 @@ pub(crate) struct Voice {
     pub priority: f32,
     pub audibility: f32,
     pub score: f32,
+    /// What HDR adds to audibility and score, in dB. Minus infinity takes the lane away.
+    pub lift: f32,
     pub meter: Meter,
     pub pitch_hz: f32,
 }
@@ -252,6 +258,7 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     id: 0,
     source: 0,
     user_data: 0,
+    member: 0,
     sequence: 0,
     flags: 0,
     bus: 0,
@@ -291,6 +298,7 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     },
     near: ZERO,
     doppler: ZERO,
+    bend: 1.0,
     stretch: 1.0,
     stream: StreamState::NEW,
     params: NO_PARAMS,
@@ -306,6 +314,7 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     priority: 0.0,
     audibility: crate::dsp::SILENCE_DB,
     score: f32::MIN,
+    lift: 0.0,
     meter: Meter {
         energy: 0.0,
         peak: 0.0,
@@ -359,7 +368,7 @@ impl Voice {
     /// Pitch ratio without the sample rates.
     pub fn ratio(&self) -> f32 {
         limit(
-            self.pitch.value.exp2() * self.doppler.value * self.stretch,
+            self.pitch.value.exp2() * self.doppler.value * self.stretch * self.bend,
             1.0 / 32.0,
             32.0,
         )

@@ -85,3 +85,79 @@ pub fn dsp(kind: u32) -> Option<KlangDspParams> {
     }
     Some(params)
 }
+
+// ---- v1.1 ---------------------------------------------------------------------------------------
+
+pub fn soundfield() -> KlangSoundfieldConfig {
+    KlangSoundfieldConfig {
+        struct_size: size_of::<KlangSoundfieldConfig>() as u32,
+        order: 2,
+        decode_mode: KLANG_DECODE_MAGLS,
+        taps: 128,
+        direct_voices: 8,
+        reflection_order: 1,
+        reflection_voices: 64,
+        reserved: 0,
+    }
+}
+
+/// Switches the window on, as the default soundfield does with its feature.
+pub fn hdr() -> KlangHdrConfig {
+    KlangHdrConfig {
+        struct_size: size_of::<KlangHdrConfig>() as u32,
+        flags: KLANG_HDR_FLAG_ENABLE,
+        bus_mask: 1 << KLANG_BUS_SFX | 1 << KLANG_BUS_FOLEY | 1 << KLANG_BUS_AMBIENCE,
+        reserved: 0,
+        window_top_db: -14.0,
+        window_size_db: 40.0,
+        max_top_db: 24.0,
+        strength: 1.0,
+        attack_ms: 10.0,
+        hold_ms: 100.0,
+        release_db_per_s: 20.0,
+        knee_db: 6.0,
+    }
+}
+
+/// How v0.1 starts sounds: nothing is refused.
+pub fn event_rules() -> KlangEventRules {
+    KlangEventRules {
+        struct_size: size_of::<KlangEventRules>() as u32,
+        steal_policy: KLANG_STEAL_QUIETEST,
+        scope: KLANG_SCOPE_GLOBAL,
+        priority: 128,
+        audibility_cull_db: -144.0,
+        content_rms_db: -20.0,
+        steal_fade_ms: 5.0,
+        ..Default::default()
+    }
+}
+
+/// `None` for an unknown kind.
+pub fn modulator(kind: u32) -> Option<KlangModulatorDesc> {
+    matches!(
+        kind,
+        KLANG_MODULATOR_LFO | KLANG_MODULATOR_RANDOM | KLANG_MODULATOR_ENVELOPE
+    )
+    .then(|| KlangModulatorDesc {
+        struct_size: size_of::<KlangModulatorDesc>() as u32,
+        kind,
+        waveform: KLANG_LFO_SINE,
+        rate_hz: 1.0,
+        depth: 1.0,
+        pulse_width: 0.5,
+        sustain: 1.0,
+        ..Default::default()
+    })
+}
+
+pub fn streaming() -> KlangStreamingConfig {
+    KlangStreamingConfig {
+        struct_size: size_of::<KlangStreamingConfig>() as u32,
+        max_streams: 16,
+        ring_frames: 1 << 15,
+        refill_frames: 4096,
+        head_ms: 200.0,
+        ..Default::default()
+    }
+}

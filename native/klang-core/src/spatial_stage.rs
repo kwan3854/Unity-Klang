@@ -9,6 +9,9 @@
 //! ```
 
 use crate::abi::*;
+use crate::live::Stage;
+use crate::mixer::Mixer;
+use crate::parts::Parts;
 use crate::rt::{Block, Stereo, at, limit};
 use klang_spatial::{
     BinauralCues, BinauralPanner, DirectPath, EarlyReflection, EarlyReflectionEngine, OPEN_LPF_HZ,
@@ -43,13 +46,14 @@ fn unit(v: Vec3) -> Option<Vec3> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Listener {
-    position: Vec3,
-    velocity: Vec3,
-    right: Vec3,
-    up: Vec3,
-    forward: Vec3,
-    head_radius_m: f32,
-    speakers: bool,
+    pub position: Vec3,
+    pub velocity: Vec3,
+    /// Unit vectors of the head in world axes.
+    pub right: Vec3,
+    pub up: Vec3,
+    pub forward: Vec3,
+    pub head_radius_m: f32,
+    pub speakers: bool,
 }
 
 impl Default for Listener {
@@ -112,6 +116,8 @@ pub struct Placement {
     /// Loudness only, no direction.
     pub flat: bool,
     pub speakers: bool,
+    /// `KLANG_SPATIAL_*` as the host asked for it.
+    pub mode: u32,
 }
 
 impl Placement {
@@ -253,6 +259,7 @@ pub fn place(
         blend: limit(params.spatial_blend, 0.0, 1.0),
         flat,
         speakers: listener.speakers || params.mode == KLANG_SPATIAL_STEREO_PAN,
+        mode: params.mode,
     }
 }
 
@@ -262,6 +269,25 @@ struct Chain {
     path: PropagationProcessor,
     panner: BinauralPanner,
     room: EarlyReflectionEngine,
+}
+
+/// What a lane brings along for [`SpatialLane::render`], and where its sound may go besides `direct`
+/// and `reflected`. Gains are pairs for the start and the end of the quantum.
+#[derive(Debug)]
+pub struct Outlet<'a> {
+    pub parts: &'a mut Parts,
+    pub mixer: &'a mut Mixer,
+    pub listener: &'a Listener,
+    pub lane: usize,
+    pub voice: KlangVoiceId,
+    pub bus: usize,
+    /// Loudness of the spatial part. The caller applies it to `direct` and `reflected`, but not to
+    /// what goes into a soundfield.
+    pub space: [f32; 2],
+    /// The caller sends `direct` to these returns. Whatever goes into a soundfield has to be sent
+    /// from here.
+    pub reverb: [f32; 2],
+    pub delay: [f32; 2],
 }
 
 /// Audio part of the spatial stage for one real voice. All its memory is reserved in advance.
@@ -313,6 +339,35 @@ impl SpatialLane {
         self.placement.is_some() && room.is_some_and(EarlyReflectionEngine::is_ringing)
     }
 
+    /// Spatial part of one quantum of a voice. `x` is its mono sound and may be changed.
+    pub fn render(
+        &mut self,
+        x: &mut Block,
+        placement: &Placement,
+        echoes: &Echoes,
+        direct: &mut Stereo,
+        reflected: &mut Stereo,
+        outlet: &mut Outlet<'_>,
+    ) {
+        let (lane, voice) = (outlet.lane, outlet.voice);
+        let mut branch = None;
+        if let Some(paths) = outlet.parts.paths.get_mut() {
+            if self.placement.is_none() {
+                paths.reset(lane);
+            }
+            branch = paths.split(lane, voice, x);
+        }
+        let mono = self.through(x, placement, direct);
+        if let Some(branch) = &branch
+            && let Some(paths) = outlet.parts.paths.get_mut()
+        {
+            paths.pan(lane, branch, direct);
+        }
+        outlet.parts.lap(Stage::Spatial);
+        self.walls(&mono, echoes, reflected);
+        outlet.parts.lap(Stage::Reflections);
+    }
+
     /// Renders the mono block `x` for both ears: the direct sound, and what the walls send back.
     /// Loudness is applied by the caller.
     pub fn process(
@@ -323,8 +378,16 @@ impl SpatialLane {
         direct: &mut Stereo,
         reflected: &mut Stereo,
     ) {
-        let Some(Chain { path, panner, room }) = &mut self.chain else {
-            return;
+        let mono = self.through(x, placement, direct);
+        self.walls(&mono, echoes, reflected);
+    }
+
+    /// The way through air and walls to both ears. Returns the sound before the head.
+    #[inline]
+    fn through(&mut self, x: &Block, placement: &Placement, direct: &mut Stereo) -> Block {
+        let mut mono = *x;
+        let Some(Chain { path, panner, .. }) = &mut self.chain else {
+            return mono;
         };
         let old = self.placement.replace(*placement);
         if old != Some(*placement) {
@@ -353,13 +416,21 @@ impl SpatialLane {
                 let _ = panner.set_cues(&cues, mode);
             }
         }
+        path.process(&mut mono);
+        panner.process_block(&mono, direct);
+        mono
+    }
+
+    /// First reflections of the sound before the head.
+    #[inline]
+    fn walls(&mut self, mono: &Block, echoes: &Echoes, reflected: &mut Stereo) {
+        let Some(Chain { room, .. }) = &mut self.chain else {
+            return;
+        };
         if self.echoes.replace(*echoes) != Some(*echoes) {
             room.set_taps(echoes.taps, echoes.gain);
         }
-        let mut mono = *x;
-        path.process(&mut mono);
-        panner.process_block(&mono, direct);
-        room.process_block(&mono, reflected);
+        room.process_block(mono, reflected);
     }
 }
 
