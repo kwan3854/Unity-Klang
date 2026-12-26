@@ -24,6 +24,9 @@ dependencies = [
 [[package]]
 name = "klang-spatial"
 version = "0.1.0"
+dependencies = [
+ "klang-synth",
+]
 
 [[package]]
 name = "klang-synth"
