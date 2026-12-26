@@ -331,4 +331,204 @@ mod tests {
         .unwrap();
         assert!(y.iter().flatten().all(|v| *v == 0.));
     }
+
+    /// White-ish noise that is the same in every run.
+    fn noise(n: usize) -> Vec<f32> {
+        let mut x = 0x1234_5678_u32;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as i32 as f32 / 2147483648.
+        };
+        (0..n).map(|_| 0.5 * next()).collect()
+    }
+
+    /// The equations of SPEC 02 section 3, one sample after the other.
+    fn reference(x: &[f32], h: HrtfParams) -> Vec<[f32; 2]> {
+        let fs = 48000.;
+        let c = h.cues().unwrap();
+        let pole = |hz: f32| (-TAU * hz / fs).exp();
+        let filter = |x: &[f32], hz: f32, q: f32, db: f32| {
+            let (s, cos) = (TAU * hz / fs).sin_cos();
+            let a = 10f32.powf(db / 40.);
+            let alpha = s / (2. * q);
+            let a0 = 1. + alpha / a;
+            let b = [1. + alpha * a, -2. * cos, 1. - alpha * a].map(|v| v / a0);
+            let a = [-2. * cos / a0, (1. - alpha / a) / a0];
+            let mut y = vec![0f32; x.len()];
+            for n in 0..x.len() {
+                let at = |v: &[f32], back: usize| if n >= back { v[n - back] } else { 0. };
+                y[n] = b[0] * x[n] + b[1] * at(x, 1) + b[2] * at(x, 2)
+                    - a[0] * at(&y, 1)
+                    - a[1] * at(&y, 2);
+            }
+            y
+        };
+        let shelf = |x: &[f32], a: f32, dry: f32, wet: f32| {
+            let mut state = 0f32;
+            x.iter()
+                .map(|x| {
+                    state = (1. - a) * x + a * state;
+                    dry * x + wet * state
+                })
+                .collect::<Vec<_>>()
+        };
+        let boost = 10f32.powf(c.near_bass_db / 20.) - 1.;
+        let warm = shelf(x, pole(180.), 1., boost);
+        let common = filter(&warm, c.pinna_notch_hz, 3., -10.);
+        let common = filter(&common, c.pinna_peak_hz, 1.3, 4.);
+        let ear = |index: usize| {
+            let sign = [1., -1.][index];
+            let delay = 2. + (sign * c.itd_s * fs).max(0.);
+            let read = |n: usize| {
+                let whole = delay as usize;
+                let at = |back: usize| if n >= back { common[n - back] } else { 0. };
+                hermite(
+                    [at(whole - 1), at(whole), at(whole + 1), at(whole + 2)],
+                    delay - whole as f32,
+                )
+            };
+            let late: Vec<f32> = (0..x.len()).map(read).collect();
+            let k = 10f32.powf(c.shadow_db[index] / 20.);
+            shelf(&late, pole(c.shadow_corner_hz), k, 1. - k)
+        };
+        ear(0)
+            .into_iter()
+            .zip(ear(1))
+            .map(|(l, r)| [l, r])
+            .collect()
+    }
+
+    #[test]
+    fn blocks_match_the_equations_sample_by_sample() {
+        let x = noise(2000);
+        for (azimuth, elevation, distance_m) in [
+            (0., 0., 2.),
+            (37., 20., 0.3),
+            (-90., 0., 5.),
+            (140., -35., 1.),
+        ] {
+            let mut h = pose(azimuth, elevation);
+            h.distance_m = distance_m;
+            let mut p = BinauralPanner::new(48000).unwrap();
+            p.set_params(h, OutputMode::Headphones).unwrap();
+            let mut y = vec![[0.; 2]; x.len()];
+            p.process(&x, &mut y).unwrap();
+            for (n, (a, b)) in y.iter().zip(reference(&x, h)).enumerate() {
+                for ear in 0..2 {
+                    assert!((a[ear] - b[ear]).abs() < 2e-5, "{azimuth} {n} {a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_moving_source_sounds_the_same_in_blocks_of_any_length() {
+        let x = noise(9600);
+        let run = |block: usize| {
+            let mut pan = BinauralPanner::new(48000).unwrap();
+            let mut path = PropagationProcessor::without_doppler(48000).unwrap();
+            let mut early = EarlyReflectionEngine::new(48000).unwrap();
+            let mut y = vec![[0.; 2]; x.len()];
+            // Every 960 samples another pose, on both sides of the middle, and another room.
+            for (step, (x, y)) in x.chunks(960).zip(y.chunks_mut(960)).enumerate() {
+                let side = if step % 2 == 0 { 1. } else { -1. };
+                pan.set_params(pose(70. * side, 10. * step as f32), OutputMode::Headphones)
+                    .unwrap();
+                let wall = Occlusion {
+                    factor: 0.05 * step as f32,
+                    lpf_hz: 20000. - 1500. * step as f32,
+                };
+                let air = DirectPath {
+                    gain: 1.,
+                    air_lpf_hz: 9000. + 500. * step as f32,
+                };
+                path.set_path(air, wall).unwrap();
+                let mut probe = room();
+                probe.taps[0].delay_s = 0.004 + 0.001 * step as f32;
+                early
+                    .set_probe(probe, Some(RoomPreset::Hallway.settings()))
+                    .unwrap();
+                for (x, y) in x.chunks(block).zip(y.chunks_mut(block)) {
+                    let mut x = x.to_vec();
+                    path.process(&mut x);
+                    pan.process(&x, y).unwrap();
+                    early.process(&x, y, None).unwrap();
+                }
+            }
+            y
+        };
+        let whole = run(960);
+        for block in [1, 64, 113] {
+            for (n, (a, b)) in run(block).iter().zip(&whole).enumerate() {
+                for ear in 0..2 {
+                    // The lines of the transitions are drawn block by block.
+                    assert!((a[ear] - b[ear]).abs() < 2e-4, "{block} {n} {a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_reset_processor_is_as_good_as_a_new_one() {
+        let x = noise(640);
+        let mut pan = BinauralPanner::new(48000).unwrap();
+        let mut path = PropagationProcessor::new(48000).unwrap();
+        let mut early = EarlyReflectionEngine::new(48000).unwrap();
+        let mut run = |azimuth: f32| {
+            let (mut mono, mut y) = (x.clone(), vec![[0.; 2]; x.len()]);
+            pan.set_params(pose(azimuth, 0.), OutputMode::Headphones)
+                .unwrap();
+            path.set_params(distance(Rolloff::Log), 9., clear())
+                .unwrap();
+            early.set_probe(room(), None).unwrap();
+            path.process(&mut mono);
+            pan.process(&mono, &mut y).unwrap();
+            early.process(&mono, &mut y, None).unwrap();
+            let ringing = early.is_ringing();
+            pan.reset();
+            path.reset();
+            early.reset();
+            assert!(ringing && !early.is_ringing());
+            y
+        };
+        let first = run(50.);
+        run(-120.);
+        assert_eq!(first, run(50.));
+    }
+
+    #[test]
+    fn reflections_ring_as_long_as_their_longest_tap() {
+        let mut e = EarlyReflectionEngine::new(48000).unwrap();
+        let mut taps = [EarlyReflection::default(); 6];
+        taps[3] = EarlyReflection {
+            delay_s: 0.02,
+            gain: 0.5,
+            pan: 0.,
+        };
+        // Out of range, so silent.
+        taps[4].delay_s = 3.;
+        taps[4].gain = 0.5;
+        e.set_room(taps, RoomPreset::Hallway.settings());
+        assert!(!e.is_ringing());
+        let mut x = [0.; BLOCK];
+        let mut out = [[0.; BLOCK]; 2];
+        x[0] = 1.;
+        e.process_block(&x, &mut out);
+        let mut heard = 0.;
+        let mut blocks = 1;
+        while e.is_ringing() {
+            e.process_block(&[0.; BLOCK], &mut out);
+            heard += out.as_flattened().iter().sum::<f32>();
+            blocks += 1;
+            assert!(blocks < 100);
+        }
+        // 960 samples are 15 blocks.
+        assert_eq!(blocks, 17);
+        let expected = 0.5 * 0.56 * 2f32.sqrt();
+        assert!((heard - expected).abs() < 1e-3, "{heard} {expected}");
+        e.process_block(&[0.; BLOCK], &mut out);
+        assert_eq!(out, [[0.; BLOCK]; 2]);
+    }
 }

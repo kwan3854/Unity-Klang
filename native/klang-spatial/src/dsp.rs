@@ -1,7 +1,13 @@
 use std::f32::consts::TAU;
 
+/// Longest stretch the processors work on at once, in frames.
+pub const BLOCK: usize = 64;
+/// Left and right of one block.
+pub type Planar = [[f32; BLOCK]; 2];
+
+/// The sample rates of the engine (SPEC 01 section 1).
 pub fn rate(hz: u32) -> Option<f32> {
-    (32_000..=192_000).contains(&hz).then_some(hz as f32)
+    (22_050..=192_000).contains(&hz).then_some(hz as f32)
 }
 
 #[inline(always)]
@@ -25,10 +31,18 @@ pub fn pole(fs: f32, hz: f32) -> f32 {
     (-TAU * hz.min(fs * 0.45) / fs).exp()
 }
 
+// Filters do not check their memory at every sample, since a test inside the
+// feedback loop costs more than the filter. Whoever owns one calls flush on it
+// after every block, which takes out what decayed to subnormals.
 #[inline(always)]
 pub fn low(state: &mut f32, x: f32, a: f32) -> f32 {
-    *state = clean(x + a * (*state - x));
+    // Two operations in the feedback path rather than three.
+    *state = (1. - a) * x + a * *state;
     *state
+}
+
+pub fn flush(states: &mut [f32]) {
+    states.iter_mut().for_each(|x| *x = clean(*x));
 }
 
 // The two pole peaking EQ can be expressed as dry + scaled resonator.
@@ -45,20 +59,69 @@ pub fn peak(fs: f32, hz: f32, q: f32, db: f32) -> [f32; 3] {
     ]
 }
 
-#[derive(Default, Debug)]
-pub struct Eq(f32, f32);
+/// Transposed direct form II. Its first state is kept as the difference of `first` and `fed`,
+/// which leaves two operations in the feedback path.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Eq {
+    first: f32,
+    fed: f32,
+    second: f32,
+}
+
 impl Eq {
     #[inline(always)]
     pub fn tick(&mut self, x: f32, [g, a1, a2]: [f32; 3]) -> f32 {
         let u = g * x;
-        let y = u + self.0;
-        self.0 = clean(self.1 - a1 * y);
-        self.1 = clean(-u - a2 * y);
-        clean(x + y)
+        let y = (u + self.first) - self.fed;
+        self.first = self.second;
+        self.fed = a1 * y;
+        self.second = -u - a2 * y;
+        x + y
+    }
+
+    pub fn flush(&mut self) {
+        for x in [&mut self.first, &mut self.fed, &mut self.second] {
+            *x = clean(*x);
+        }
     }
 }
 
-#[derive(Debug)]
+/// Values that move in a straight line: at the first sample, and per sample.
+#[derive(Clone, Copy, Debug)]
+pub struct Slope<const N: usize> {
+    pub start: [f32; N],
+    pub step: [f32; N],
+}
+
+impl<const N: usize> Slope<N> {
+    #[inline(always)]
+    pub fn at<const M: usize>(&self, index: usize, fields: [usize; M]) -> [f32; M] {
+        let t = index as f32;
+        fields.map(|field| {
+            let of = |values: &[f32; N]| values.get(field).copied().unwrap_or_default();
+            of(&self.start) + of(&self.step) * t
+        })
+    }
+
+    /// The fields at every sample, as an endless iterator.
+    #[inline(always)]
+    pub fn walk<const M: usize>(&self, fields: [usize; M]) -> impl Iterator<Item = [f32; M]> {
+        let mut value = self.at(0, fields);
+        let step = fields.map(|field| self.step.get(field).copied().unwrap_or_default());
+        std::iter::repeat_with(move || {
+            let now = value;
+            value = std::array::from_fn(|i| now[i] + step[i]);
+            now
+        })
+    }
+
+    /// The field rests at this value.
+    pub fn rests(&self, field: usize, value: f32) -> bool {
+        self.start.get(field) == Some(&value) && self.step.get(field) == Some(&0.)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Ramp<const N: usize> {
     pub value: [f32; N],
     target: [f32; N],
@@ -89,6 +152,27 @@ impl<const N: usize> Ramp<N> {
         self.remaining == 0
     }
 
+    /// Moves on by up to `most` samples, as far as one straight line goes. Returns their number.
+    pub fn advance(&mut self, most: usize) -> (usize, Slope<N>) {
+        if self.remaining == 0 {
+            let slope = Slope {
+                start: self.value,
+                step: [0.; N],
+            };
+            return (most, slope);
+        }
+        let count = most.min(self.remaining as usize);
+        let step = self.delta;
+        let start = std::array::from_fn(|i| self.value[i] + step[i]);
+        self.remaining -= count as u32;
+        self.value = if self.remaining == 0 {
+            self.target
+        } else {
+            std::array::from_fn(|i| self.value[i] + step[i] * count as f32)
+        };
+        (count, Slope { start, step })
+    }
+
     #[inline(always)]
     pub fn next(&mut self) -> [f32; N] {
         if self.remaining != 0 {
@@ -102,6 +186,78 @@ impl<const N: usize> Ramp<N> {
             }
         }
         self.value
+    }
+}
+
+/// Delay line for whole blocks. The start is repeated past the end, so that a read is one slice.
+#[derive(Debug)]
+pub struct Line {
+    data: Box<[f32]>,
+    len: usize,
+    pos: usize,
+}
+
+/// A block and the sample before it.
+const MIRROR: usize = BLOCK + 1;
+
+impl Line {
+    /// Serves delays up to `most`.
+    pub fn new(most: usize) -> Self {
+        // Whole blocks, so that a caller with whole blocks never writes across the end.
+        let len = (most + MIRROR).next_multiple_of(BLOCK);
+        Self {
+            data: vec![0.; len + MIRROR].into_boxed_slice(),
+            len,
+            pos: 0,
+        }
+    }
+
+    pub fn heap_bytes(&self) -> usize {
+        size_of_val(&*self.data)
+    }
+
+    pub fn clear(&mut self) {
+        self.data.fill(0.);
+        self.pos = 0;
+    }
+
+    fn put(&mut self, at: usize, part: &[f32]) {
+        for (to, x) in self.data.iter_mut().skip(at).zip(part) {
+            *to = *x;
+        }
+        if at < MIRROR {
+            let copy = self.data.iter_mut().skip(self.len + at);
+            for (to, x) in copy.zip(part) {
+                *to = *x;
+            }
+        }
+    }
+
+    /// Appends up to one block.
+    pub fn push(&mut self, block: &[f32]) {
+        let room = self.len - self.pos;
+        let (first, rest) = block.split_at_checked(room).unwrap_or((block, &[]));
+        self.put(self.pos, first);
+        if !rest.is_empty() {
+            self.put(0, rest);
+        }
+        self.pos += block.len();
+        if self.pos >= self.len {
+            self.pos -= self.len;
+        }
+    }
+
+    /// The last `count` samples pushed as they were `delay` samples ago, after the one before them.
+    pub fn read(&self, delay: usize, count: usize) -> &[f32] {
+        let back = delay + count + 1;
+        let start = if self.pos >= back {
+            self.pos - back
+        } else {
+            (self.pos + self.len).saturating_sub(back)
+        };
+        self.data
+            .get(start..start.saturating_add(count + 1))
+            .unwrap_or_default()
     }
 }
 
@@ -123,15 +279,22 @@ impl History {
         }
     }
 
+    pub fn clear(&mut self) {
+        self.data.fill(0.);
+    }
+
     #[inline]
     pub fn push(&mut self, x: f32) {
         self.pos = self.pos.wrapping_sub(1) & self.mask;
-        self.data[self.pos] = clean(x);
+        if let Some(slot) = self.data.get_mut(self.pos) {
+            *slot = clean(x);
+        }
     }
 
     #[inline]
     pub fn get(&self, delay: usize) -> f32 {
-        self.data[self.pos.wrapping_add(delay) & self.mask]
+        let index = self.pos.wrapping_add(delay) & self.mask;
+        self.data.get(index).copied().unwrap_or_default()
     }
 
     #[inline]
@@ -140,7 +303,7 @@ impl History {
         let t = delay - n as f32;
         crate::hermite(
             [
-                self.get(n - 1),
+                self.get(n.wrapping_sub(1)),
                 self.get(n),
                 self.get(n + 1),
                 self.get(n + 2),

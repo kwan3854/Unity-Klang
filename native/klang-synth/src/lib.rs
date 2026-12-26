@@ -61,6 +61,11 @@ impl Material {
         Self::WaterSurface,
     ];
 
+    /// The material with this ABI number.
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id as usize).copied()
+    }
+
     pub fn preset(self) -> &'static MaterialPreset {
         &MATERIALS[self as usize]
     }
@@ -391,6 +396,22 @@ pub enum SurfaceModifier {
     Dust,
 }
 
+impl SurfaceModifier {
+    pub const ALL: [Self; 6] = [
+        Self::Dry,
+        Self::Wet,
+        Self::Gravel,
+        Self::Snow,
+        Self::Grass,
+        Self::Dust,
+    ];
+
+    /// The modifier with this ABI number.
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id as usize).copied()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaterialPair {
     pub striker: Material,
@@ -425,6 +446,33 @@ pub struct Pole {
     pub gain: f32,
 }
 
+/// A mode at the sample rate of its voice. The pole follows from it for any pitch.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Partial {
+    /// Turns per sample.
+    pub turns: f32,
+    /// Natural logarithm of the radius.
+    pub decay: f32,
+    pub gain: f32,
+}
+
+impl Partial {
+    /// Modes at or above 0.45 of the sample rate are silent.
+    pub fn pole(self, ratio: f32) -> Pole {
+        let turns = self.turns * ratio;
+        if turns >= 0.45 {
+            return Pole::default();
+        }
+        let radius = self.decay.exp();
+        let (sin, cos) = (TAU * turns).sin_cos();
+        Pole {
+            re: radius * cos,
+            im: radius * sin,
+            gain: self.gain,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ImpactPlan {
     pub poles: [Pole; PRESET_MODES],
@@ -437,14 +485,14 @@ pub struct ImpactPlan {
 impl ModalTrigger {
     /// Prepare the default eight-mode bank once per hit. No heap or sample loop.
     pub fn plan(self, sample_rate: u32) -> Option<ImpactPlan> {
-        let mut poles = [Pole::default(); PRESET_MODES];
+        let mut partials = [Partial::default(); PRESET_MODES];
         let (contact_s, layers) = self.prepare(
             sample_rate,
             ModalPatch::preset(self.pair.target),
-            &mut poles,
+            &mut partials,
         )?;
         Some(ImpactPlan {
-            poles,
+            poles: partials.map(|partial| partial.pole(1.0)),
             contact_s,
             exciter_cutoff_hz: (1.0 / contact_s).min(0.45 * sample_rate as f32),
             layers,
@@ -455,26 +503,25 @@ impl ModalTrigger {
         self,
         sample_rate: u32,
         patch: ModalPatch<'_>,
-        poles: &mut [Pole],
+        partials: &mut [Partial],
     ) -> Option<(f32, [f32; 3])> {
-        if !(32_000..=192_000).contains(&sample_rate)
-            || ![
-                self.mass_kg,
-                self.velocity_mps,
-                self.position,
-                self.wetness,
-                self.striker_hardness,
-            ]
-            .iter()
-            .all(|v| v.is_finite())
+        let fs = dsp::rate(sample_rate)?;
+        if ![
+            self.mass_kg,
+            self.velocity_mps,
+            self.position,
+            self.wetness,
+            self.striker_hardness,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
             || self.mass_kg <= 0.0
             || self.velocity_mps < 0.0
         {
             return None;
         }
-        let fs = sample_rate as f32;
         let target = self.pair.target.preset();
-        let pitch = (target.reference_mass_kg / self.mass_kg.clamp(0.01, 1000.0))
+        let pitch = (patch.mass_kg / self.mass_kg.clamp(0.01, 1000.0))
             .cbrt()
             .clamp(0.25, 4.0);
         let v = (self.velocity_mps / 6.0).min(1.0);
@@ -483,22 +530,24 @@ impl ModalTrigger {
         let hard = (self.striker_hardness.clamp(0.0, 1.0) * target.hardness).sqrt();
         let brightness =
             ((0.25 + 0.75 * v.sqrt()) * hard * (1.0 - 0.3 * wet) * patch.brightness).min(1.0);
-        let contact_s = 0.0001 * 80.0_f32.powf(1.0 - brightness);
+        let contact_s = if patch.contact_ms > 0.0 {
+            // Authored at medium speed. A hard hit is shorter.
+            patch.contact_ms * 0.001 * (1.0 - 2.0 * v.sqrt()).exp2()
+        } else {
+            0.0001 * 80.0_f32.powf(1.0 - brightness)
+        };
         let last = patch.modes.len().saturating_sub(1).max(1) as f32;
-        for (i, (pole, mode)) in poles.iter_mut().zip(patch.modes).enumerate() {
+        for (i, (partial, mode)) in partials.iter_mut().zip(patch.modes).enumerate() {
             let hz = mode.hz * pitch / patch.size_scale;
             if hz >= 0.45 * fs {
                 continue;
             }
             let t60 = mode.t60_s * (1.0 - 0.35 * wet) / patch.damping_scale;
-            let radius = 0.001_f32.powf(1.0 / (t60 * fs));
-            let (sin, cos) = (TAU * hz / fs).sin_cos();
             let shape = 0.15 + 0.85 * (PI * (i + 1) as f32 * position).sin().abs();
-            let gain = mode.gain * shape * (0.25 + 0.75 * brightness).powf(i as f32 / last);
-            *pole = Pole {
-                re: radius * cos,
-                im: radius * sin,
-                gain,
+            *partial = Partial {
+                turns: hz / fs,
+                decay: 0.001_f32.ln() / (t60 * fs),
+                gain: mode.gain * shape * (0.25 + 0.75 * brightness).powf(i as f32 / last),
             };
         }
         let overlay = match self.pair.modifier {

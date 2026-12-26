@@ -11,7 +11,7 @@ pub struct SynthEnvelope {
 
 /// Glottal pulse with three independent zero-delay feedback formants.
 /// Envelope levels have a 25 ms attack and 100 ms release.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct FormantGibberishSynth {
     fs: f32,
     params: GibberishParams,
@@ -21,6 +21,7 @@ pub struct FormantGibberishSynth {
     syllable: u32,
     shift: f32,
     breath: f32,
+    pitch: f32,
     phase: f32,
     dc: f32,
     dc_pole: f32,
@@ -47,6 +48,7 @@ impl FormantGibberishSynth {
             syllable: 1,
             shift: 1.,
             breath: 0.,
+            pitch: 1.,
             phase: 0.,
             dc: 0.,
             dc_pole: pole(fs, 60.),
@@ -64,18 +66,14 @@ impl FormantGibberishSynth {
         breathiness: f32,
         seed: u32,
     ) -> Option<()> {
-        let start = params.frame(0.)?;
+        let total = self.length(&params)?;
         if !(0.5..=2.0).contains(&formant_shift) || !(0.0..=1.0).contains(&breathiness) {
             return None;
         }
         self.params = params;
         self.interrupted = self.last;
         self.age = 0;
-        self.total = (start.duration_s * self.fs).round() as u32;
-        self.syllable = match params.reaction {
-            Reaction::Hm | Reaction::Hey => self.total,
-            _ => self.total.div_ceil(2),
-        };
+        self.set_length(total);
         self.seed = Noise(seed.max(1));
         self.phase = 0.;
         self.dc = 0.;
@@ -83,6 +81,65 @@ impl FormantGibberishSynth {
         self.shift = formant_shift;
         self.breath = breathiness;
         Some(())
+    }
+
+    fn length(&self, params: &GibberishParams) -> Option<u32> {
+        Some((params.frame(0.)?.duration_s * self.fs).round() as u32)
+    }
+
+    fn set_length(&mut self, total: u32) {
+        self.total = total;
+        self.syllable = match self.params.reaction {
+            Reaction::Hm | Reaction::Hey => total,
+            _ => total.div_ceil(2),
+        }
+        .max(1);
+    }
+
+    /// Changes the voice in the middle of a phrase, which goes on at the same place.
+    pub fn set_params(
+        &mut self,
+        params: GibberishParams,
+        formant_shift: f32,
+        breathiness: f32,
+    ) -> Option<()> {
+        let total = self.length(&params)?;
+        if !(0.5..=2.0).contains(&formant_shift) || !(0.0..=1.0).contains(&breathiness) {
+            return None;
+        }
+        self.params = params;
+        if total != self.total {
+            let done = f64::from(self.age) / f64::from(self.total.max(1));
+            self.set_length(total);
+            self.age = ((done * f64::from(total)) as u32).min(total);
+        }
+        self.shift = formant_shift;
+        self.breath = breathiness;
+        Some(())
+    }
+
+    /// Scales the pitch of the voice, not its formants.
+    pub fn set_pitch(&mut self, ratio: f32) {
+        self.pitch = ratio;
+    }
+
+    /// The phrase is over.
+    pub fn is_finished(&self) -> bool {
+        self.age >= self.total
+    }
+
+    /// Lets time pass without rendering it.
+    pub fn skip(&mut self, frames: u64) {
+        let left = u64::from(self.total.saturating_sub(self.age));
+        self.age += frames.min(left) as u32;
+        if frames > 0 {
+            self.bands.iter_mut().for_each(Band::rest);
+            self.dc = 0.;
+            self.last = 0.;
+            self.interrupted = 0.;
+            // The formants follow the phrase every eight samples from here on.
+            self.age = self.age.next_multiple_of(8).min(self.total);
+        }
     }
 
     pub fn envelope(&self) -> SynthEnvelope {
@@ -96,7 +153,9 @@ impl FormantGibberishSynth {
         if self.age.is_multiple_of(8)
             && let Some(frame) = self.params.frame(self.age as f32 / self.fs)
         {
-            self.meter.pitch_hz = frame.pitch_hz;
+            self.bands.iter_mut().for_each(Band::flush);
+            flush([&mut self.dc]);
+            self.meter.pitch_hz = frame.pitch_hz * self.pitch;
             for ((filter, f), bw) in self
                 .bands
                 .iter_mut()
@@ -108,19 +167,22 @@ impl FormantGibberishSynth {
             }
         }
         self.phase += self.meter.pitch_hz / self.fs;
-        if self.phase >= 1. {
-            self.phase -= 1.;
-        }
+        self.phase -= self.phase.floor();
         let pulse = if self.phase < 0.55 {
             (PI * self.phase / 0.55).sin().powi(2)
         } else {
             0.
         };
-        let local = self.age % self.syllable;
+        let local = self.age.checked_rem(self.syllable).unwrap_or_default();
         let time = local as f32 / self.fs;
-        let remaining = (self.syllable - local).min(self.total - self.age) as f32 / self.fs;
+        let left = self.syllable.saturating_sub(local);
+        let remaining = left.min(self.total.saturating_sub(self.age)) as f32 / self.fs;
         let edge = (time / 0.008).min(remaining / 0.018).min(1.);
-        let mut env = 0.5 - 0.5 * (PI * edge).cos();
+        let mut env = if edge < 1. {
+            0.5 - 0.5 * (PI * edge).cos()
+        } else {
+            1.
+        };
         if self.params.reaction == Reaction::Aha && self.age < self.syllable {
             // Leave room for the unvoiced h and accent the second syllable.
             let tail = self.syllable as f32 / self.fs * 0.38;
@@ -139,7 +201,7 @@ impl FormantGibberishSynth {
         let y = self.bands[0].tick(x) + 0.55 * self.bands[1].tick(x) + 0.28 * self.bands[2].tick(x);
         self.age += 1;
         let mix = (time / 0.005).min(1.);
-        let mut x = 0.82 * env * (3.8 * y).tanh();
+        let mut x = 0.82 * env * squash(3.8 * y);
         if self.age <= self.syllable && self.interrupted != 0.0 {
             x = self.interrupted + mix * (x - self.interrupted);
             if mix == 1. {

@@ -350,4 +350,194 @@ mod tests {
             assert!(s.envelope().rms01 < 1e-4 && s.envelope().peak01 < 1e-4);
         }
     }
+
+    /// Hz of a clean tone.
+    fn pitch(x: &[f32]) -> f32 {
+        let crossings = x.windows(2).filter(|p| p[0] < 0. && p[1] >= 0.).count();
+        crossings as f32 * FS as f32 / x.len() as f32
+    }
+
+    #[test]
+    fn skipped_time_ends_where_rendered_time_does() {
+        let largest = |x: &[f32]| x.iter().fold(0f32, |peak, x| peak.max(x.abs()));
+        for material in [
+            Material::HeavySteel,
+            Material::CeramicGlass,
+            Material::WoodHard,
+        ] {
+            for (rendered, frames, ratio) in [(0, 4_800, 1.), (30, 4_000, 1.), (700, 9_001, 1.31)] {
+                let mut real = ModalVoice::new(FS).unwrap();
+                real.set_pitch(ratio);
+                real.trigger(event(material), 5).unwrap();
+                real.render(&mut vec![0.; rendered]);
+                let mut skipped = real;
+                real.render(&mut vec![0.; frames]);
+                skipped.skip(frames as u64);
+                assert_eq!(real.remaining(), skipped.remaining());
+                let (mut a, mut b) = ([0.; 512], [0.; 512]);
+                real.render(&mut a);
+                skipped.render(&mut b);
+                let error: Vec<f32> = a.iter().zip(&b).map(|(a, b)| a - b).collect();
+                let relative = largest(&error) / largest(&a);
+                println!("{material:?} after {rendered} + {frames}: error {relative:.5}");
+                assert!(relative < 0.01, "{material:?} {relative}");
+            }
+        }
+        let mut over = ModalVoice::new(FS).unwrap();
+        over.trigger(event(Material::ClothWool), 5).unwrap();
+        over.skip(u64::MAX);
+        assert!(!over.is_active());
+        assert_eq!(over.remaining(), 0);
+    }
+
+    #[test]
+    fn a_pitch_ratio_moves_every_source() {
+        let modes = [Mode {
+            hz: 600.,
+            gain: 1.,
+            t60_s: 2.,
+        }];
+        let hit = event(Material::EnamelPot);
+        for ratio in [0.5, 1., 1.5] {
+            let mut voice = ModalVoice::new(FS).unwrap();
+            let patch = ModalPatch {
+                modes: &modes,
+                ..ModalPatch::preset(Material::EnamelPot)
+            };
+            voice.trigger_patch(hit, patch, 1).unwrap();
+            voice.set_pitch(ratio);
+            let mut x = vec![0.; 28_800];
+            voice.render(&mut x);
+            let hz = pitch(&x[4_800..]);
+            assert!((hz - 600. * ratio).abs() < 3., "{ratio}: {hz}");
+        }
+        // Above 0.45 of the sample rate a mode is silent.
+        let mut voice = ModalVoice::new(FS).unwrap();
+        let high = [Mode {
+            hz: 15_000.,
+            ..modes[0]
+        }];
+        let patch = ModalPatch {
+            modes: &high,
+            noise: 0.,
+            ..ModalPatch::preset(Material::EnamelPot)
+        };
+        voice.set_pitch(2.);
+        voice.trigger_patch(hit, patch, 1).unwrap();
+        let mut x = [0.; 4_800];
+        voice.render(&mut x);
+        assert!(energy(&x[3_000..]) == 0.);
+
+        let speak = |ratio| {
+            let mut voice = FormantGibberishSynth::new(FS).unwrap();
+            let params = GibberishParams {
+                reaction: Reaction::Hey,
+                base_pitch_hz: 150.,
+                syllables_per_s: 2.,
+                contour_st: [0.; 3],
+            };
+            voice.trigger(params, 1., 0., 3).unwrap();
+            voice.set_pitch(ratio);
+            voice.render(&mut [0.; 9_600]).pitch_hz
+        };
+        assert_eq!((speak(1.), speak(1.5)), (150., 225.));
+    }
+
+    #[test]
+    fn authored_levels_contact_time_and_mass() {
+        let hit = ModalTrigger {
+            striker_hardness: 0.5,
+            ..event(Material::WoodHard)
+        };
+        let preset = ModalPatch::preset(Material::WoodHard);
+        let render = |patch: ModalPatch<'_>| {
+            let mut voice = ModalVoice::new(FS).unwrap();
+            voice.trigger_patch(hit, patch, 9)?;
+            let mut x = [0.; 9_600];
+            voice.render(&mut x);
+            Some(x)
+        };
+        let base = energy(&render(preset).unwrap());
+        let louder = render(ModalPatch { gain: 2., ..preset });
+        assert!((energy(&louder.unwrap()) / base - 4.).abs() < 0.2);
+        let bodiless = render(ModalPatch { body: 0., ..preset });
+        assert!(energy(&bodiless.unwrap()[4_800..]) < 1e-12);
+        // A long contact does not excite the high modes.
+        let treble = |contact_ms| {
+            let x = render(ModalPatch {
+                contact_ms,
+                noise: 0.,
+                ..preset
+            });
+            let x = x.unwrap();
+            let edges: Vec<f32> = x.windows(2).map(|p| p[1] - p[0]).collect();
+            energy(&edges) / energy(&x)
+        };
+        assert!(treble(0.2) > 3. * treble(5.));
+        // Sixteen times as loud, and still no wild sample.
+        let loud = ModalPatch {
+            gain: 16.,
+            ..preset
+        };
+        assert!(render(loud).unwrap().iter().all(|x| x.abs() <= 15.));
+        for bad in [f32::NAN, -1., 1e9] {
+            assert!(
+                render(ModalPatch {
+                    gain: bad,
+                    ..preset
+                })
+                .is_none()
+            );
+            assert!(
+                render(ModalPatch {
+                    contact_ms: bad,
+                    ..preset
+                })
+                .is_none()
+            );
+            assert!(
+                render(ModalPatch {
+                    mass_kg: bad,
+                    ..preset
+                })
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_phrase_keeps_its_place_and_a_splash_is_not_repeated() {
+        let mut voice = FormantGibberishSynth::new(FS).unwrap();
+        let params = GibberishParams {
+            reaction: Reaction::UhOh,
+            base_pitch_hz: 150.,
+            syllables_per_s: 4.,
+            contour_st: [0.; 3],
+        };
+        voice.trigger(params, 1., 0., 3).unwrap();
+        voice.skip(12_000);
+        // Half of the phrase is over, so half of a phrase twice as long is left.
+        let slow = GibberishParams {
+            syllables_per_s: 2.,
+            ..params
+        };
+        voice.set_params(slow, 1., 0.).unwrap();
+        voice.render(&mut [0.; 23_000]);
+        assert!(!voice.is_finished());
+        voice.render(&mut [0.; 1_200]);
+        assert!(voice.is_finished());
+
+        let splash = FlowParams {
+            kind: FlowKind::Water,
+            flow_lps: 0.,
+            splash_litres: 5.,
+            nozzle_pressure_kpa: 0.,
+        };
+        let mut water = FluidWindSynth::new(FS, 19).unwrap();
+        water.set_params(splash).unwrap();
+        water.skip(96_000);
+        let mut x = [0.; 4_800];
+        water.render(&mut x);
+        assert!(energy(&x) < 1e-8, "{}", energy(&x));
+    }
 }

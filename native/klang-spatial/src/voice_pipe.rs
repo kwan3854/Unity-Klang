@@ -179,6 +179,12 @@ impl Effects {
         }
     }
 
+    fn flush(&mut self) {
+        flush(&mut self.radio);
+        flush(&mut self.tin);
+        self.eq.iter_mut().for_each(Eq::flush);
+    }
+
     fn tick(&mut self, x: f32) -> f32 {
         let [a, b, c, d] = self.poles;
         let radio = x - low(&mut self.radio[0], x, a);
@@ -327,6 +333,9 @@ impl ProximityVoicePipe {
             peak = peak.max(x.abs());
             *sample = self.fx.tick(x);
         }
+        flush(&mut self.source.pre);
+        self.hp = clean(self.hp);
+        self.fx.flush();
         self.source.ring.read.0.store(self.source.read, Release);
         let dt = mono.len() as f32 / self.fs;
         let slew = |old: f32, target: f32| {

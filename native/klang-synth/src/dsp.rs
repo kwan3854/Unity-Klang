@@ -1,7 +1,11 @@
 use std::f32::consts::{PI, TAU};
 
+/// Longest stretch a renderer works on at once.
+pub const BLOCK: usize = 64;
+
+/// The sample rates of the engine (SPEC 01 section 1).
 pub fn rate(hz: u32) -> Option<f32> {
-    (32_000..=192_000).contains(&hz).then_some(hz as f32)
+    (22_050..=192_000).contains(&hz).then_some(hz as f32)
 }
 
 #[inline]
@@ -13,6 +17,15 @@ pub fn clean(x: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// Hyperbolic tangent within 0.0014, at a fraction of the cost.
+#[inline]
+pub fn squash(x: f32) -> f32 {
+    // Here the quotient reaches 1.
+    let x = x.clamp(-3.646, 3.646);
+    let sq = x * x;
+    x * (945. + sq * (105. + sq)) / (945. + sq * (420. + sq * 15.))
 }
 
 /// Transparent below the knee. Dense re-strikes and overlapping droplets
@@ -27,10 +40,11 @@ pub fn bounded(x: f32) -> f32 {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Noise(pub u32);
 
 impl Noise {
+    #[inline]
     pub fn white(&mut self) -> f32 {
         let mut x = self.0;
         x ^= x << 13;
@@ -45,10 +59,32 @@ pub fn pole(fs: f32, hz: f32) -> f32 {
     (-TAU * hz.min(fs * 0.45) / fs).exp()
 }
 
+// Filters do not check their memory at every sample, since a test inside the
+// feedback loop costs more than the filter. Whoever owns one calls flush on it
+// every few samples, which takes out what decayed to subnormals.
 #[inline]
 pub fn low(state: &mut f32, x: f32, pole: f32) -> f32 {
-    *state = clean(x + pole * (*state - x));
+    // Two operations in the feedback path rather than three.
+    *state = (1. - pole) * x + pole * *state;
     *state
+}
+
+pub fn flush<const N: usize>(states: [&mut f32; N]) {
+    for state in states {
+        *state = clean(*state);
+    }
+}
+
+/// [`bounded`] for a block, relative to a level of `loud`.
+pub fn bound(loud: f32, out: &mut [f32]) {
+    let knee = 0.8 * loud;
+    let below = out.iter().fold(0u32, |n, x| n + u32::from(x.abs() <= knee));
+    if below as usize == out.len() {
+        out.iter_mut().for_each(|x| *x = clean(*x));
+    } else {
+        let quiet = 1. / loud;
+        out.iter_mut().for_each(|x| *x = loud * bounded(*x * quiet));
+    }
 }
 
 // Trapezoidal state-variable filter. Solving the feedback loop analytically
@@ -69,12 +105,21 @@ impl Band {
         self.a = 1.0 / (1.0 + self.g * (self.g + self.k));
     }
 
+    /// Forgets the past and keeps the tuning.
+    pub fn rest(&mut self) {
+        (self.s1, self.s2) = (0.0, 0.0);
+    }
+
+    pub fn flush(&mut self) {
+        flush([&mut self.s1, &mut self.s2]);
+    }
+
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
         let bp = (self.s1 + self.g * (x - self.s2)) * self.a;
-        self.s1 = clean(2.0 * bp - self.s1);
-        self.s2 = clean(self.s2 + 2.0 * self.g * bp);
-        clean(bp * self.k)
+        self.s1 = 2.0 * bp - self.s1;
+        self.s2 += 2.0 * self.g * bp;
+        bp * self.k
     }
 }
 

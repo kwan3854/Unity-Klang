@@ -1,4 +1,4 @@
-use crate::{DistanceParams, OPEN_LPF_HZ, Occlusion, dsp::*};
+use crate::{DirectPath, DistanceParams, OPEN_LPF_HZ, Occlusion, dsp::*};
 
 #[derive(Debug)]
 struct PitchDelay {
@@ -12,6 +12,14 @@ struct PitchDelay {
 }
 
 impl PitchDelay {
+    fn reset(&mut self) {
+        self.history.clear();
+        self.offset = 0.;
+        self.ratio = 1.;
+        self.target = 1.;
+        self.wet = Ramp::new([0.]);
+    }
+
     fn new(fs: f32) -> Self {
         let span = (fs * 0.040).round();
         Self {
@@ -63,31 +71,58 @@ impl PitchDelay {
 #[derive(Debug)]
 pub struct PropagationProcessor {
     fs: f32,
-    pitch: PitchDelay,
+    pitch: Option<PitchDelay>,
     target: [f32; 4],
     current: [f32; 4],
     coef: Ramp<4>,
     poles: [f32; 3],
-    countdown: u8,
+    countdown: usize,
     rates: [f32; 3],
     started: bool,
 }
 
+/// Samples between two steps of the filters towards their settings.
+const CONTROL: usize = 64;
+
+/// Distance gain, log cutoff of the air, gain and log cutoff of the wall.
+const CLEAR: [f32; 4] = [1., OPEN_LN, 1., OPEN_LN];
+/// Logarithm of [`OPEN_LPF_HZ`].
+const OPEN_LN: f32 = 9.903_487;
+
 impl PropagationProcessor {
     pub fn new(sample_rate: u32) -> Option<Self> {
+        let mut path = Self::without_doppler(sample_rate)?;
+        path.pitch = Some(PitchDelay::new(path.fs));
+        Some(path)
+    }
+
+    /// For sources that already play at the shifted pitch. Needs no delay memory.
+    pub fn without_doppler(sample_rate: u32) -> Option<Self> {
         let fs = rate(sample_rate)?;
-        let init = [1., OPEN_LPF_HZ.ln(), 1., OPEN_LPF_HZ.ln()];
         Some(Self {
             fs,
-            pitch: PitchDelay::new(fs),
-            target: init,
-            current: init,
+            pitch: None,
+            target: CLEAR,
+            current: CLEAR,
             coef: Ramp::new([1., 0., 1., 0.]),
             poles: [0.; 3],
             countdown: 0,
-            rates: [0.010, 0.020, 0.080].map(|t| 1. - (-16. / (fs * t)).exp()),
+            rates: [0.010, 0.020, 0.080].map(|t| 1. - (-(CONTROL as f32) / (fs * t)).exp()),
             started: false,
         })
+    }
+
+    /// Forgets what it heard. The next path applies immediately.
+    pub fn reset(&mut self) {
+        if let Some(pitch) = &mut self.pitch {
+            pitch.reset();
+        }
+        self.target = CLEAR;
+        self.current = CLEAR;
+        self.coef = Ramp::new([1., 0., 1., 0.]);
+        self.poles = [0.; 3];
+        self.countdown = 0;
+        self.started = false;
     }
 
     /// Air absorption uses the SPEC_02 ISO 9613-inspired loss at 8 kHz.
@@ -98,8 +133,17 @@ impl PropagationProcessor {
         distance_m: f32,
         wall: Occlusion,
     ) -> Option<()> {
-        let path = params.evaluate(distance_m)?;
-        if !(0.0..=1.0).contains(&wall.factor) || !(180.0..=OPEN_LPF_HZ).contains(&wall.lpf_hz) {
+        self.set_path(params.evaluate(distance_m)?, wall)
+    }
+
+    /// [`Self::set_params`] for a path that is already evaluated.
+    pub fn set_path(&mut self, path: DirectPath, wall: Occlusion) -> Option<()> {
+        let open = |hz: f32| (180.0..=OPEN_LPF_HZ).contains(&hz);
+        if !(0.0..=1.0).contains(&wall.factor)
+            || !open(wall.lpf_hz)
+            || !open(path.air_lpf_hz)
+            || !(0.0..=16.0).contains(&path.gain)
+        {
             return None;
         }
         self.target = [
@@ -122,26 +166,27 @@ impl PropagationProcessor {
         teleport: bool,
     ) -> Option<()> {
         let ratio = crate::doppler_target(listener_mps, source_mps)?;
-        self.pitch.target = if teleport { 1. } else { ratio };
+        let pitch = self.pitch.as_mut()?;
+        pitch.target = if teleport { 1. } else { ratio };
         if teleport {
-            self.pitch.ratio = 1.;
+            pitch.ratio = 1.;
         }
-        let wet = (self.pitch.target - 1.).abs() > 0.00001;
-        self.pitch
+        let wet = (pitch.target - 1.).abs() > 0.00001;
+        pitch
             .wet
             .set([if wet { 1. } else { 0. }], (self.fs * 0.030) as u32);
         Some(())
     }
 
     pub fn pitch_ratio(&self) -> f32 {
-        self.pitch.ratio
+        self.pitch.as_ref().map_or(1., |pitch| pitch.ratio)
     }
 
     fn coefficients(&self) -> [f32; 4] {
         let [distance, air, transmission, wall] = self.current;
         // Smoothly fade to an exact bypass at the upper cutoff.
         let a = |log: f32| {
-            if log >= OPEN_LPF_HZ.ln() {
+            if log >= OPEN_LN {
                 return 0.;
             }
             let hz = log.exp();
@@ -170,39 +215,80 @@ impl PropagationProcessor {
                 clean(next)
             };
         }
-        self.coef.set(self.coefficients(), 16);
+        self.coef.set(self.coefficients(), CONTROL as u32);
     }
 
     pub fn process(&mut self, mono: &mut [f32]) {
         self.started |= !mono.is_empty();
+        for x in mono.iter_mut() {
+            *x = input(*x);
+        }
         // Common stationary path. Keep writing the dry history so motion
         // can begin without either a discontinuity or a cold pitch shifter.
-        if self.pitch.wet.settled()
-            && self.pitch.wet.value[0] == 0.
-            && self.current == self.target
-            && self.coef.settled()
-        {
-            let [distance, air, transmission, wall] = self.coef.value;
-            for sample in mono {
-                let x = input(*sample);
-                self.pitch.history.push(x);
-                let y = low(&mut self.poles[0], x, air) * distance;
-                let y = low(&mut self.poles[1], y, wall);
-                *sample = clean(low(&mut self.poles[2], y, wall) * transmission);
+        let pitched = self
+            .pitch
+            .as_ref()
+            .is_some_and(|pitch| !pitch.wet.settled() || pitch.wet.value[0] != 0.);
+        if !pitched && self.current == self.target && self.coef.settled() {
+            if let Some(pitch) = &mut self.pitch {
+                mono.iter().for_each(|x| pitch.history.push(*x));
             }
+            let slope = self.coef.advance(mono.len()).1;
+            self.filter(mono, &slope);
             self.countdown = 0;
-            return;
-        }
-        for x in mono {
-            if self.countdown == 0 {
-                self.update();
+        } else {
+            let mut rest = &mut *mono;
+            while !rest.is_empty() {
+                if self.countdown == 0 {
+                    self.update();
+                }
+                let most = (CONTROL - self.countdown).min(rest.len());
+                let (count, slope) = self.coef.advance(most);
+                let Some((part, tail)) = rest.split_at_mut_checked(count.max(1)) else {
+                    break;
+                };
+                if let Some(pitch) = &mut self.pitch {
+                    part.iter_mut().for_each(|x| *x = pitch.tick(*x));
+                }
+                self.filter(part, &slope);
+                self.countdown = (self.countdown + count) % CONTROL;
+                rest = tail;
             }
-            self.countdown = (self.countdown + 1) & 15;
-            let [distance, air, transmission, wall] = self.coef.next();
-            let y = self.pitch.tick(input(*x));
-            let y = low(&mut self.poles[0], y, air) * distance;
-            let y = low(&mut self.poles[1], y, wall);
-            *x = clean(low(&mut self.poles[2], y, wall) * transmission);
         }
+        flush(&mut self.poles);
+        flush(mono);
+    }
+
+    /// Runs the filters that do something.
+    fn filter(&mut self, mono: &mut [f32], slope: &Slope<4>) {
+        let [mut first, mut second, mut third] = self.poles;
+        let last = |mono: &[f32], state: f32| mono.last().copied().unwrap_or(state);
+        if slope.rests(1, 0.) {
+            first = last(mono, first);
+            if !slope.rests(0, 1.) {
+                for (x, [gain]) in mono.iter_mut().zip(slope.walk([0])) {
+                    *x *= gain;
+                }
+            }
+        } else {
+            for (x, [gain, air]) in mono.iter_mut().zip(slope.walk([0, 1])) {
+                *x = low(&mut first, *x, air) * gain;
+            }
+        }
+        if slope.rests(3, 0.) {
+            second = last(mono, second);
+            third = second;
+            if !slope.rests(2, 1.) {
+                for (x, [gain]) in mono.iter_mut().zip(slope.walk([2])) {
+                    *x *= gain;
+                }
+            }
+        } else {
+            for (x, [gain, wall]) in mono.iter_mut().zip(slope.walk([2, 3])) {
+                let y = low(&mut second, *x, wall);
+                *x = low(&mut third, y, wall) * gain;
+            }
+        }
+        self.poles = [first, second, third];
     }
 }

@@ -11,6 +11,7 @@ pub mod reflections;
 pub mod voice_pipe;
 
 pub use binaural::{BinauralPanner, OutputMode};
+pub use dsp::{BLOCK, Planar};
 pub use propagation::PropagationProcessor;
 pub use reflections::{EarlyReflectionEngine, LateReverb};
 pub use voice_pipe::{ProximityVoicePipe, VoiceLevels, VoiceProducer};
@@ -76,20 +77,34 @@ impl HrtfParams {
         }
         let (sin, cos) = self.azimuth_deg.clamp(-180.0, 180.0).to_radians().sin_cos();
         let elevation = self.elevation_deg.clamp(-90.0, 90.0).to_radians();
-        let lateral = (sin * elevation.cos().max(0.0)).clamp(-1.0, 1.0);
-        let radius = self.head_radius_m.clamp(0.06, 0.11);
+        let level = elevation.cos().max(0.0);
+        Some(BinauralCues::toward(
+            [sin * level, elevation.sin(), cos * level],
+            self.distance_m,
+            self.head_radius_m,
+        ))
+    }
+}
+
+impl BinauralCues {
+    /// Cues of a source in the direction `right, up, forward`, a unit vector in the frame of the
+    /// listener. A source that is wide or all around has less of `right`.
+    pub fn toward([right, up, forward]: [f32; 3], distance_m: f32, head_radius_m: f32) -> Self {
+        let lateral = right.clamp(-1.0, 1.0);
+        let up = up.clamp(-1.0, 1.0);
+        let rear = (-forward).clamp(0.0, 1.0);
+        let radius = head_radius_m.clamp(0.06, 0.11);
         let itd_s =
             (radius / SOUND_SPEED_MPS * (lateral.asin() + lateral)).clamp(-MAX_ITD_S, MAX_ITD_S);
-        let rear = (-cos).max(0.0) * elevation.cos().max(0.0);
-        Some(BinauralCues {
+        Self {
             itd_s,
             lateral,
             shadow_db: [-16.0 * lateral.max(0.0), -16.0 * (-lateral).max(0.0)],
             shadow_corner_hz: 4800.0 - 3300.0 * lateral.abs(),
-            pinna_notch_hz: 7900.0 + 2200.0 * elevation.sin() - 850.0 * rear,
-            pinna_peak_hz: 3450.0 + 650.0 * elevation.sin() - 350.0 * rear,
-            near_bass_db: 4.0 * (1.0 - unit(self.distance_m / 0.75)).powi(2),
-        })
+            pinna_notch_hz: 7900.0 + 2200.0 * up - 850.0 * rear,
+            pinna_peak_hz: 3450.0 + 650.0 * up - 350.0 * rear,
+            near_bass_db: 4.0 * (1.0 - unit(distance_m / 0.75)).powi(2),
+        }
     }
 }
 
@@ -443,9 +458,7 @@ pub struct VoiceInput {
 impl VoiceInput {
     /// Input frames consumed per output sample before any rate matching.
     pub fn step(self, engine_hz: u32) -> Option<f64> {
-        if !(32_000..=192_000).contains(&engine_hz) {
-            return None;
-        }
+        dsp::rate(engine_hz)?;
         Some(self.rate as u32 as f64 / engine_hz as f64)
     }
 
