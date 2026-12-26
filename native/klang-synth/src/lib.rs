@@ -67,7 +67,8 @@ impl Material {
     }
 
     pub fn preset(self) -> &'static MaterialPreset {
-        &MATERIALS[self as usize]
+        // The mask tells the optimiser what the type already says.
+        &MATERIALS[self as usize % MATERIAL_COUNT]
     }
 }
 

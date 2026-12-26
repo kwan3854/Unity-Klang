@@ -5,10 +5,12 @@
 use crate::abi::*;
 use crate::dsp::{Fade, Playhead};
 use crate::rt::{Block, QUANTUM, limit};
-use crate::spatial_stage::Placement;
+use crate::source::Elapsed;
+use crate::spatial_stage::{Echoes, Placement};
 use crate::store::Kind;
 use crate::stream::StreamState;
 use core::sync::atomic::{AtomicU32, AtomicU64};
+use klang_spatial::EarlyReflection;
 
 /// No lane.
 pub(crate) const NO_LANE: u16 = u16::MAX;
@@ -194,6 +196,8 @@ pub(crate) struct Voice {
     /// Start, pause or resume.
     pub edge: Option<Edge>,
     pub pausing: bool,
+    /// Since when it rests, while it is paused.
+    pub paused: u64,
     pub stop: Option<Edge>,
     /// `KLANG_END_*` once `stop` is over.
     pub reason: u32,
@@ -218,14 +222,15 @@ pub(crate) struct Voice {
     pub delay: Ramp,
 
     pub placement: Option<Placement>,
+    pub echoes: Echoes,
     pub near: Ramp,
-    pub cutoff: Ramp,
     pub doppler: Ramp,
     /// Speed correction of a voice-chat stream.
     pub stretch: f32,
 
     pub stream: StreamState,
     pub params: KlangContinuousSynthParams,
+    pub elapsed: Elapsed,
     /// A modal voice is silent from here on.
     pub ends: u64,
     /// Time up to which its bank in the pool is current.
@@ -256,6 +261,7 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     start: 0,
     edge: None,
     pausing: false,
+    paused: 0,
     stop: None,
     reason: KLANG_END_FINISHED,
     head: Playhead {
@@ -275,12 +281,24 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     reverb: ZERO,
     delay: ZERO,
     placement: None,
+    echoes: Echoes {
+        taps: [EarlyReflection {
+            delay_s: 0.0,
+            gain: 0.0,
+            pan: 0.0,
+        }; 6],
+        gain: 0.0,
+    },
     near: ZERO,
-    cutoff: ZERO,
     doppler: ZERO,
     stretch: 1.0,
     stream: StreamState::NEW,
     params: NO_PARAMS,
+    elapsed: Elapsed {
+        played: 0,
+        splashes: 0,
+        splashed: 0,
+    },
     ends: NEVER,
     banked: 0,
     level: 0.0,
@@ -368,7 +386,6 @@ impl Voice {
             &mut self.reverb,
             &mut self.delay,
             &mut self.near,
-            &mut self.cutoff,
             &mut self.doppler,
         ];
         self.moving = ramps

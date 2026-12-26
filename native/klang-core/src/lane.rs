@@ -47,6 +47,8 @@ pub(crate) enum Owner {
     Voice,
     /// Fades out on its own.
     Tail,
+    /// The sound is over, and only the walls still answer. Reads no asset.
+    Echo,
 }
 
 /// Gains of a lane at a quantum edge.
@@ -73,6 +75,10 @@ pub(crate) struct Lane {
     pub high: StereoSvf,
     pub filtering: [bool; 2],
     pub space: SpatialLane,
+    /// Has to be silent at the end of this quantum.
+    pub hurry: bool,
+    /// Loudest sample of the last quantum, for lanes without a voice.
+    pub peak: f32,
     pub synth: Synth,
     /// Voice chat: low band taken out, and the gate.
     pub rumble: f32,
@@ -80,7 +86,7 @@ pub(crate) struct Lane {
 }
 
 impl Lane {
-    pub fn new() -> Self {
+    pub fn new(sample_rate: u32) -> Self {
         Self {
             owner: Owner::Free,
             voice: NEW_VOICE,
@@ -90,7 +96,9 @@ impl Lane {
             low: StereoSvf::default(),
             high: StereoSvf::default(),
             filtering: [false; 2],
-            space: SpatialLane::default(),
+            space: SpatialLane::new(sample_rate),
+            hurry: false,
+            peak: 0.0,
             synth: Synth::None,
             rumble: 0.0,
             gate: 0.0,
@@ -104,6 +112,8 @@ impl Lane {
         self.resampler.reset();
         self.filtering = [false; 2];
         self.space.reset();
+        self.hurry = false;
+        self.peak = 0.0;
         self.synth = synth;
         self.rumble = 0.0;
         self.gate = 0.0;
@@ -112,6 +122,15 @@ impl Lane {
     /// Something in here still rings after the source has ended.
     pub fn rings(&self) -> bool {
         self.filtering != [false; 2] || self.levels.is_some_and(|levels| levels.space != 0.0)
+    }
+
+    /// What becomes of a lane whose voice has faded to silence.
+    pub fn fall_silent(&mut self) {
+        self.owner = if self.space.rings() && !self.hurry {
+            Owner::Echo
+        } else {
+            Owner::Free
+        };
     }
 }
 
@@ -156,14 +175,8 @@ pub(crate) fn patch(assets: &Assets, id: u64) -> Option<Patch> {
     }
 }
 
-pub(crate) fn strike(
-    body: &mut Modal,
-    voice: &mut Voice,
-    patch: &Patch,
-    hit: &Hit,
-    sample_rate: f32,
-) {
-    body.strike(patch, &hit.trigger, sample_rate, hit.at);
+pub(crate) fn strike(body: &mut Modal, voice: &mut Voice, patch: &Patch, hit: &Hit) {
+    body.strike(patch, &hit.trigger, hit.at);
     voice.ends = body.ends;
     voice.level = voice.level.max(strike_level(&hit.trigger));
     // 60 dB within two thirds of the time to `ends`.
@@ -171,17 +184,18 @@ pub(crate) fn strike(
     voice.sinking = 0.001f32.powf(1.0 / ticks.max(1.0));
 }
 
-/// One quantum of sound, from the source to the buses.
-pub(crate) fn render_lane(
+/// One quantum of the source of a voice and the number of its channels, or `None` if there is
+/// nothing to hear.
+fn sound(
     lane: &mut Lane,
     voice: &mut Voice,
     plan: Option<&StreamPlan>,
     hits: Option<&mut [Hit; HITS]>,
     offset: usize,
     kit: &mut Kit,
-    cx: &mut Context<'_>,
-) {
-    let (now, sample_rate) = (cx.now, kit.sample_rate as f32);
+    cx: &Context<'_>,
+) -> Option<(Stereo, usize)> {
+    let now = cx.now;
     let mut audio = SILENCE;
     let mut channels = 1;
     let cursor = Cursor {
@@ -191,9 +205,7 @@ pub(crate) fn render_lane(
     };
     match voice.sound {
         Sound::Clip => {
-            let Some(clip) = cx.assets.clips.get(voice.source) else {
-                return;
-            };
+            let clip = cx.assets.clips.get(voice.source)?;
             let feed = ClipFeed {
                 clip,
                 passes: voice.passes,
@@ -211,12 +223,11 @@ pub(crate) fn render_lane(
             );
         }
         Sound::Stream => {
-            let Some(source) = cx.assets.streams.get(voice.source) else {
-                return;
-            };
+            let source = cx.assets.streams.get(voice.source)?;
             channels = source.channels();
             if plan.is_some_and(|plan| !plan.running) {
-                return;
+                // Filters and walls ring on while the stream rests.
+                return lane.levels.map(|_| (audio, channels));
             }
             let feed = StreamFeed {
                 source,
@@ -240,7 +251,7 @@ pub(crate) fn render_lane(
         }
         Sound::Modal => {
             let Synth::Modal(body) = &mut lane.synth else {
-                return;
+                return None;
             };
             let ratio = voice.ratio();
             let mut hits = hits;
@@ -260,18 +271,43 @@ pub(crate) fn render_lane(
                 done = until;
                 let Some(hit) = next else { break };
                 if let Some(patch) = patch(cx.assets, voice.source) {
-                    strike(body, voice, &patch, hit, sample_rate);
+                    strike(body, voice, &patch, hit);
                 }
                 hit.at = NEVER;
+            }
+            if voice.ends != NEVER {
+                voice.ends = now + QUANTUM as u64 + body.remaining();
             }
         }
         Sound::Continuous => {
             let Synth::Continuous(synth) = &mut lane.synth else {
-                return;
+                return None;
             };
             let [left, _] = &mut audio;
-            synth.render(&voice.params, voice.ratio(), sample_rate, left, offset);
+            synth.render(&voice.params, &voice.elapsed, voice.ratio(), left, offset);
             voice.pitch_hz = synth.pitch_hz;
+        }
+    }
+    Some((audio, channels))
+}
+
+/// One quantum of sound, from the source to the buses.
+pub(crate) fn render_lane(
+    lane: &mut Lane,
+    voice: &mut Voice,
+    plan: Option<&StreamPlan>,
+    hits: Option<&mut [Hit; HITS]>,
+    offset: usize,
+    kit: &mut Kit,
+    cx: &mut Context<'_>,
+) {
+    let (now, sample_rate) = (cx.now, kit.sample_rate as f32);
+    let mut audio = SILENCE;
+    let mut channels = 1;
+    if lane.owner != Owner::Echo {
+        match sound(lane, voice, plan, hits, offset, kit, cx) {
+            Some(heard) => (audio, channels) = heard,
+            None => return,
         }
     }
     // Borrowed clips and renderers from outside may hold anything. The filters below must not.
@@ -368,6 +404,8 @@ pub(crate) fn render_lane(
         out = audio;
         spread_out(&mut out, channels, from.flat, to.flat);
     }
+    let mut reflected = SILENCE;
+    let mut rings = false;
     if let Some(placement) = &voice.placement
         && (from.space != 0.0 || to.space != 0.0)
     {
@@ -378,20 +416,37 @@ pub(crate) fn render_lane(
             }
         }
         let [mono, _] = &audio;
-        let mut heard = SILENCE;
+        let mut direct = SILENCE;
         lane.space
-            .process(mono, placement, voice.cutoff.value, sample_rate, &mut heard);
-        mix(&mut out, &heard, [from.space, to.space]);
+            .process(mono, placement, &voice.echoes, &mut direct, &mut reflected);
+        rings = lane.space.rings();
+        mix(&mut out, &direct, [from.space, to.space]);
+    } else {
+        // Nothing of this may come back with the next sound.
+        lane.space.reset();
     }
-    let buses = [
-        (usize::from(voice.bus), [1.0; 2]),
+    let bus = usize::from(voice.bus);
+    let sends = [
+        (bus, [1.0; 2]),
         (KLANG_BUS_REVERB_SEND as usize, [from.reverb, to.reverb]),
         (KLANG_BUS_DELAY_SEND as usize, [from.delay, to.delay]),
     ];
-    for (bus, gains) in buses {
+    for (bus, gains) in sends {
         if let Some(input) = cx.mixer.input(bus) {
             mix(input, &out, gains);
         }
+    }
+    // The rooms of the reverb have walls of their own.
+    if rings && let Some(input) = cx.mixer.input(bus) {
+        let last = if lane.hurry { 0.0 } else { to.space };
+        mix(input, &reflected, [from.space, last]);
+    }
+    if lane.owner != Owner::Voice {
+        let loudest = |audio: &Stereo| {
+            let samples = audio.as_flattened().iter();
+            samples.fold(0f32, |peak, x| peak.max(x.abs()))
+        };
+        lane.peak = loudest(&out).max(loudest(&reflected) * to.space);
     }
 }
 

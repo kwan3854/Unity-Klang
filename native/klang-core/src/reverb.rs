@@ -148,7 +148,7 @@ impl Reverb {
     }
 
     /// Sets the targets for the end of the next quantum. `room` is the listener's room for a reverb
-    /// with `KLANG_DSP_FLAG_FOLLOW_ACOUSTICS`.
+    /// with `KLANG_DSP_FLAG_FOLLOW_ACOUSTICS`, which has no early reflections of its own.
     pub fn configure(&mut self, p: &[f32; 16], room: Option<&KlangAcousticState>) {
         let value = |index: u32| at(p, index as usize);
         let fs = self.sample_rate;
@@ -164,15 +164,10 @@ impl Reverb {
             rt60 = room.rt60_s;
             hf_ratio = room.hf_ratio;
             pre_delay = room.pre_delay_ms;
-            early = room.early_gain;
             late = room.late_gain;
-            for (index, tap) in taps.iter_mut().enumerate() {
-                *tap = (
-                    at(&room.tap_delay_ms, index),
-                    at(&room.tap_gain, index),
-                    at(&room.tap_pan, index),
-                );
-            }
+            // Every voice brings the reflections of its own place in this room (SPEC 02 section 3).
+            early = 0.0;
+            taps = [(0.0, 0.0, 0.0); EARLY];
         }
         let pre_delay = frames(pre_delay, MAX_PRE_DELAY_MS);
         self.wanted = Geometry {

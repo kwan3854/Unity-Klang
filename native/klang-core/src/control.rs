@@ -441,8 +441,7 @@ impl Controller {
         };
         let distance = spatial.map_or(1.0, |spatial| {
             let room = self.room.state.as_ref();
-            let place = place(spatial, &self.listener, room, &self.curves);
-            (1.0 - place.blend) + place.blend * place.gain
+            place(spatial, &self.listener, room, &self.curves).audible()
         });
         let score = gain_to_db(command.gain * distance * level) + 0.5 * command.priority as f32;
         let never_virtual = command.flags & KLANG_VOICE_FLAG_NEVER_VIRTUAL != 0;

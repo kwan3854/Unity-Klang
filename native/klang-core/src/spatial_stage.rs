@@ -1,19 +1,26 @@
 //! Spatial stage (SPEC 02 section 3): from an emitter and the listener to gains, filters and ears.
 //!
 //! [`place`] runs at control rate for every voice. [`SpatialLane`] is the audio part of one real
-//! voice, and the place to hook up `klang_spatial::BinauralPanner`: it gets the same mono block and
-//! the same [`Placement`]. Until then headphones get the head shadow without the time difference
-//! between the ears and without pinna cues.
+//! voice: the propagation filters, the binaural panner and the early reflections of `klang-spatial`.
+//!
+//! ```text
+//! mono ─► air ─► wall ─┬─► head or speakers ─► direct sound
+//!                      └─► history ─► 6 taps ─► reflections
+//! ```
 
 use crate::abi::*;
-use crate::rt::{Block, QUANTUM, Stereo, at, limit};
-use core::f32::consts::{FRAC_PI_4, TAU};
+use crate::rt::{Block, Stereo, at, limit};
+use klang_spatial::{
+    BinauralCues, BinauralPanner, DirectPath, EarlyReflection, EarlyReflectionEngine, OPEN_LPF_HZ,
+    Occlusion, OutputMode, PropagationProcessor, SOUND_SPEED_MPS,
+};
 
-const SOUND_SPEED: f32 = 343.0;
-/// From here on a low-pass does nothing.
-pub const OPEN_HZ: f32 = 20_000.0;
 /// Air loss at 8 kHz in dB per metre.
 const AIR_DB_PER_M: f32 = 0.04;
+/// Head of a listener who does not say.
+const HEAD_RADIUS_M: f32 = 0.0875;
+/// The cutoff of a wall applies in full from this occlusion on.
+const FULL_WALL: f32 = 0.25;
 
 type Vec3 = [f32; 3];
 
@@ -41,6 +48,7 @@ pub struct Listener {
     right: Vec3,
     up: Vec3,
     forward: Vec3,
+    head_radius_m: f32,
     speakers: bool,
 }
 
@@ -52,6 +60,7 @@ impl Default for Listener {
             right: [1.0, 0.0, 0.0],
             up: [0.0, 1.0, 0.0],
             forward: [0.0, 0.0, 1.0],
+            head_radius_m: HEAD_RADIUS_M,
             speakers: false,
         }
     }
@@ -69,6 +78,11 @@ impl Listener {
             right,
             up: cross(forward, right),
             forward,
+            head_radius_m: if params.head_radius_m > 0.0 {
+                params.head_radius_m
+            } else {
+                HEAD_RADIUS_M
+            },
             speakers: params.output_mode == KLANG_LISTENER_SPEAKERS,
         })
     }
@@ -80,15 +94,19 @@ pub type Curves = [[f32; KLANG_ROLLOFF_CURVE_POINTS as usize]; KLANG_ROLLOFF_CUR
 /// How the listener hears one emitter right now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
-    /// Distance, cone and occlusion.
+    /// Distance and cone.
     pub gain: f32,
     /// Pitch ratio.
     pub doppler: f32,
-    /// Low-pass for air and occlusion, log2 of Hz.
-    pub cutoff: f32,
+    /// Low-pass of the air in Hz.
+    pub air_hz: f32,
+    /// Share of the pressure that walls take away, and the low-pass of what gets through.
+    pub occlusion: f32,
+    pub wall_hz: f32,
     /// Unit vector from the listener in its own frame: right, up, forward.
     pub direction: Vec3,
     pub distance: f32,
+    pub head_radius_m: f32,
     /// 0 = plain 2D, 1 = fully spatial.
     pub blend: f32,
     /// Loudness only, no direction.
@@ -97,9 +115,29 @@ pub struct Placement {
 }
 
 impl Placement {
-    /// Where on the ear axis: -1 = left, 1 = right.
-    pub fn lateral(&self) -> f32 {
-        limit(self.direction[0], -1.0, 1.0)
+    /// Share of the voice that reaches the listener.
+    pub fn audible(&self) -> f32 {
+        (1.0 - self.blend) + self.blend * self.gain * (1.0 - self.occlusion)
+    }
+}
+
+/// First reflections of a voice: the taps, and their common gain.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Echoes {
+    pub taps: [EarlyReflection; 6],
+    pub gain: f32,
+}
+
+impl Echoes {
+    pub fn of(room: Option<&KlangAcousticState>) -> Self {
+        room.map_or_else(Self::default, |room| Self {
+            taps: core::array::from_fn(|index| EarlyReflection {
+                delay_s: at(&room.tap_delay_ms, index) * 0.001,
+                gain: at(&room.tap_gain, index),
+                pan: at(&room.tap_pan, index),
+            }),
+            gain: room.early_gain,
+        })
     }
 }
 
@@ -133,7 +171,7 @@ fn cutoff_for(hz: f32, ratio: f32) -> f32 {
     limit(
         hz * ratio / (1.0 - ratio * ratio).max(1e-8).sqrt(),
         180.0,
-        OPEN_HZ,
+        OPEN_LPF_HZ,
     )
 }
 
@@ -166,22 +204,33 @@ pub fn place(
     }
     let speed = |v: Vec3| limit(dot(v, direction) * params.doppler_factor, -250.0, 250.0);
     let doppler = limit(
-        (SOUND_SPEED + speed(listener.velocity)) / (SOUND_SPEED + speed(params.velocity)),
+        (SOUND_SPEED_MPS + speed(listener.velocity)) / (SOUND_SPEED_MPS + speed(params.velocity)),
         0.5,
         2.0,
     );
 
-    let mut cutoff = OPEN_HZ.log2();
+    let mut air_hz = OPEN_LPF_HZ;
     if params.air_absorption > 0.0 {
         let past = (distance.min(params.max_distance_m) - params.min_distance_m).max(0.0);
         let loss = (past * AIR_DB_PER_M * params.air_absorption).min(80.0);
-        cutoff = cutoff_for(8_000.0, 10f32.powf(-loss * 0.05)).log2();
+        air_hz = cutoff_for(8_000.0, 10f32.powf(-loss * 0.05));
     }
+    let flat = params.mode == KLANG_SPATIAL_2D;
+    let (mut occlusion, mut wall_hz) = (0.0, OPEN_LPF_HZ);
     if let Some(room) = room {
-        let occlusion = limit(room.direct_occlusion, 0.0, 1.0);
+        occlusion = limit(room.direct_occlusion, 0.0, 1.0);
+        // Nothing to filter where nothing is in the way.
+        let share = limit(occlusion / FULL_WALL, 0.0, 1.0);
+        let through = limit(room.transmission_lpf_hz, 180.0, OPEN_LPF_HZ);
+        wall_hz = limit(
+            OPEN_LPF_HZ * (through / OPEN_LPF_HZ).powf(share),
+            180.0,
+            OPEN_LPF_HZ,
+        );
+    }
+    if flat {
         gain *= 1.0 - occlusion;
-        let blocked = limit(room.transmission_lpf_hz, 180.0, OPEN_HZ).log2();
-        cutoff = cutoff.min(OPEN_HZ.log2() + (blocked - OPEN_HZ.log2()) * occlusion);
+        occlusion = 0.0;
     }
 
     // A source that surrounds the listener has no direction.
@@ -195,90 +244,122 @@ pub fn place(
     Placement {
         gain,
         doppler,
-        cutoff,
+        air_hz,
+        occlusion,
+        wall_hz,
         direction: [local[0] * focus, local[1], local[2]],
         distance,
+        head_radius_m: listener.head_radius_m,
         blend: limit(params.spatial_blend, 0.0, 1.0),
-        flat: params.mode == KLANG_SPATIAL_2D,
+        flat,
         speakers: listener.speakers || params.mode == KLANG_SPATIAL_STEREO_PAN,
     }
 }
 
-/// Filter settings of one lane at a quantum edge.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Setting {
-    /// Coefficient of the air and occlusion low-pass; 1 lets everything through.
-    air: f32,
-    /// Coefficient of the head shadow.
-    head: f32,
-    gain: [f32; 2],
-    /// Share of each ear that bypasses the shadow.
-    clear: [f32; 2],
+/// Processors of one lane.
+#[derive(Debug)]
+struct Chain {
+    path: PropagationProcessor,
+    panner: BinauralPanner,
+    room: EarlyReflectionEngine,
 }
 
-/// Audio part of the spatial stage for one real voice.
-#[derive(Clone, Copy, Debug, Default)]
+/// Audio part of the spatial stage for one real voice. All its memory is reserved in advance.
+#[derive(Debug)]
 pub struct SpatialLane {
-    setting: Option<Setting>,
-    air: f32,
-    ears: [f32; 2],
+    /// `None` only at sample rates no engine accepts.
+    chain: Option<Chain>,
+    placement: Option<Placement>,
+    echoes: Option<Echoes>,
 }
 
 impl SpatialLane {
-    pub fn reset(&mut self) {
-        *self = Self::default();
+    pub fn new(sample_rate: u32) -> Self {
+        let chain = || {
+            Some(Chain {
+                path: PropagationProcessor::without_doppler(sample_rate)?,
+                panner: BinauralPanner::new(sample_rate)?,
+                room: EarlyReflectionEngine::new(sample_rate)?,
+            })
+        };
+        Self {
+            chain: chain(),
+            placement: None,
+            echoes: None,
+        }
     }
 
-    /// Renders the mono block `x` for both ears. `cutoff` is the smoothed value of
-    /// [`Placement::cutoff`]. Loudness is applied by the caller.
+    pub fn heap_bytes(&self) -> usize {
+        self.chain
+            .as_ref()
+            .map_or(0, |chain| chain.room.heap_bytes())
+    }
+
+    /// Forgets what it heard. The next placement applies at once.
+    pub fn reset(&mut self) {
+        if self.placement.take().is_some()
+            && let Some(chain) = &mut self.chain
+        {
+            chain.path.reset();
+            chain.panner.reset();
+            chain.room.reset();
+        }
+        self.echoes = None;
+    }
+
+    /// Reflections of past sounds are still to come.
+    pub fn rings(&self) -> bool {
+        let room = self.chain.as_ref().map(|chain| &chain.room);
+        self.placement.is_some() && room.is_some_and(EarlyReflectionEngine::is_ringing)
+    }
+
+    /// Renders the mono block `x` for both ears: the direct sound, and what the walls send back.
+    /// Loudness is applied by the caller.
     pub fn process(
         &mut self,
         x: &Block,
         placement: &Placement,
-        cutoff: f32,
-        sample_rate: f32,
-        out: &mut Stereo,
+        echoes: &Echoes,
+        direct: &mut Stereo,
+        reflected: &mut Stereo,
     ) {
-        let pole = |hz: f32| 1.0 - (-TAU * hz / sample_rate).exp();
-        let lateral = placement.lateral();
-        let hz = cutoff.exp2();
-        let air = if hz >= OPEN_HZ - 1.0 { 1.0 } else { pole(hz) };
-        let to = if placement.speakers {
-            let (right, left) = (FRAC_PI_4 * (1.0 + lateral)).sin_cos();
-            Setting {
-                air,
-                head: 1.0,
-                gain: [left.max(0.0), right],
-                clear: [1.0; 2],
-            }
-        } else {
-            // The far ear loses up to 16 dB above the shadow corner.
-            let shadow = |side: f32| 10f32.powf(-0.8 * side.max(0.0));
-            Setting {
-                air,
-                head: pole(4_800.0 - 3_300.0 * lateral.abs()),
-                gain: [1.0; 2],
-                clear: [shadow(lateral), shadow(-lateral)],
-            }
+        let Some(Chain { path, panner, room }) = &mut self.chain else {
+            return;
         };
-        let from = self.setting.replace(to).unwrap_or(to);
-        let [left, right] = out;
-        let (mut low, mut ears) = (self.air, self.ears);
-        for (index, ((x, l), r)) in x.iter().zip(left).zip(right).enumerate() {
-            let t = (index + 1) as f32 * (1.0 / QUANTUM as f32);
-            let glide = |a: f32, b: f32| a + (b - a) * t;
-            low += (x - low) * glide(from.air, to.air);
-            let head = glide(from.head, to.head);
-            let mut heard = [0f32; 2];
-            for ear in 0..2 {
-                ears[ear] += (low - ears[ear]) * head;
-                let clear = glide(from.clear[ear], to.clear[ear]);
-                heard[ear] =
-                    (ears[ear] + (low - ears[ear]) * clear) * glide(from.gain[ear], to.gain[ear]);
+        let old = self.placement.replace(*placement);
+        if old != Some(*placement) {
+            // Every value is in range, so neither of the setters can refuse.
+            let air = DirectPath {
+                gain: 1.0,
+                air_lpf_hz: placement.air_hz,
+            };
+            let wall = Occlusion {
+                factor: placement.occlusion,
+                lpf_hz: placement.wall_hz,
+            };
+            let _ = path.set_path(air, wall);
+            let pose = |p: &Placement| (p.direction, p.distance, p.head_radius_m, p.speakers);
+            if old.as_ref().map(pose) != Some(pose(placement)) {
+                let cues = BinauralCues::toward(
+                    placement.direction,
+                    placement.distance,
+                    placement.head_radius_m,
+                );
+                let mode = if placement.speakers {
+                    OutputMode::Speakers { width: 1.0 }
+                } else {
+                    OutputMode::Headphones
+                };
+                let _ = panner.set_cues(&cues, mode);
             }
-            [*l, *r] = heard;
         }
-        (self.air, self.ears) = (low, ears);
+        if self.echoes.replace(*echoes) != Some(*echoes) {
+            room.set_taps(echoes.taps, echoes.gain);
+        }
+        let mut mono = *x;
+        path.process(&mut mono);
+        panner.process_block(&mono, direct);
+        room.process_block(&mono, reflected);
     }
 }
 
@@ -286,6 +367,8 @@ impl SpatialLane {
 mod tests {
     use super::*;
     use crate::defaults;
+    use crate::rt::QUANTUM;
+    use core::f32::consts::TAU;
 
     const CURVES: Curves = [[0.0; 32]; 16];
 
@@ -332,7 +415,7 @@ mod tests {
         })
         .unwrap();
         let placed = |x, z| place(&at_position([x, 0.0, z]), &listener, None, &CURVES);
-        assert!((placed(0.0, 2.0).lateral() + 1.0).abs() < 1e-6);
+        assert!((placed(0.0, 2.0).direction[0] + 1.0).abs() < 1e-6);
         assert!((placed(3.0, 0.0).direction[2] - 1.0).abs() < 1e-6);
         assert!((placed(0.0, 0.0).direction[2] - 1.0).abs() < 1e-6);
         let flat = KlangListenerParams {
@@ -369,38 +452,102 @@ mod tests {
         };
         let near = at_position([0.0, 0.0, 1.0]);
         let blocked = place(&near, &listener, Some(&room), &CURVES);
-        assert_eq!(blocked.gain, 0.5);
+        assert_eq!((blocked.gain, blocked.occlusion), (1.0, 0.5));
+        assert_eq!(blocked.audible(), 0.5);
+        assert!((blocked.wall_hz - 500.0).abs() < 0.1);
+        // A little in the way takes little, and nothing takes nothing.
+        let wall = |direct_occlusion| {
+            let room = KlangAcousticState {
+                direct_occlusion,
+                ..room
+            };
+            place(&near, &listener, Some(&room), &CURVES).wall_hz
+        };
+        assert_eq!(wall(0.0), OPEN_LPF_HZ);
         // Halfway between 20 kHz and 500 Hz in octaves.
-        assert!((blocked.cutoff.exp2() - (20_000f32 * 500.0).sqrt()).abs() < 5.0);
+        assert!((wall(0.125) - (20_000f32 * 500.0).sqrt()).abs() < 5.0);
+        // Loudness is all there is to a flat voice.
+        let flat = KlangSpatialParams {
+            mode: KLANG_SPATIAL_2D,
+            ..near
+        };
+        let flat = place(&flat, &listener, Some(&room), &CURVES);
+        assert_eq!((flat.gain, flat.occlusion), (0.5, 0.0));
+    }
+
+    /// Plays `x` in place and returns the direct sound and the reflections of both ears.
+    fn play(lane: &mut SpatialLane, x: &[f32], at: &Placement, echoes: &Echoes) -> [Vec<f32>; 4] {
+        let mut out: [Vec<f32>; 4] = Default::default();
+        for x in x.as_chunks::<QUANTUM>().0 {
+            let mut heard = [[[0.0; QUANTUM]; 2]; 2];
+            let [direct, reflected] = &mut heard;
+            lane.process(x, at, echoes, direct, reflected);
+            for (out, heard) in out.iter_mut().zip(heard.as_flattened()) {
+                out.extend(heard);
+            }
+        }
+        out
+    }
+
+    fn energy(x: &[f32]) -> f32 {
+        x.iter().map(|x| x * x).sum()
     }
 
     #[test]
-    fn far_ear_is_shadowed_at_high_frequencies_only() {
-        let placement = place(
-            &at_position([1.0, 0.0, 0.0]),
-            &Listener::default(),
-            None,
-            &CURVES,
-        );
+    fn the_far_ear_hears_less_treble_and_hears_it_later() {
+        let listener = Listener::default();
+        let at_right = place(&at_position([1.0, 0.0, 0.0]), &listener, None, &CURVES);
         let ears = |hz: f32| {
-            let mut lane = SpatialLane::default();
-            let mut energy = [0f32; 2];
-            for quantum in 0..100 {
-                let x = core::array::from_fn(|i| {
-                    (TAU * hz * (quantum * 64 + i) as f32 / 48_000.0).sin()
-                });
-                let mut out = [[0.0; QUANTUM]; 2];
-                lane.process(&x, &placement, OPEN_HZ.log2(), 48_000.0, &mut out);
-                if quantum >= 20 {
-                    for (energy, y) in energy.iter_mut().zip(&out) {
-                        *energy += y.iter().map(|y| y * y).sum::<f32>();
-                    }
-                }
-            }
-            10.0 * (energy[0] / energy[1]).log10()
+            let x: Vec<f32> = (0..6_400)
+                .map(|i| (TAU * hz * i as f32 / 48_000.0).sin())
+                .collect();
+            let mut lane = SpatialLane::new(48_000);
+            let [left, right, ..] = play(&mut lane, &x, &at_right, &Echoes::default());
+            10.0 * (energy(&left[1_280..]) / energy(&right[1_280..])).log10()
         };
         assert!(ears(100.0) > -0.5, "{}", ears(100.0));
         // 16 dB is the asymptote.
         assert!(ears(12_000.0) < -10.0, "{}", ears(12_000.0));
+
+        let mut click = [0.0; 256];
+        click[10] = 1.0;
+        let mut lane = SpatialLane::new(48_000);
+        let [left, right, ..] = play(&mut lane, &click, &at_right, &Echoes::default());
+        let onset = |x: &[f32]| x.iter().position(|x| x.abs() > 0.02).unwrap();
+        // Woodworth: 0.0875 / 343 * (pi / 2 + 1) s are 31 samples.
+        let late = onset(&left) - onset(&right);
+        assert!((28..=33).contains(&late), "{late}");
+    }
+
+    #[test]
+    fn walls_answer_once_and_a_reset_lane_is_silent() {
+        let at_front = place(
+            &at_position([0.0, 0.0, 1.0]),
+            &Listener::default(),
+            None,
+            &CURVES,
+        );
+        let mut room = KlangAcousticState {
+            early_gain: 0.5,
+            ..Default::default()
+        };
+        (room.tap_delay_ms[0], room.tap_gain[0], room.tap_pan[0]) = (10.0, 0.6, -1.0);
+        let echoes = Echoes::of(Some(&room));
+        let mut click = [0.0; 1_024];
+        click[0] = 1.0;
+        let mut lane = SpatialLane::new(48_000);
+        assert!(!lane.rings());
+        let [_, _, left, right] = play(&mut lane, &click[..64], &at_front, &echoes);
+        assert!(lane.rings() && energy(&left) + energy(&right) == 0.0);
+        let [_, _, left, right] = play(&mut lane, &click[64..], &at_front, &echoes);
+        assert!((left[480 - 64] - 0.3).abs() < 1e-3, "{}", left[480 - 64]);
+        assert!((energy(&left) - 0.09).abs() < 1e-3 && energy(&right) < 1e-6);
+        assert!(!lane.rings());
+
+        play(&mut lane, &click[..64], &at_front, &echoes);
+        lane.reset();
+        assert!(!lane.rings());
+        let heard = play(&mut lane, &click[64..], &at_front, &echoes);
+        assert!(heard.iter().all(|x| energy(x) == 0.0));
     }
 }

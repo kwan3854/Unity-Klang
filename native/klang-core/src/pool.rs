@@ -13,7 +13,7 @@ use crate::lane::{
 use crate::resample::Scratch;
 use crate::rt::{QUANTUM, at, limit, quanta};
 use crate::source::{Continuous, Modal, Synth, continuous_level, strike_level};
-use crate::spatial_stage::{OPEN_HZ, place};
+use crate::spatial_stage::{Echoes, place};
 use crate::store::{Assets, Kind};
 use crate::sync::BankReader;
 use crate::voice::{
@@ -25,8 +25,9 @@ use std::sync::Arc;
 const REAL: usize = KLANG_MAX_REAL_VOICES as usize;
 /// Lanes beyond the real voices, for fades of stolen ones.
 const TAILS: usize = 32;
-/// Fade of a tail that has to go at once.
-const HURRY: f32 = QUANTUM as f32;
+/// Fade of a tail that has to go at once. Rounding may add a frame, and it has to be over at the end
+/// of the quantum.
+const HURRY: f32 = (QUANTUM - 1) as f32;
 /// Voices below this audibility are virtual even if lanes are free.
 const FLOOR_DB: f32 = -70.0;
 /// Advantage of a voice that is already real.
@@ -85,8 +86,10 @@ impl Pool {
             kit: Kit::new(sample_rate),
             most: most.min(REAL),
             voices: vec![NEW_VOICE; slots].into_boxed_slice(),
-            lanes: (0..most.min(REAL) + TAILS).map(|_| Lane::new()).collect(),
-            banks: vec![Modal::new(); slots].into_boxed_slice(),
+            lanes: (0..most.min(REAL) + TAILS)
+                .map(|_| Lane::new(sample_rate))
+                .collect(),
+            banks: vec![Modal::new(sample_rate); slots].into_boxed_slice(),
             hits: vec![
                 [Hit {
                     at: NEVER,
@@ -115,6 +118,11 @@ impl Pool {
     pub fn heap_bytes(&self) -> usize {
         size_of_val(&*self.voices)
             + size_of_val(&*self.lanes)
+            + self
+                .lanes
+                .iter()
+                .map(|lane| lane.space.heap_bytes())
+                .sum::<usize>()
             + size_of_val(&*self.banks)
             + size_of_val(&*self.hits)
             + size_of_val(&*self.live)
@@ -198,7 +206,6 @@ impl Pool {
             reverb: Ramp::at(command.reverb_send),
             delay: Ramp::at(command.delay_send),
             near: Ramp::at(1.0),
-            cutoff: Ramp::at(OPEN_HZ.log2()),
             doppler: Ramp::at(1.0),
             priority: 0.5 * command.priority as f32,
             ..NEW_VOICE
@@ -224,7 +231,7 @@ impl Pool {
             }
             Sound::Modal => {
                 if let Some(bank) = self.banks.get_mut(slot) {
-                    *bank = Modal::new();
+                    *bank = Modal::new(rate);
                 }
                 voice.banked = begins;
             }
@@ -272,6 +279,7 @@ impl Pool {
         }
         if voice.has(KLANG_VOICE_FLAG_START_PAUSED) {
             voice.phase = Phase::Paused;
+            voice.paused = now;
         }
         self.enter(slot, voice);
         if over {
@@ -503,7 +511,10 @@ impl Pool {
             return;
         };
         match voice.phase {
-            Phase::Waiting => voice.phase = Phase::Paused,
+            Phase::Waiting => {
+                voice.phase = Phase::Paused;
+                voice.paused = now;
+            }
             Phase::Playing if !voice.pausing => {
                 voice.pausing = true;
                 voice.edge = Some(match voice.edge {
@@ -526,7 +537,19 @@ impl Pool {
         if voice.phase == Phase::Paused {
             voice.phase = Phase::Waiting;
             voice.start = now;
-            let fresh = voice.head.position == 0 && voice.sound == Sound::Clip && fade_ms <= 0.0;
+            // Its body goes on ringing where the pause caught it.
+            let pause = now.saturating_sub(voice.paused);
+            voice.banked += pause;
+            if voice.ends != NEVER {
+                voice.ends += pause;
+            }
+            // What was never heard starts like any other voice, without a fade.
+            let fresh = fade_ms <= 0.0
+                && match voice.sound {
+                    Sound::Clip => voice.head.position == 0,
+                    Sound::Stream => false,
+                    Sound::Modal | Sound::Continuous => voice.elapsed.played == 0,
+                };
             voice.edge = (!fresh).then(|| {
                 let curve = if fade_ms > 0.0 {
                     voice.curve()
@@ -597,23 +620,13 @@ impl Pool {
         self.lanes.iter().position(|lane| lane.owner == Owner::Free)
     }
 
-    /// The tail that is nearest to silence.
-    fn quietest_tail(&self, now: u64) -> Option<usize> {
-        let level = |lane: &Lane| {
-            let fade = lane.fade.map_or(0.0, |fade| fade.position(now));
-            let gains = lane.levels.unwrap_or_default();
-            let loud = gains
-                .flat
-                .iter()
-                .fold(gains.space, |loud, gain| loud.max(*gain));
-            fade * loud * lane.voice.level.max(1e-4)
-        };
+    /// The lane without a voice that is nearest to silence.
+    fn quietest_tail(&self) -> Option<usize> {
         self.lanes
             .iter()
             .enumerate()
-            .filter(|(_, lane)| lane.owner == Owner::Tail)
-            .map(|(index, lane)| (index, level(lane)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, lane)| matches!(lane.owner, Owner::Tail | Owner::Echo))
+            .min_by(|(_, a), (_, b)| a.peak.total_cmp(&b.peak))
             .map(|(index, _)| index)
     }
 
@@ -633,11 +646,16 @@ impl Pool {
             *bank = *body;
             voice.banked = now;
         }
-        if lane.levels.is_none() {
+        let Some(gains) = lane.levels else {
             // It has not made a sound yet.
             lane.owner = Owner::Free;
             return;
-        }
+        };
+        let loud = gains
+            .flat
+            .iter()
+            .fold(gains.space, |loud, gain| loud.max(gain.abs()));
+        lane.peak = loud * voice.level.max(1e-4);
         lane.owner = Owner::Tail;
         lane.voice = *voice;
         lane.fade = Some(match lane.fade {
@@ -655,7 +673,7 @@ impl Pool {
             return;
         }
         // A lane is free unless all tails are taken.
-        let Some(place) = self.free_lane().or_else(|| self.quietest_tail(now)) else {
+        let Some(place) = self.free_lane().or_else(|| self.quietest_tail()) else {
             return;
         };
         self.detach(slot, now);
@@ -669,7 +687,10 @@ impl Pool {
         };
         let synth = match voice.sound {
             Sound::Modal => {
-                let mut body = self.banks.get(slot).copied().unwrap_or_default();
+                let mut body = match self.banks.get(slot) {
+                    Some(bank) => *bank,
+                    None => Modal::new(self.kit.sample_rate),
+                };
                 body.skip(now.saturating_sub(voice.banked));
                 Synth::Modal(body)
             }
@@ -678,9 +699,7 @@ impl Pool {
                     .seed
                     .wrapping_mul(0x9E37_79B1)
                     .wrapping_add(voice.sequence);
-                let mut synth = Continuous::new(self.seed);
-                synth.skip(now.saturating_sub(voice.start));
-                Synth::Continuous(synth)
+                Synth::Continuous(Continuous::new(self.kit.sample_rate, self.seed))
             }
             _ => Synth::None,
         };
@@ -734,6 +753,11 @@ impl Pool {
             && let Some(tagged) = self.continuous.read(slot)
             && tagged.generation == generation
         {
+            let litres = tagged.value.splash_litres;
+            if litres > 0.0 && litres != voice.params.splash_litres {
+                voice.elapsed.splashes = voice.elapsed.splashes.wrapping_add(1);
+                voice.elapsed.splashed = voice.elapsed.played;
+            }
             voice.params = tagged.value;
         }
         if !voice.has(KLANG_VOICE_FLAG_SPATIAL) {
@@ -749,6 +773,7 @@ impl Pool {
         let own = own.filter(|state| state.generation == generation);
         let room = own.map(|state| &state.value).or(cx.room);
         let placement = place(&tagged.value, cx.listener, room, cx.curves);
+        voice.echoes = Echoes::of(room);
         let first = voice.placement.replace(placement).is_none();
         // Chat keeps its pitch, whatever the speed of the talkers.
         let doppler = if voice.sound == Sound::Stream {
@@ -758,7 +783,6 @@ impl Pool {
         };
         if first || jump {
             voice.near = Ramp::at(placement.gain);
-            voice.cutoff = Ramp::at(placement.cutoff);
             voice.doppler = Ramp::at(doppler);
             voice.moving = true;
             return;
@@ -777,7 +801,6 @@ impl Pool {
             }
         };
         toward(&mut voice.near, placement.gain, self.space_step, 1e-5);
-        toward(&mut voice.cutoff, placement.cutoff, self.space_step, 1e-3);
         toward(&mut voice.doppler, doppler, self.doppler_step, 1e-6);
     }
 
@@ -799,9 +822,7 @@ impl Pool {
             }
         };
         voice.level = level;
-        let space = voice.placement.map_or(1.0, |placement| {
-            (1.0 - placement.blend) + placement.blend * placement.gain
-        });
+        let space = voice.placement.map_or(1.0, |placement| placement.audible());
         let chain = at(cx.chain, usize::from(voice.bus));
         voice.audibility = gain_to_db(voice.gain.target * space * chain * level);
         voice.score = voice.audibility + voice.priority;
@@ -892,10 +913,13 @@ impl Pool {
             }
             // Every spare lane is a tail. The quietest one hurries, and the voice waits a quantum.
             self.stale = true;
-            if let Some(tail) = self.quietest_tail(now)
+            if let Some(tail) = self.quietest_tail()
                 && let Some(lane) = self.lanes.get_mut(tail)
             {
                 lane.fade = lane.fade.map(|fade| fade.hurried(now, HURRY));
+                lane.hurry = true;
+                // The next voice without a lane finds another one.
+                lane.peak = f32::INFINITY;
             }
         }
     }
@@ -929,17 +953,19 @@ impl Pool {
 
         self.each(|pool, slot| pool.run(slot, cx));
         for lane in &mut self.lanes {
-            if lane.owner != Owner::Tail {
+            if !matches!(lane.owner, Owner::Tail | Owner::Echo) {
                 continue;
             }
             let mut voice = lane.voice;
             voice.glide(self.kit.sample_rate);
             render_lane(lane, &mut voice, None, None, 0, &mut self.kit, cx);
-            let region = loop_of(&voice, cx.assets);
-            voice.advance(0, region);
+            if lane.owner == Owner::Tail {
+                let region = loop_of(&voice, cx.assets);
+                voice.advance(0, region);
+            }
             lane.voice = voice;
-            if lane.fade.is_none_or(|fade| fade.done(end)) {
-                lane.owner = Owner::Free;
+            if lane.owner == Owner::Echo || lane.fade.is_none_or(|fade| fade.done(end)) {
+                lane.fall_silent();
             }
         }
         self.release_streams(cx.assets);
@@ -1008,12 +1034,13 @@ impl Pool {
                 bank.skip(hit.at.saturating_sub(voice.banked));
                 voice.banked = hit.at;
                 if let Some(patch) = patch(cx.assets, voice.source) {
-                    strike(bank, voice, &patch, hit, sample_rate as f32);
+                    strike(bank, voice, &patch, hit);
                 }
                 hit.at = NEVER;
             }
         }
 
+        voice.elapsed.played += (QUANTUM - offset) as u64;
         let ended = match voice.sound {
             Sound::Clip => match cx.assets.clips.get(voice.source) {
                 Some(clip) => {
@@ -1045,9 +1072,16 @@ impl Pool {
                 (!waiting && voice.ends <= end).then_some(end)
             }
             Sound::Continuous => {
-                let age = end.saturating_sub(voice.start) as f32 / sample_rate as f32;
-                let length = Continuous::duration(&voice.params);
-                length.is_some_and(|length| age >= length).then_some(end)
+                let synth = self.lanes.get(usize::from(voice.lane));
+                let over = match synth.map(|lane| &lane.synth) {
+                    Some(Synth::Continuous(synth)) => synth.finished,
+                    // Nobody hears it, so the clock has to tell.
+                    _ => {
+                        let age = voice.elapsed.played as f32 / sample_rate as f32;
+                        Continuous::duration(&voice.params).is_some_and(|length| age >= length)
+                    }
+                };
+                over.then_some(end)
             }
         };
         if let Some(time) = ended {
@@ -1069,6 +1103,7 @@ impl Pool {
         if voice.edge.is_some_and(|edge| edge.done(end)) {
             if voice.pausing {
                 voice.phase = Phase::Paused;
+                voice.paused = end;
                 voice.pausing = false;
                 self.drop_lane(slot, end);
                 self.stale = true;
@@ -1082,8 +1117,10 @@ impl Pool {
     fn drop_lane(&mut self, slot: usize, now: u64) {
         let index = self.voices.get(slot).map_or(NO_LANE, |voice| voice.lane);
         self.detach(slot, now);
-        if let Some(lane) = self.lanes.get_mut(usize::from(index)) {
-            lane.owner = Owner::Free;
+        if let Some(lane) = self.lanes.get_mut(usize::from(index))
+            && lane.owner == Owner::Tail
+        {
+            lane.fall_silent();
         }
     }
 

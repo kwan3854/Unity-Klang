@@ -140,13 +140,14 @@ impl EarlyReflectionEngine {
                 ..RoomPreset::TimberLivingRoom.settings()
             },
         };
-        self.set_room(probe.taps, room);
+        self.room = room;
+        self.set_taps(probe.taps, room.early_gain);
         Some(())
     }
 
-    /// [`Self::set_probe`] for taps and settings of any origin. Values that make no sense are
-    /// brought into range, and a tap that comes too late is silent.
-    pub fn set_room(&mut self, taps: [EarlyReflection; 6], room: RoomSettings) {
+    /// Taps of any origin and their common gain. Values that make no sense are brought into range,
+    /// and a tap that comes too late is silent.
+    pub fn set_taps(&mut self, taps: [EarlyReflection; 6], early_gain: f32) {
         let mut matrix = Matrix::default();
         for (tap, t) in matrix.iter_mut().zip(taps) {
             let delay = t.delay_s * self.fs;
@@ -160,11 +161,11 @@ impl EarlyReflectionEngine {
                 .unwrap_or_default()
                 .map(|v| v * gain);
         }
-        self.room = room;
+        self.room.early_gain = clean(early_gain).clamp(0., 4.);
         self.latest = matrix;
         if !self.started {
             self.current = matrix;
-            self.gain = [room.early_gain, room.late_send];
+            self.gain = [self.room.early_gain, self.room.late_send];
         } else if self.fade == 0 {
             self.transition();
         }

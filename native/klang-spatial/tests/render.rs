@@ -510,7 +510,7 @@ mod tests {
         // Out of range, so silent.
         taps[4].delay_s = 3.;
         taps[4].gain = 0.5;
-        e.set_room(taps, RoomPreset::Hallway.settings());
+        e.set_taps(taps, 0.56);
         assert!(!e.is_ringing());
         let mut x = [0.; BLOCK];
         let mut out = [[0.; BLOCK]; 2];
