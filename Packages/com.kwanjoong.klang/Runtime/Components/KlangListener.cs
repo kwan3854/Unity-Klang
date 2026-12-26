@@ -1,6 +1,7 @@
 #nullable enable
 using Unity.Profiling;
 using UnityEngine;
+using Klang.Acoustics;
 
 namespace Klang.Components
 {
@@ -15,6 +16,9 @@ namespace Klang.Components
         private IKlangEngine? _engine;
         private KlangMotion _motion;
         private bool _warned;
+        private int _sentRoom;
+        private IKlangEngine? _lastEngine;
+        private ulong _lastHandle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetActive() => Active = null;
@@ -53,7 +57,22 @@ namespace Klang.Components
                 Position = position, Forward = target.forward, Up = target.up,
                 Velocity = _motion.Sample(position, deltaTime)
             };
-            return (_engine ?? KlangComponentServices.Current)?.SetListener(Pose) ?? KlangError.EngineNotRunning;
+            var engine = _engine ?? KlangComponentServices.Current;
+            if (engine == null) return KlangError.EngineNotRunning;
+            var result = engine.SetListener(Pose);
+            if (result.IsOk && (KlangRoomTracker.Active || _sentRoom != 0) && engine is IKlangPortals portals)
+            {
+                int id = KlangRoomTracker.At(gameObject, position);
+                ulong native = engine is KlangEngine concrete ? concrete.NativeHandle : 0;
+                if ((id != _sentRoom || !ReferenceEquals(_lastEngine, engine) || native != _lastHandle)
+                    && portals.SetListenerRoom(id).IsOk)
+                {
+                    _sentRoom = id;
+                    _lastEngine = engine;
+                    _lastHandle = native;
+                }
+            }
+            return result;
         }
     }
 }

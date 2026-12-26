@@ -15,6 +15,8 @@ namespace Klang.Components
         internal static int Count => _count;
         internal static KlangSpatialSource SourceAt(int i) => Sources[i]!;
         private int _slot = -1;
+        private Transform _transform = null!;
+        private bool _sentMotion;
         private KlangMotion _motion;
         private IKlangEngine? _injected;
         protected IKlangEngine? Engine => _injected ?? KlangComponentServices.Current;
@@ -27,6 +29,10 @@ namespace Klang.Components
         internal virtual bool IsSpatial => true;
         internal virtual float Gain => 1f;
         public bool autoOcclusion = true;
+        [Tooltip("Optional room override. Otherwise the highest priority containing zone wins.")]
+        public KlangRoomZone? room;
+        private int _sentRoom;
+        protected int RoomAt(Vector3 p, bool inBatch = false) => room ? room!.RoomId : KlangRoomTracker.At(gameObject, p, inBatch);
         public KlangHandle Handle { get; private set; }
         public Vector3 Position { get; private set; }
         public Vector3 Velocity => _motion.Velocity;
@@ -52,14 +58,25 @@ namespace Klang.Components
             Sources[_slot] = this;
             Handle = handle;
             Owner = engine;
-            BodyId = KlangComponentServices.BodyId(transform);
-            Position = transform.position;
+            _transform = transform;
+            _sentMotion = false;
+            BodyId = KlangComponentServices.BodyId(_transform);
+            Position = _transform.position;
             _motion = default;
             _motion.Sample(Position, 0f);
             Filter = new KlangObstruction { TransmissionLowPassHz = 20000f };
             LastScan = 0;
             LastUpdate = Time.unscaledTimeAsDouble;
+            _sentRoom = 0;
+            SyncRoom();
             return KlangResult.Ok;
+        }
+
+        private void SyncRoom(bool inBatch = false)
+        {
+            if (Owner is not IKlangPortals portals) return;
+            int id = RoomAt(Position, inBatch);
+            if (id != _sentRoom && portals.SetRoom(Handle, id).IsOk) _sentRoom = id;
         }
 
         protected void Untrack()
@@ -88,6 +105,8 @@ namespace Klang.Components
         public static void SyncAll(float deltaTime)
         {
             using var scope = Marker.Auto();
+            int count = _count;
+            KlangRoomTracker.BeginFrame(count);
             for (int i = _count - 1; i >= 0; i--)
             {
                 var source = Sources[i]!;
@@ -97,10 +116,13 @@ namespace Klang.Components
                     source.Untrack();
                     continue;
                 }
-                Vector3 p = source.transform.position;
+                Vector3 p = source._transform.position;
                 if (!KlangComponentServices.Finite(p)) continue;
+                float moved = (p - source.Position).sqrMagnitude;
                 source.Position = p;
-                engine.SetMotion(source.Handle, p, source._motion.Sample(p, deltaTime));
+                if ((KlangRoomTracker.Active || source._sentRoom != 0) && (moved > 4f || KlangRoomTracker.Due(i, count))) source.SyncRoom(true);
+                if (moved == 0f && source._sentMotion && source.Velocity.sqrMagnitude == 0f && engine is KlangEngine) continue;
+                source._sentMotion = engine.SetMotion(source.Handle, p, source._motion.Sample(p, deltaTime)).IsOk;
             }
         }
 

@@ -40,7 +40,8 @@ namespace Klang.Components
                 if (stopped.IsError && stopped.Error != KlangError.StaleHandle) return stopped.Error;
             }
             var request = new KlangPlayRequest(id).At(transform.position).WithGain(gainDb);
-            var result = engine.Play(request);
+            var result = engine is KlangEngine concrete && Klang.Acoustics.KlangRoomTracker.Active
+                ? concrete.PlayInRoom(request, RoomAt(transform.position)) : engine.Play(request);
             if (!result.TryGetValue(out var handle)) return result;
             var tracking = Track(engine, handle);
             if (tracking.IsError)

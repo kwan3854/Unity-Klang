@@ -12,7 +12,9 @@ namespace Klang.Acoustics
         [Min(.01f)] public float blendMetres = 1f;
         public int priority;
         private BoxCollider _box = null!;
-        private static readonly KlangRoomZone?[] Zones = new KlangRoomZone[128];
+        private static readonly KlangRoomZone?[] Zones = new KlangRoomZone[127];
+        /// <summary>Stable for the duration of registration. Zero is outdoors or unregistered.</summary>
+        public int RoomId { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetZones() => Array.Clear(Zones, 0, Zones.Length);
@@ -35,13 +37,39 @@ namespace Klang.Acoustics
             }
             if (empty < 0) return KlangError.CapacityExceeded;
             Zones[empty] = this;
+            RoomId = empty + 1;
+            KlangRoomTracker.Add(this);
             return KlangResult.Ok;
         }
 
         public void Unregister()
         {
-            for (int i = 0; i < Zones.Length; i++)
-                if (ReferenceEquals(Zones[i], this)) Zones[i] = null;
+            if (RoomId == 0) return;
+            if (ReferenceEquals(Zones[RoomId - 1], this)) Zones[RoomId - 1] = null;
+            RoomId = 0;
+            KlangRoomTracker.Remove(this);
+        }
+
+        private int _sample;
+        private bool _enabled;
+        private Matrix4x4 _toLocal;
+        private Vector3 _center, _half;
+
+        // A motion batch tests up to sixteen points against this same box.
+        // Sample the Unity objects once. Direct queries always use live data.
+        internal bool Contains(Vector3 position, int sample)
+        {
+            if (sample == 0 || sample != _sample)
+            {
+                _sample = sample;
+                _enabled = _box.enabled;
+                _toLocal = transform.worldToLocalMatrix;
+                _center = _box.center;
+                _half = _box.size * .5f;
+            }
+            if (!_enabled) return false;
+            Vector3 d = _toLocal.MultiplyPoint3x4(position) - _center;
+            return Mathf.Abs(d.x) <= _half.x && Mathf.Abs(d.y) <= _half.y && Mathf.Abs(d.z) <= _half.z;
         }
 
         public float Weight(Vector3 worldPosition)

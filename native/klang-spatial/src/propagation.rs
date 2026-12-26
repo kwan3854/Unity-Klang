@@ -1,5 +1,8 @@
 use crate::{DirectPath, DistanceParams, OPEN_LPF_HZ, Occlusion, dsp::*};
 
+#[path = "portals.rs"]
+pub mod portals;
+
 #[derive(Debug)]
 struct PitchDelay {
     history: History,
