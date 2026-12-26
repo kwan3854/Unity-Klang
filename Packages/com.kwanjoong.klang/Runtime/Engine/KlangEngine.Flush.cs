@@ -16,23 +16,24 @@ namespace Klang
             return value;
         }
 
-        /// <summary>The instance's own value, else the global one. False when nobody set either.</summary>
+        /// <summary>The instance's own value, else the global one, else the default. False when nobody set either.</summary>
         private bool TryReadParameter(int index, KlangEventData data, int local, out float value)
         {
             value = 0f;
             if (local < 0) return false;
-            if ((_instances[index].ParameterMask & (1u << local)) != 0)
+            int global = data.Parameters[local];
+            ref KlangParameterRule rule = ref _parameters.Rules[global];
+            if (!rule.IsShared && (_instances[index].ParameterMask & (1u << local)) != 0)
             {
-                value = _values[index * KlangEventData.MaxParameters + local];
+                value = rule.Limit(_values[index * KlangEventData.MaxParameters + local]);
                 return true;
             }
 
-            int global = data.Parameters[local];
-            value = _parameters.Values[global];
+            value = _parameters.Shared(global);
             return _parameters.IsSet[global];
         }
 
-        /// <summary>Everything that shapes one voice: variance, node gains, curves, blend weights.</summary>
+        /// <summary>Everything that shapes one voice on this side: variance, node gains, and what the native engine does not do.</summary>
         private KlangVoiceMix Mix(int index, ref KlangVoiceSlot voice)
         {
             ref KlangInstance instance = ref _instances[index];
@@ -45,13 +46,13 @@ namespace Klang
                 {
                     ref KlangNodeData n = ref data.Nodes[voice.Path.Node[d]];
                     decibels += n.GainDb;
-                    if (n.Kind == KlangNodeKind.Blend) weight *= BlendWeight(data, n, voice.Path.Child[d], ReadParameter(index, data, n.Parameter));
+                    if (n.Kind == KlangNodeKind.Blend && !n.InEngine) weight *= BlendWeight(data, n, voice.Path.Child[d], ReadParameter(index, data, n.Parameter));
                 }
 
                 for (int i = 0; i < data.Curves.Length; i++)
                 {
                     ref KlangCurveData curve = ref data.Curves[i];
-                    if (curve.Node >= 0 && voice.Path.Find(curve.Node) < 0) continue;
+                    if (curve.InEngine || (curve.Node >= 0 && voice.Path.Find(curve.Node) < 0)) continue;
                     float value = curve.Evaluate(ReadParameter(index, data, curve.Parameter));
                     mix.RampMs = Math.Max(mix.RampMs, curve.SmoothingMs);
                     switch (curve.Target)
@@ -66,13 +67,14 @@ namespace Klang
                 }
             }
 
+            if (data != null && data.HighPassInEngine) mix.HighPass = Math.Max(mix.HighPass, KlangEventRoutes.HighPassBaseHz);
             mix.Gain = Math.Min(4f, KlangMath.DbToGain(decibels) * weight);
             mix.Pitch = semitones == 0f ? 1f : Mathf.Clamp(MathF.Pow(2f, semitones / 12f), 0.125f, 8f);
             mix.Reverb = Math.Min(4f, KlangMath.DbToGain(send));
             return mix;
         }
 
-        /// <summary>Equal power between the two neighbours of <paramref name="x"/>; every other child is silent.</summary>
+        /// <summary>A crossfade between the two neighbours of <paramref name="x"/>; every other child is silent.</summary>
         private static float BlendWeight(KlangEventData data, in KlangNodeData n, int child, float x)
         {
             Span<KlangChildData> children = data.Children.AsSpan(n.FirstChild, n.ChildCount);
@@ -81,7 +83,8 @@ namespace Klang
             int other = x < here ? child - 1 : child + 1;
             if ((uint)other >= (uint)children.Length) return 1f; // past the first or last position
             float t = (x - here) / (children[other].Position - here);
-            return t < 1f ? MathF.Cos(t * MathF.PI * 0.5f) : 0f;
+            if (t >= 1f) return 0f;
+            return n.Linear ? 1f - t : MathF.Cos(t * MathF.PI * 0.5f);
         }
 
         /// <summary>Sends what changed since the last frame, in as few calls as possible.</summary>
@@ -120,6 +123,7 @@ namespace Klang
             ref KlangInstance instance = ref _instances[index];
             instance.ParametersDirty = false;
             KlangEventData? data = instance.Event;
+            if (data != null && data.NativeParameters != 0u && instance.Native != 0UL) SendParameters(index, data);
             for (int slot = instance.FirstVoice; slot >= 0; slot = _voices[slot].Next)
             {
                 ref KlangVoiceSlot voice = ref _voices[slot];
@@ -144,6 +148,7 @@ namespace Klang
                 *command = Command(ref instance, index, mix);
                 command->kind = KlangAbi.KLANG_VOICE_CMD_SET_PARAMS;
                 command->flags = 0;
+                command->user_data = HandleOf(index).Raw; // for Retry; the voice keeps its own
                 command->voice = voice.Id;
                 command->param_mask = changed;
                 // Before the first block is out there is nothing to smooth from.

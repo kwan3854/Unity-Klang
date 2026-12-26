@@ -29,6 +29,9 @@ namespace Klang
                 case KlangNodeKind.Random:
                     if (n.ChildCount > 0) seconds = StartChild(ref start, data, n, PickRandom(ref _instances[start.Instance], data, n), ref path);
                     break;
+                case KlangNodeKind.Shuffle:
+                    if (n.ChildCount > 0) seconds = StartChild(ref start, data, n, PickShuffle(ref _instances[start.Instance], data, n), ref path);
+                    break;
                 case KlangNodeKind.Sequence when !n.Continuous:
                     if (n.ChildCount == 0) break;
                     int step = data.Nodes[node].Cursor % n.ChildCount;
@@ -83,6 +86,21 @@ namespace Klang
             return Math.Max(0, pick);
         }
 
+        private int PickShuffle(ref KlangInstance instance, KlangEventData data, in KlangNodeData n)
+        {
+            if (instance.FixedSeed)
+            {
+                // A fixed seed must give the same pick whatever was played before.
+                KlangShuffleBag full = default;
+                return KlangShuffle.Next(ref full, n.ChildCount, n.NoRepeat, KlangMath.Next(ref instance.Rng));
+            }
+
+            KlangShuffleData bag = data.Bags[n.Bag];
+            ulong seed = _shuffleSeed + bag.Salt;
+            if (bag.PerEmitter == null) return KlangShuffle.Next(ref bag.Shared, n.ChildCount, n.NoRepeat, seed);
+            return KlangShuffle.Next(ref bag.PerEmitter.Get(instance.Emitter), n.ChildCount, n.NoRepeat, seed + KlangShuffle.SplitMix(instance.Emitter));
+        }
+
         private int PickSwitch(int index, KlangEventData data, in KlangNodeData n)
         {
             if (n.Group < 0) return 0;
@@ -112,7 +130,7 @@ namespace Klang
             voice.Path = path;
             voice.Sent = Mix(start.Instance, ref voice);
 
-            NativeVoiceCommand command = Command(ref instance, start.Instance, voice.Sent);
+            NativeVoiceCommand command = Command(ref instance, start.Instance, voice.Sent, KlangEventRoutes.LayerOf(data, ref voice.Path));
             command.start_sample = start.At;
             command.stop_sample = start.Stop;
             command.quantize = start.Quantize;
@@ -174,7 +192,7 @@ namespace Klang
         }
 
         /// <summary>A PLAY command with everything that depends on the instance rather than on the source.</summary>
-        private NativeVoiceCommand Command(ref KlangInstance instance, int index, in KlangVoiceMix mix)
+        private NativeVoiceCommand Command(ref KlangInstance instance, int index, in KlangVoiceMix mix, uint layer = 0u)
         {
             NativeVoiceCommand command = _command;
             command.kind = KlangAbi.KLANG_VOICE_CMD_PLAY;
@@ -187,6 +205,14 @@ namespace Klang
             command.reverb_send = mix.Reverb;
             command.user_data = HandleOf(index).Raw;
             if (instance.Paused) command.flags |= KlangAbi.KLANG_VOICE_FLAG_START_PAUSED;
+            if (instance.Native != 0UL)
+            {
+                // Its events still carry the handle, and the priority is in the rules of the event.
+                command.flags |= KlangAbi.KLANG_VOICE_FLAG_INSTANCE;
+                command.user_data = KlangAbi.InstanceVoice(instance.Native, layer);
+                command.priority = 128;
+            }
+
             return command;
         }
 

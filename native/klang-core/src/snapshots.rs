@@ -25,8 +25,11 @@ const DSP_FIELDS: usize = KLANG_DSP_PARAM_COUNT as usize + 1;
 const SEND_BASE: usize = BUSES * BUS_FIELDS;
 const DSP_BASE: usize = SEND_BASE + BUSES * BUSES;
 const ENGINE_BASE: usize = DSP_BASE + BUSES * SLOTS * DSP_FIELDS;
+const RTPC_BASE: usize = ENGINE_BASE + 3;
+const HDR_BASE: usize = RTPC_BASE + KLANG_MAX_RTPCS as usize;
+const HDR_FIELDS: usize = 3;
 /// Entries of the parameter table.
-pub const PARAMS: usize = ENGINE_BASE + 3;
+pub const PARAMS: usize = HDR_BASE + HDR_FIELDS;
 /// Shortest change of an effect. A filter that rings at the frequency it hears clicks if its
 /// resonance changes faster.
 const SHORTEST_MS: f32 = 5.0;
@@ -34,10 +37,29 @@ const SHORTEST_MS: f32 = 5.0;
 /// Where one table entry belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    Bus { bus: usize, field: u32 },
-    Send { bus: usize, to: usize },
-    Dsp { bus: usize, slot: usize, field: u32 },
-    Engine { field: u32 },
+    Bus {
+        bus: usize,
+        field: u32,
+    },
+    Send {
+        bus: usize,
+        to: usize,
+    },
+    Dsp {
+        bus: usize,
+        slot: usize,
+        field: u32,
+    },
+    Engine {
+        field: u32,
+    },
+    /// Value of a global RTPC before it seeks.
+    Rtpc {
+        index: usize,
+    },
+    Hdr {
+        field: u32,
+    },
 }
 
 impl Target {
@@ -59,26 +81,39 @@ impl Target {
             KLANG_TARGET_ENGINE if bus == 0 && slot == 0 && field < 3 => {
                 Some(Self::Engine { field })
             }
+            KLANG_TARGET_RTPC if bus == 0 && slot == 0 => Some(Self::Rtpc {
+                index: field as usize,
+            }),
+            KLANG_TARGET_HDR if bus == 0 && slot == 0 && field < HDR_FIELDS as u32 => {
+                Some(Self::Hdr { field })
+            }
             _ => None,
         }
     }
 
     /// Values the control thread accepts for it at the moment.
-    pub fn accepted(self, graph: &Graph, _features: &Features) -> (f32, f32) {
+    pub fn accepted(self, graph: &Graph, features: &Features) -> (f32, f32) {
         let kind = match self {
             Self::Dsp { bus, slot, .. } => graph.kind(bus, slot),
+            // A snapshot may name an RTPC before it is defined.
+            Self::Rtpc { index } => {
+                let range = features.modulation.global_range(index);
+                return range.unwrap_or((f32::MIN, f32::MAX));
+            }
             _ => KLANG_DSP_NONE,
         };
         target_range(self, kind)
     }
 
     /// Whether there is anything at this address that could be moved now.
-    pub fn exists(self, graph: &Graph, _features: &Features) -> bool {
+    pub fn exists(self, graph: &Graph, features: &Features) -> bool {
         match self {
             Self::Bus { bus, .. } => graph.is_active(bus as u32),
             Self::Send { bus, to } => graph.has_send(bus, to),
             Self::Dsp { bus, slot, .. } => graph.kind(bus, slot) != KLANG_DSP_NONE,
             Self::Engine { .. } => true,
+            Self::Rtpc { index } => features.modulation.global_range(index).is_some(),
+            Self::Hdr { .. } => features.hdr.is_configured(),
         }
     }
 
@@ -91,6 +126,8 @@ impl Target {
                 DSP_BASE + (bus * SLOTS + slot) * DSP_FIELDS + field as usize
             }
             Self::Engine { field } => ENGINE_BASE + field as usize,
+            Self::Rtpc { index } => RTPC_BASE + index,
+            Self::Hdr { field } => HDR_BASE + field as usize,
         }
     }
 
@@ -117,8 +154,18 @@ impl Target {
                 field: (index % DSP_FIELDS) as u32,
             };
         }
-        Self::Engine {
-            field: (index - ENGINE_BASE) as u32,
+        if index < RTPC_BASE {
+            return Self::Engine {
+                field: (index - ENGINE_BASE) as u32,
+            };
+        }
+        if index < HDR_BASE {
+            return Self::Rtpc {
+                index: index - RTPC_BASE,
+            };
+        }
+        Self::Hdr {
+            field: (index - HDR_BASE) as u32,
         }
     }
 }
@@ -226,6 +273,12 @@ pub fn target_range(target: Target, kind: u32) -> (f32, f32) {
             KLANG_ENGINE_P_LIMITER_CEILING_DB => (-12.0, -0.3),
             _ => (10.0, 1000.0),
         },
+        Target::Rtpc { .. } => (f32::MIN, f32::MAX),
+        Target::Hdr { field } => match field {
+            KLANG_HDR_P_WINDOW_TOP_DB => (-60.0, 0.0),
+            KLANG_HDR_P_WINDOW_SIZE_DB => (12.0, 96.0),
+            _ => (0.0, 1.0),
+        },
     }
 }
 
@@ -312,6 +365,11 @@ impl Params {
                     KLANG_ENGINE_P_LIMITER_CEILING_DB => -0.3,
                     _ => 80.0,
                 },
+                Target::Hdr { field } => match field {
+                    KLANG_HDR_P_WINDOW_TOP_DB => -14.0,
+                    KLANG_HDR_P_WINDOW_SIZE_DB => 40.0,
+                    _ => 1.0,
+                },
                 _ => 0.0,
             };
         }
@@ -338,6 +396,10 @@ impl Params {
     pub const HEAP_BYTES: usize = PARAMS * (4 + 4 + 4 + 2 + 4 + 8)
         + size_of::<[[u32; SLOTS]; BUSES]>()
         + size_of::<[Weight; SNAPSHOTS]>();
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
 
     #[inline]
     pub fn get(&self, target: Target) -> f32 {
@@ -379,7 +441,7 @@ impl Params {
                 }
             }
             Target::Engine { .. } => self.changes.engine = true,
-            // Buses and sends read their values every quantum.
+            // Buses, sends, RTPCs and the HDR window read their values every quantum.
             _ => {}
         }
     }
@@ -612,10 +674,10 @@ mod tests {
         let mut seen = vec![false; PARAMS];
         // One step past the last valid value of every byte, and the extremes.
         let bytes = |last: u8| (0..=last + 1).chain([127, 128, 255]);
-        let params = bytes(4).flat_map(|target| {
+        let params = bytes(6).flat_map(|target| {
             bytes(31).flat_map(move |bus| {
                 bytes(31).flat_map(move |slot| {
-                    bytes(16).map(move |field| u32::from_le_bytes([field, slot, bus, target]))
+                    (0..=255).map(move |field| u32::from_le_bytes([field, slot, bus, target]))
                 })
             })
         });

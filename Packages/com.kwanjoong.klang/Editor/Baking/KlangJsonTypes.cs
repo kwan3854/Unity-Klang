@@ -29,7 +29,7 @@ namespace Klang.Editor.Baking
                 foreach (FieldInfo field in part.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 {
                     bool marked = field.IsDefined(typeof(SerializeField)) || field.IsDefined(typeof(SerializeReference));
-                    if (!field.IsNotSerialized && !field.IsInitOnly && (field.IsPublic || marked)) own.Add(field);
+                    if (!field.IsDefined(typeof(NonSerializedAttribute), false) && !field.IsInitOnly && (field.IsPublic || marked)) own.Add(field);
                 }
 
                 own.Sort(static (a, b) => a.MetadataToken.CompareTo(b.MetadataToken));

@@ -78,6 +78,7 @@ namespace Klang.Authoring
 
             if (curves > KlangAttenuationSO.MaxCurves)
                 report.Error(KlangIssueCode.CapacityExceeded, "events", curves + " attenuations use a custom curve; one engine holds " + KlangAttenuationSO.MaxCurves);
+            KlangModulationRules.Bank(this, assets, report);
             Surfaces(report);
         }
 

@@ -42,7 +42,19 @@ namespace Klang.Authoring
 
             result._buses = buses.ToArray();
             result._rack = rack.ToArray();
+            if (mixer == null) return;
+            if (mixer.hdr.Enabled) result._hdr = new[] { Hdr(mixer.hdr) };
+            var groups = new List<KlangMixerSO.PolyphonyGroup>(mixer.polyphonyGroups);
+            KlangAssetSO.Sort(groups, static (a, b) => a.id.CompareTo(b.id));
+            result._polyphonyGroups = new KlangCompiledPolyphonyGroup[groups.Count];
+            for (int i = 0; i < groups.Count; i++) result._polyphonyGroups[i] = new KlangCompiledPolyphonyGroup { Id = groups[i].id, MaxInstances = groups[i].maxInstances, Steal = groups[i].steal };
         }
+
+        private static KlangCompiledHdr Hdr(in KlangHdrSettings from) => new KlangCompiledHdr
+        {
+            Enabled = 1, WindowTopDb = from.WindowTopDb, WindowSizeDb = from.WindowSizeDb, MaxTopDb = from.MaxTopDb, Strength = from.Strength,
+            AttackMs = from.AttackMs, HoldMs = from.HoldMs, ReleaseDbPerSecond = from.ReleaseDbPerSecond, KneeDb = from.KneeDb,
+        };
 
         internal static void Compile(List<KlangSnapshotSO> snapshots, KlangCompiledBank result)
         {

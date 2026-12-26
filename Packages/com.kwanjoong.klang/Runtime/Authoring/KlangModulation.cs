@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Klang.Authoring
@@ -23,21 +22,15 @@ namespace Klang.Authoring
         [Range(0f, 1f)] public float sustain = 1f;
         [Tooltip("Phase follows the engine clock instead of the start of the sound")] public bool freeRun;
         [Tooltip("Tremolo above 20 Hz. Gain only")] public bool audioRate;
-    }
 
-    /// <summary>One game parameter: range, default and how fast it may move.</summary>
-    [Serializable] public sealed class KlangParameterDef
-    {
-        public string name = "Velocity";
-        public float min, max = 1f, defaultValue;
-        [Min(0f), Tooltip("Units per second; 0 jumps")] public float seekUpPerSecond, seekDownPerSecond;
-        [Tooltip("Each sound has its own value")] public bool perInstance = true;
-    }
+        protected override void CollectIssues(KlangReport report) => KlangModulationRules.Check(this, report);
 
-    [CreateAssetMenu(menuName = "Klang/Parameters", fileName = "KlangParameters")]
-    public sealed class KlangParametersSO : KlangAssetSO
-    {
-        public List<KlangParameterDef> parameters = new List<KlangParameterDef>();
+        internal KlangCompiledModulator Compile() => new KlangCompiledModulator
+        {
+            Id = Id, Kind = kind, Wave = wave, FreeRun = freeRun ? (byte)1 : (byte)0, AudioRate = audioRate ? (byte)1 : (byte)0,
+            RateHz = rateHz, Depth = depth, Phase = phase, PulseWidth = pulseWidth,
+            DelayMs = delayMs, AttackMs = attackMs, HoldMs = holdMs, DecayMs = decayMs, Sustain = sustain, ReleaseMs = releaseMs,
+        };
     }
 
     /// <summary>Modulator to target, on an event or on one of its nodes.</summary>
@@ -46,6 +39,15 @@ namespace Klang.Authoring
         public KlangModulatorSO? modulator;
         public KlangRtpcCurve.Target target;
         [Tooltip("Node id, or 0 for the whole event")] public int nodeId;
-        public float amount = 1f;
+        [Tooltip("How far a modulator with depth 1 moves the target: dB, semitones, octaves for the two filters, or 0 to 1 for a node weight")] public float amount = 1f;
+
+        internal static int Compare(KlangModulatorRoute? a, KlangModulatorRoute? b)
+        {
+            if (a == null || b == null) return (a == null ? 1 : 0) - (b == null ? 1 : 0);
+            int order = KlangAssetSO.ByKey(a.modulator, b.modulator);
+            if (order == 0) order = a.target.CompareTo(b.target);
+            if (order == 0) order = a.nodeId.CompareTo(b.nodeId);
+            return order != 0 ? order : a.amount.CompareTo(b.amount);
+        }
     }
 }

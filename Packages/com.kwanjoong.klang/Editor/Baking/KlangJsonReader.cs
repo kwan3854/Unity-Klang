@@ -34,11 +34,12 @@ namespace Klang.Editor.Baking
                     continue;
                 }
 
-                if (Value(json.Items[i], field.FieldType, at, out object? value)) field.SetValue(target, value);
+                if (Value(json.Items[i], field.FieldType, at, out object? value, field.GetValue(target))) field.SetValue(target, value);
             }
         }
 
-        private bool Value(KlangJson json, Type type, string path, out object? value)
+        /// <param name="current">What the field holds now. The parts of a struct that are left out keep it.</param>
+        private bool Value(KlangJson json, Type type, string path, out object? value, object? current = null)
         {
             value = null;
             if (typeof(Object).IsAssignableFrom(type)) return Reference(json, type, path, out value);
@@ -67,7 +68,8 @@ namespace Klang.Editor.Baking
                 concrete = resolved;
             }
 
-            value = Activator.CreateInstance(concrete)!;
+            // A class sets its defaults itself. A struct cannot, so its defaults are those of the object around it.
+            value = type.IsValueType && current != null ? current : Activator.CreateInstance(concrete)!;
             if (type.IsAbstract) Fields(json, value, path, "type"); else Fields(json, value, path);
             return true;
         }

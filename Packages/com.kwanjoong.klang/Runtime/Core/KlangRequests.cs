@@ -31,6 +31,7 @@ namespace Klang
         public bool HasPosition { get; private set; }
         public KlangQuantize Quantize { get; private set; }
         public KlangPlayFlags Flags { get; private set; }
+        public ulong Emitter { get; private set; }
 
         public KlangPlayRequest(KlangId eventId) : this() => Event = eventId;
 
@@ -42,6 +43,7 @@ namespace Klang
         public readonly KlangPlayRequest WithSeed(uint seed) { var r = this; r.Seed = seed; return r; }
         public readonly KlangPlayRequest On(KlangQuantize grid) { var r = this; r.Quantize = grid; return r; }
         public readonly KlangPlayRequest With(KlangPlayFlags flags) { var r = this; r.Flags |= flags; return r; }
+        public readonly KlangPlayRequest From(ulong emitter) { var r = this; r.Emitter = emitter; return r; }
     }
 
     /// <summary>One contact between two materials: the input of the material matrix.</summary>

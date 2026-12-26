@@ -21,6 +21,10 @@ namespace Klang.Authoring
             if ((int)asset.bus > 31) report.Error(KlangIssueCode.OutOfRange, "bus", "bus ids run from 0 to 31");
             Spread("gainDb", asset.gainDb, -80f, 12f, report);
             Spread("pitchSemitones", asset.pitchSemitones, -36f, 36f, report);
+            report.Range("audibilityCullDb", asset.audibilityCullDb, -144f, 0f);
+            report.Range("maxDistance", asset.maxDistance, 0f, 1e6f);
+            report.Range("polyphonyGroup", asset.polyphonyGroup, 0, KlangModulationRules.MaxGroups - 1);
+            report.Range("hdrLevelDb", asset.hdrLevelDb, -40f, 60f);
 
             var byId = new Dictionary<int, KlangNode>();
             for (int i = 0; i < asset.nodes.Count; i++)
@@ -38,6 +42,7 @@ namespace Klang.Authoring
             foreach (KlangNode node in byId.Values) Node(node, byId, report);
             Graph(asset, byId, report);
             for (int i = 0; i < asset.parameters.Count; i++) Curve(asset, i, byId, report);
+            KlangModulationRules.Routes(asset, byId, report);
         }
 
         internal static void Modes(List<KlangModalSynthNode.Mode> modes, string field, KlangReport report)
@@ -52,7 +57,7 @@ namespace Klang.Authoring
             }
         }
 
-        private static string At(KlangNode node, string field) => "nodes[id " + node.id + "]" + (field.Length == 0 ? "" : "." + field);
+        internal static string At(KlangNode node, string field) => "nodes[id " + node.id + "]" + (field.Length == 0 ? "" : "." + field);
 
         private static void Spread(string field, KlangRange range, float min, float max, KlangReport report)
         {
@@ -98,6 +103,10 @@ namespace Klang.Authoring
                     report.Range(At(node, "brightness"), modal.brightness, 0.1f, 10f);
                     break;
                 case KlangContinuousSynthNode synth: Continuous(synth, report); break;
+                case KlangShuffleNode shuffle:
+                    if (shuffle.children.Count > KlangShuffle.MaxChildren) report.Error(KlangIssueCode.CapacityExceeded, At(node, "children"), shuffle.children.Count + " children; a shuffle deals up to " + KlangShuffle.MaxChildren);
+                    report.Range(At(node, "noRepeat"), shuffle.noRepeat, 0, KlangShuffle.MaxNoRepeat);
+                    break;
                 case KlangSequenceNode _: break;
                 default: report.Error(KlangIssueCode.MissingNode, At(node, ""), "Klang cannot play a " + node.GetType().Name); break;
             }

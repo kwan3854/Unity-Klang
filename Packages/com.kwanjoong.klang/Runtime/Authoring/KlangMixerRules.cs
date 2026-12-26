@@ -54,6 +54,7 @@ namespace Klang.Authoring
             for (int id = 0; id < MaxBuses; id++)
                 if (slots[id] > MaxSlots) report.Error(KlangIssueCode.CapacityExceeded, "buses[" + (KlangBusKind)id + "].rack", slots[id] + " slots with the duck rules on this bus; a rack has " + MaxSlots);
             pool.Check(report);
+            KlangModulationRules.Mixer(mixer, report);
             Cycles(mixer, byId, report);
         }
 
