@@ -2,12 +2,12 @@
 
 use crate::{put, read, read_array, status, with};
 use klang_core::abi::*;
+use klang_core::defaults;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn klang_hdr_config_default(out_config: *mut KlangHdrConfig) -> KlangStatus {
     // SAFETY: forwarded contract.
-    let zeroed = unsafe { put(out_config, KlangHdrConfig::default()) };
-    status(zeroed.and(Err(KlangStatus::NotImplemented)))
+    status(unsafe { put(out_config, defaults::hdr()) })
 }
 
 #[unsafe(no_mangle)]
@@ -25,8 +25,7 @@ pub unsafe extern "C" fn klang_engine_set_hdr(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn klang_event_rules_default(out_rules: *mut KlangEventRules) -> KlangStatus {
     // SAFETY: forwarded contract.
-    let zeroed = unsafe { put(out_rules, KlangEventRules::default()) };
-    status(zeroed.and(Err(KlangStatus::NotImplemented)))
+    status(unsafe { put(out_rules, defaults::event_rules()) })
 }
 
 #[unsafe(no_mangle)]
@@ -42,8 +41,12 @@ pub unsafe extern "C" fn klang_event_define(
         let rules = unsafe { rules.as_ref() };
         // SAFETY: forwarded contract.
         let routes = unsafe { read_array(routes, route_count, KLANG_MAX_ROUTES) }?;
-        control
-            .feature(|features, desk| features.instances.define_event(event, rules, routes, desk))
+        control.feature(|features, desk| {
+            let modulation = &mut features.modulation;
+            features
+                .instances
+                .define_event(event, rules, routes, modulation, desk)
+        })
     })
 }
 
@@ -81,8 +84,10 @@ pub unsafe extern "C" fn klang_instance_begin(
         let desc = unsafe { read(desc) }?;
         // SAFETY: forwarded contract; null means a sound without a place.
         let spatial = unsafe { spatial.as_ref() };
-        let (instance, admission) =
-            control.feature(|features, desk| features.instances.begin(desc, spatial, desk))?;
+        let (instance, admission) = control.feature(|features, desk| {
+            let hdr = &features.hdr;
+            features.instances.begin(desc, spatial, hdr, desk)
+        })?;
         // SAFETY: forwarded contract.
         unsafe { put(out_instance, instance) }?;
         // SAFETY: forwarded contract.

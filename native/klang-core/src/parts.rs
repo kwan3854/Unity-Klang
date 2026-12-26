@@ -180,6 +180,7 @@ impl Parts {
 
     /// At the end of a block.
     pub fn record(&mut self, pool: &Pool, now: u64) {
+        self.stats.hdr.window_top_db = self.hdr.top_db();
         if let Some(live) = self.live.get_mut() {
             live.record(pool, &self.hdr, now, &mut self.stats.stages);
         }

@@ -2,6 +2,7 @@
 
 use crate::{put, read, read_array, status, with};
 use klang_core::abi::*;
+use klang_core::defaults;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn klang_instance_set_rtpcs(
@@ -13,7 +14,12 @@ pub unsafe extern "C" fn klang_instance_set_rtpcs(
     with(engine, |control| {
         // SAFETY: forwarded contract.
         let values = unsafe { read_array(values, count, KLANG_MAX_RTPCS) }?;
-        control.feature(|features, desk| features.instances.set_rtpcs(instance, values, desk))
+        control.feature(|features, desk| {
+            let modulation = &features.modulation;
+            features
+                .instances
+                .set_rtpcs(instance, values, modulation, desk)
+        })
     })
 }
 
@@ -49,11 +55,10 @@ pub unsafe extern "C" fn klang_modulator_desc_default(
     kind: u32,
     out_desc: *mut KlangModulatorDesc,
 ) -> KlangStatus {
+    let desc = defaults::modulator(kind);
     // SAFETY: forwarded contract.
-    let zeroed = unsafe { put(out_desc, KlangModulatorDesc::default()) };
-    let known = (KLANG_MODULATOR_LFO..=KLANG_MODULATOR_ENVELOPE).contains(&kind);
-    let known = known.then_some(()).ok_or(KlangStatus::InvalidArgument);
-    status(zeroed.and(known).and(Err(KlangStatus::NotImplemented)))
+    let written = unsafe { put(out_desc, desc.unwrap_or_default()) };
+    status(written.and(desc.map(|_| ()).ok_or(KlangStatus::InvalidArgument)))
 }
 
 #[unsafe(no_mangle)]
