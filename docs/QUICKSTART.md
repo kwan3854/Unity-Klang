@@ -8,26 +8,33 @@ Choose the shortest path to what you want to hear.
 |---|---|---|
 | Compare two impacts | [Enamel pot](../Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio/hit_enamel_pot_01.wav) and [hard hat](../Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio/hit_hard_hat_01.wav) | A WAV player |
 | Listen to synthesis and room changes | Run the offline example below | Repository checkout, Rust 1.90+ and Cargo |
-| Wire an event to gameplay | Install the package, then follow the event example | Unity 6000.0+, C# 9, an engine implementation for playback |
+| Hear Klang in a Unity scene | Install the package, then make a first strike | Unity 6000.0+ on macOS |
+| Wire an event to gameplay | Follow the event example after the first strike | C# 9 |
 
 ## Render the offline demo
 
-Run from the repository root in a POSIX shell. Use a fresh output directory because the example writes fixed filenames.
+Run from the repository root in a POSIX shell. Use a fresh output directory because the program writes fixed filenames.
 
 ```sh
 out=$(mktemp -d)
-cargo run --locked --release --manifest-path native/klang-spatial/Cargo.toml --example audition -- "$out"
+cargo run --locked --release --manifest-path native/Cargo.toml -p klang-bench -- --wav "$out"
 printf 'Listen in %s\n' "$out"
 ```
 
-The [example](../native/klang-spatial/examples/audition.rs) creates two stereo 48 kHz, 16-bit WAVs from Rust DSP. It needs neither Unity nor the sample bank. Start at a comfortable volume and keep the stereo channels separate for the second file.
+The [program](../native/klang-bench/src/main.rs) plays scenes through the same C ABI that Unity uses and writes eight stereo WAVs, 48 kHz, 32-bit float. It needs neither Unity nor the sample bank. Start at a comfortable volume, because the first two files are loud, and use headphones for files 4 and 8.
 
 | WAV | Where to listen |
 |---|---|
-| `klang_p2_synth_demo.wav` · 13.5 s | Compare the slap at 0.20 s, pot at 1.04 s, hard hat at 2.82 s, colander at 3.68 s and plunger at 4.98 s. A scrape, pulley, splash and voice follow. |
-| `klang_p2_spatial_demo.wav` · 23 s | Follow the orbit and elevation sweep. A wall closes and opens at 9–11.6 s. Compare the same short sequence at 12.18 s outdoors, 14.58 s in timber, 16.98 s in the garage and 19.38 s in tile. |
+| `1_everything_at_once.wav` · 25 s | The stress scene of the gates with 160 voices, every effect and music. Not pretty; it should stay free of crackle. |
+| `2_music_transitions.wav` · 24 s | A stem joins on a bar, the tense track takes over at 10 s and the calm one returns after 15.2 s, each in time. |
+| `3_room_grows.wav` · 24 s | The same clap in a cupboard, then in larger rooms from 6, 12 and 18 s. |
+| `4_around_the_head.wav` · 16 s | Ticks circle the head at 1.5 m, then at 8 m. |
+| `5_effects_one_by_one.wav` · 32 s | One phrase, four seconds each: dry, EQ, compressor, saturator, radio, chorus, delay, reverb. |
+| `6_struck_bodies.wav` · 16 s | A new target material every second, struck softly and then hard, in the order of `KlangMaterialKind`. |
+| `7_rubbed_blown_and_spoken.wav` · 28 s | Four seconds each of a crate on concrete, a rope under load, water, wind and an air jet. From 20 s, invented speech in three moods. |
+| `8_through_the_house.wav` · 28 s | The same hits in a yard, from 7 s in a living room, from 14 s in a bathroom and from 21 s in a garage. The last ones in each place come through a wall. |
 
-With Python 3.10+ you can also run `python3 tools/audio_verify.py "$out"` in the same shell. The [verifier](../tools/audio_verify.py) reports levels and checks for invalid samples and suspicious jumps. Listen for clicks and unnatural changes as well.
+With Python 3.10+ you can also run `python3 tools/audio_verify.py "$out"` in the same shell. The [verifier](../tools/audio_verify.py) reports levels and checks for invalid samples and suspicious jumps. It flags files 1, 3, 4 and 5: noise bursts jump by nature, and repeated plucks and hits have a small DC offset. Listen for clicks and unnatural changes as well.
 
 ## Install in Unity
 
@@ -41,14 +48,42 @@ For local development, open `unity-test-project` in Unity 6000.3.30f1. Its [mani
 
 A custom assembly definition needs a reference to `Klang.Runtime`. Its public namespace is `Klang`. The [authoring types](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangEventSO.cs) live in `Klang.Authoring`.
 
-> **Preview boundary.** Installing the package gives you contracts, authoring types and source examples. This revision does not bundle a ready-to-play engine, populated bank or Unity scene. To hear the current DSP without a host, use the offline demo above. For a host build, check [the output requirements](ARCHITECTURE_OVERVIEW.md) before routing audio.
+> **Platforms.** The package contains the native library for macOS. On Windows and Linux, build it first with [scripts/build-native.sh](../scripts/build-native.sh); nobody has run Klang there yet. Without the library, calls return `NativeLibraryMissing` or `EngineNotRunning` and nothing plays.
+
+## Make a first strike
+
+No audio files are needed: the pot is synthesized.
+
+1. In the Project window, choose **Assets → Create → Klang → Starter Set**. It creates a `Klang` folder with 16 acoustic materials, the material matrix, a mixer and the bank `Banks/Main` that refers to all of them.
+2. Create a folder named `Resources`, and in it **Assets → Create → Klang → Settings**. Keep the name `KlangSettings` and set **Bank** to the bank of step 1.
+3. Add a **Klang Listener** component to the camera.
+4. Put this script on an object two metres in front of the camera and press Play.
+
+```csharp
+using Klang;
+using UnityEngine;
+
+public sealed class FirstStrike : MonoBehaviour
+{
+    private void Start()
+    {
+        var foley = (IKlangFoley)KlangRuntimeHost.Engine;
+        // A hard wooden mallet on an enamel pot, 3 m/s, 0.5 kg.
+        var hit = new KlangImpact(KlangMaterialKind.WoodHard, KlangMaterialKind.EnamelPot, transform.position, 3f, 0.5f);
+        KlangResult<KlangHandle> result = foley.Strike(hit);
+        if (result.IsError) Debug.LogWarning(result.Error);
+    }
+}
+```
+
+The first use of `KlangRuntimeHost.Engine` starts the engine with the settings asset. A project with its own composition root calls `KlangEngine.Create` instead. To hear every pair of materials without entering Play Mode, open **Window → Klang → Klang Studio**.
 
 ## Set up a pot hit
 
 1. Copy the playground's [pot WAV](../Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio/hit_enamel_pot_01.wav) into your project's `Assets` folder. Select it and audition it in the Inspector to check the import.
 2. Use **Assets → Create → Klang → Event**. Set **Key** to `Foley/Pot/Hit`, **Bus** to `Foley` and **Spatial** to `Hrtf` for headphones or `StereoPan` for speakers. Set gain and pitch ranges to zero for a repeatable first test.
 3. Set `rootId` to 1 and give the event a single [KlangSampleNode](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangNodes.cs) with `id = 1`, the imported clip and looping off. If your Inspector lacks a managed-reference picker, the editor helper below creates this node.
-4. Create **Klang → Bank**. Give it a unique key, for example `Banks/Playground`. Add the event to `events`. Supply this bank and a mixer with a Foley bus to your host's loader. The readable key is the lookup name, independent of the asset filename.
+4. Create **Klang → Bank**. Give it a unique key, for example `Banks/Playground`. Add the event to `events`. The bank of the starter set works as well: it already has a mixer with a Foley bus. Select the bank in `KlangSettings`. The readable key is the lookup name, independent of the asset filename.
 
 <details>
 <summary>Optional editor helper for a new, empty event</summary>
@@ -82,7 +117,7 @@ public static class SeedPot
 
 ## Send the request
 
-Save this as `Pot.cs` in a runtime assembly. Inject the running [IKlangEngine](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) from the same host that loaded the bank.
+Save this as `Pot.cs` in a runtime assembly. Pass it `KlangRuntimeHost.Engine`, or inject the [IKlangEngine](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) of your composition root.
 
 ```csharp
 using Klang;

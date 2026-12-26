@@ -181,7 +181,7 @@ namespace Klang.Native
         public float room_volume_m3;
         public float rt60_s;
         public float direct_occlusion; // 0 = clear, 1 = blocked
-        public float transmission_lpf_hz; // cutoff applied to the blocked part
+        public float transmission_lpf_hz; // of what gets through; fades out below an occlusion of 0.25
         public fixed float tap_delay_ms[6];
         public fixed float tap_gain[6];
         public fixed float tap_pan[6]; // -1..1

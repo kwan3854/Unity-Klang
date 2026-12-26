@@ -4,7 +4,7 @@
 
 Start with one scene you can play back the same way twice. A good first pass has a footstep, a moving loop, a door and a music cue. Capture the original mix before changing any routing.
 
-Klang is a source preview. There is no FMOD project, Wwise project or compiled bank importer. Use source WAVs and settings you can reuse. Keep the existing integration available until you have verified the replacement on your target player. The mappings below describe the [public contracts](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) and asset model. Check the capabilities of your build before depending on a feature.
+Klang 0.1 has been verified on macOS only. There is no FMOD project, Wwise project or compiled bank importer. Use source WAVs and settings you can reuse. Keep the existing integration available until you have verified the replacement on your target player. The mappings below describe the [public contracts](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) and asset model. Check the capabilities of your build before depending on a feature.
 
 ## Map by behavior
 
@@ -41,7 +41,7 @@ One Klang handle may own several layers. Save the asset key in a replay or save 
 - [ ] Audit installed packages as well as project scripts. From a Unity project root, start with the search below. Inspect matches and precompiled plug-ins manually. The package contains a deliberate fallback definition, which must stay inactive.
 - [ ] Start a fresh audio session after changes. Check that Unity Audio is enabled and the Editor is unmuted. Confirm `KlangEngineStats.Output` is `NativeMixerEffect` when telemetry is available. `AudioThreadAttached` uses **0 unknown, 1 detached, 2 attached**. Treat unknown as unverified.
 - [ ] Run the idle and 80 ms spin controls, then ten forced full collections during playback in a test build. Record callback gaps, sample rate, buffer length, Unity version, scripting backend, CPU and platform. Use native instrumentation that does not attach the mixer thread.
-- [ ] Repeat in the target player, including IL2CPP where applicable. The historical Mono Editor probe used 256 frames and a 12 ms gap threshold. Gate U4 uses **two actual buffer periods**. Measure incremental GC separately.
+- [ ] Repeat in the target player, including IL2CPP where applicable. Gate U4 has passed in the Mono Editor and in a Mono player on macOS with a limit of **two actual buffer periods**. It has not run on any other platform or with IL2CPP. Measure incremental GC separately.
 
 ```sh
 rg -n -g '*.cs' 'OnAudioFilterRead|PCMReaderCallback|PCMSetPositionCallback|IAudioGenerator|AudioClip\.Create' Assets Packages Library/PackageCache

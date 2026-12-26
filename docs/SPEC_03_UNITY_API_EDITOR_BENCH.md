@@ -124,7 +124,7 @@ namespace Klang
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangListenerPose { public Vector3 Position, Forward, Up, Velocity; }
 
-    /// <summary>Per-voice path to the listener. Occlusion 0 is clear and 1 is blocked; the cutoff applies to the blocked part.</summary>
+    /// <summary>Per-voice path to the listener. Occlusion 0 is clear and 1 is blocked; the cutoff applies to what gets through and fades out below an occlusion of 0.25.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangObstruction { public float Occlusion, TransmissionLowPassHz; }
 
@@ -310,7 +310,20 @@ Setup: Unity 6000.3.30f1, macOS, Apple M4 Max, Mono, batch mode, 256-frame buffe
 
 A Unity staff comment gives the reason for the first two rows: the audio thread [gets attached to the scripting thread](https://issuetracker.unity3d.com/issues/audio-stuttering-occurs-when-heavy-processing-is-performed-while-onaudiofilterread-is-in-use) and is then open to GC interrupts.
 
-Not measured: the native effect in a player build, IL2CPP, Windows, Linux, mobile, the generator in a player build, and ordinary incremental collections (the test forces full ones). Gate U4 must cover the first five before anyone claims GC immunity for a shipped game.
+**Gate U4 repeats this with the whole engine** (`Tests/PlayMode/KlangCollectionTests.cs`): 64 moving emitters, contacts, a voice stream and music play while the managed heap holds millions of objects. The mixer thread times its own callbacks with `klang_unity_plugin_take_longest_gap_us`, and the sample clock shows how much audio is missing against the wall clock. Buffer period 5.33 ms, limit two periods (10.67 ms):
+
+| Where | Output | `GC.Collect` | Dropouts | Longest gap | Most audio lost |
+|---|---|---|---|---|---|
+| 6000.3.30f1 Editor, Mono | **Native effect** | 83 to 238 ms | **0 of 10** | 5.84 ms | 6.9 ms |
+| | Managed filter | 74 to 80 ms | 10 of 10 | | 81.1 ms |
+| 6000.3.30f1 macOS player, Mono | **Native effect** | 75 to 92 ms | **0 of 10** | 5.83 ms | 2.7 ms |
+| | Managed filter | 72 to 89 ms | 10 of 10 | | 85.9 ms |
+| 7000.0.0b2 Editor, CoreCLR | **Native effect** | 39 to 138 ms | **0 of 10** | 5.84 ms | 5.7 ms |
+| | Managed filter | 40 to 44 ms | 10 of 10 | | 40.5 ms |
+
+The clock advances in whole buffers and is read from the main thread, so a loss below two periods is granularity, not a dropout. Idle rounds and rounds with an 80 ms spin had 0 of 10 dropouts in every row.
+
+Not measured: IL2CPP, Windows, Linux, mobile, the generator in a player build, and ordinary incremental collections (the test forces full ones). Nobody should claim GC immunity for a platform before U4 has run on it.
 
 ### 4.2 Primary: native mixer effect
 
@@ -1072,7 +1085,7 @@ A gate is passed only with the command output attached to the report. A gate tha
 
 | Gate | Test | Pass |
 |---|---|---|
-| U1 GC | `ProfilerRecorder` "GC Allocated In Frame" over 1,000 frames after a 120-frame warm-up: 64 emitters moving, 8 RTPCs per frame, collisions, footsteps, scanner, voice stream, music | 0 B in every frame that Klang causes, against the same scene with Klang disabled |
+| U1 GC | `GC.Alloc` events of the player loop on the main thread (the "GC Allocated In Frame" counter stays 0 in batch mode) over 1,000 frames after a 120-frame warm-up: 64 emitters moving, 8 RTPCs per frame, collisions, footsteps, scanner, voice stream, music | 0 B in every frame that Klang causes, against the same scene with Klang disabled |
 | U2 main thread | `ProfilerMarker` for all Klang components in the U1 scene | p95 < 0.5 ms, scanner excluded |
 | U3 scanner | 61 rays per frame with 4 hits each, scene with 200 box and 50 mesh colliders | p95 < 0.15 ms main thread; parity with the Rust maths |
 | U4 collections | Section 4 method: 10 forced full collections during playback, plus the 80 ms spin control | Native output: no callback gap above 2 buffer periods. Fallback: measured and reported, no threshold |
@@ -1102,7 +1115,7 @@ Total latency also includes Unity's own buffering: buffer length x buffer count 
 - Consoles are not covered. Their toolchains and audio APIs are under NDA, and no build exists.
 - No diffraction or propagation paths around corners. Occlusion is direct rays plus transmission.
 - One listener. Split screen needs a second listener path in the native mixer.
-- The GC result holds for the tested setup only until U4 has run on the other platforms.
+- The GC result holds for macOS on Apple silicon (Mono in the Editor and in a player, CoreCLR in the Unity 7 beta Editor) until U4 has run on the other platforms and with IL2CPP.
 
 ## 12. Phase 2 tracks
 

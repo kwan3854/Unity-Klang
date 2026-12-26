@@ -70,7 +70,7 @@ namespace Klang
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangListenerPose { public Vector3 Position, Forward, Up, Velocity; }
 
-    /// <summary>Per-voice path to the listener. Occlusion 0 is clear and 1 is blocked; the cutoff applies to the blocked part.</summary>
+    /// <summary>Per-voice path to the listener. Occlusion 0 is clear and 1 is blocked; the cutoff applies to what gets through and fades out below an occlusion of 0.25.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct KlangObstruction { public float Occlusion, TransmissionLowPassHz; }
 

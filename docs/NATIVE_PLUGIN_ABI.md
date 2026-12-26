@@ -233,10 +233,11 @@ On Windows, `RUSTFLAGS="-C target-feature=+crt-static"` removes the dependency o
 | Struct layouts against the official C++ header | Identical on macOS, Windows, Linux, Android and iOS, 64-bit. 32-bit sizes match on Windows and Android |
 | Unity 6000.3.30f1 Editor on macOS arm64: discovery, both faders, Edit and Play Mode, domain reload, `AudioSettings.Reset`, spatializer selection | Run in the live Editor |
 | Real engine linked and attached with `bind_engine`, from a `.bundle` | Run in the live Editor |
-| Mono player on macOS arm64 | Built and run |
+| Mono player on macOS arm64 with the real engine, a baked bank and forced collections | Built and run, gates U1, U4 and U5 |
 | Universal macOS library, iOS static library | Built. The Intel half and iOS were **not run** |
 | Windows, Linux, Android | The Rust code type-checks. **Not linked and not run in Unity** |
-| IL2CPP, Unity 6000.0 and other versions | **Not tested** |
+| Unity 6000.0.85f2 and 7000.0.0b2 (CoreCLR) on macOS arm64 | All EditMode tests; on 7000.0.0b2 also the PlayMode gates |
+| IL2CPP | **Not tested** |
 
 On 64-bit ARM Linux and Android without LSE atomics, entering the engine slot is a retry loop instead of one instruction. It is then lock-free, not wait-free.
 

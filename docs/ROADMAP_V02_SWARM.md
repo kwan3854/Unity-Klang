@@ -26,17 +26,34 @@ Phase 2 merged ──► G0 base ──┬─► G1 Soundfield and HRTF ──�
 
 Do not start G0 until this holds on `main`:
 
-- [ ] The Phase 2 branches for the Rust core, the Unity engine and Studio are merged. On 2026-12-27 authoring (`e85741c`) and the Unity engine (`fdcf7e1`) were merged; the Rust core and Studio were still open. The file names below come from those branches; G0 corrects the owner list if a merge renames something.
-- [ ] `scripts/check-all.sh --fast` and `scripts/check-all.sh --unity --playmode` pass.
-- [ ] `klang_capabilities()` reports bits 0 to 15, or the missing ones are listed in the G0 brief.
-- [ ] N1 to N6 have been run once on `main` and their output is kept as the baseline.
+- [x] The Phase 2 branches for the Rust core, the Unity engine and Studio are merged (`004c7e9`) and work as one engine. The owner list below was checked against the merged files on 2026-12-27.
+- [x] `scripts/check-all.sh --fast` and `scripts/check-all.sh --unity --playmode` pass.
+- [x] `klang_capabilities()` reports bits 0 to 15: `0xFFFF`, read from the library in the package.
+- [x] N1 to N6 have been run once and their output is kept as the baseline, below. They ran on the integration branch; run them again on `main` only if something else was merged in between.
+
+**Baseline for v0.2**, 2026-12-27, Apple M4 Max, macOS arm64, Rust 1.100.1, `cargo test --release -p klang-bench --lib`, 48 kHz, 256 frames:
+
+| Gate | Limit | Result |
+|---|---|---|
+| N1 allocation, everything running | 0 | **0** heap operations in 10,000 callbacks, and 0 in 3,001 callbacks beside a busy control thread |
+| N2 block time, 512 virtual and 64 real voices, 20,000 blocks | p99 < 800 µs | p50 371.3, p95 429.5, **p99 460.6**, max 5,509.7 µs by the clock; p99 450.6, max 1,043.1 µs on the processor |
+| N3 block sizes 1, 64, 255, 256, 1,024 and 4,096 | identical | **Identical** over 4,833,280 frames |
+| N4 hostile input | no NaN, no panic | **0** in 60,000 blocks with 331,659 hostile calls |
+| N5 true peak, 32x meter | ≤ −0.3 dBTP | Whole scene **−0.905 dBTP**; worst test signal (white noise) −0.38 dBTP |
+| N6 clicks | 1.5x at 1 kHz, 2x at 100 Hz | At most **1.41x** (seek) and **1.85x** (stop) the steady step |
+| Memory without samples | < 12 MiB | **11.74 MiB** with 64 real voices; 13.44 MiB with 128 |
+| Music clock | on the sample | **0** of 1,028 loop passes off in one hour |
+
+Unity gates on 6000.3.30f1: see the [measurement record](ARCHITECTURE_OVERVIEW.md) and [SPEC_03 section 4.1](SPEC_03_UNITY_API_EDITOR_BENCH.md).
+
+**For the G0 brief:** the p99 of N2 uses 0.461 of its 0.8 ms, and native memory 11.74 of the 12 MiB that `gates.rs` allows. That leaves 0.26 MiB, so every new table or ring needs a budget first. Unity 7 removed the symbol `DEVELOPMENT_BUILD`; the LiveLink code of SPEC_04 section 9 needs `UNITY_ENABLE_CHECKS` beside it, as in `Runtime/Engine/KlangLog.cs`.
 
 ## 2. G0: the base (one worker, one branch)
 
 G0 makes every shared edit once, so that no track has to. Everything new compiles, does nothing and returns `NOT_IMPLEMENTED`. Commit in this order:
 
 1. **Reference session.** Add `native/klang-bench/examples/compat_session.rs`: a fixed v1.0 session of 60 s with voices, rack, snapshots, music and PCM streams that writes a WAV and an event list. Tag this commit `v02-abi10`. N7.6 compares against it.
-2. **Split the C exports**: `klang-ffi/src/lib.rs` keeps the engine table and the tests; the v1.0 functions move to `exports/v10.rs`. Point the signature test at all files.
+2. **Place for the new C exports**: v0.1 already splits them by subject (`library.rs`, `engine.rs`, `assets.rs`, `voices.rs`, `acoustics.rs`, `mixer.rs`, `music.rs`, `telemetry.rs`) around the engine table in `slots.rs`. Leave these files where they are and add the empty modules of section 3 under `exports/`. Point the signature test at all files. Everything that `klang-ffi` exports also reaches Unity, because `klang-unity-plugin` links it; `scripts/build-native.sh` compares the built library with the header.
 3. **ABI 1.1**: insert the block of section 1.2 into `klang.h`, raise `KLANG_ABI_VERSION`, mirror it in `abi.rs`, `defaults.rs`, `valid.rs`. Expect 79 functions and 41 structs. `klang_engine_create` follows rules 7 and 8 of section 1.1.
 4. **Crates**: `klang-codec` (features `codec-vorbis`, `codec-opus`) and `klang-bake` with all pinned dependencies of sections 2.7 and 4.5, so `Cargo.lock` changes only here.
 5. **Seams**: the empty modules of section 3 below, already called from the right places.
@@ -128,6 +145,7 @@ G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangMixerData.cs
 G2 Packages/com.kwanjoong.klang/Editor/Baking/*
 G2 Packages/com.kwanjoong.klang/Editor/Cli/*
 G2 Packages/com.kwanjoong.klang/Tests/EditMode/KlangAuthoringTests.cs
+G2 Packages/com.kwanjoong.klang/Tests/EditMode/KlangBankPlaybackTests.cs
 G2 Packages/com.kwanjoong.klang/Tests/EditMode/KlangEngineLifecycleTests.cs
 G2 Packages/com.kwanjoong.klang/Tests/*/KlangV02Events*
 
@@ -190,7 +208,7 @@ G6 Packages/com.kwanjoong.klang/Tests/*/KlangV02Live*
 G6 Packages/com.kwanjoong.klang/Tests/*/KlangV02Studio*
 ```
 
-**Frozen after G0**, among others: `klang.h`, `abi.rs`, `defaults.rs`, `valid.rs`, `engine.rs`, `control.rs`, `master.rs`, `graph.rs`, `events.rs`, `stats.rs`, `dsp.rs`, `sync.rs`, `rt.rs`, `exports/v10.rs`, every `Cargo.toml` and `Cargo.lock`, `Runtime/Core/`, `Runtime/Native/`, `Runtime/Output/`, the existing `.asmdef` files, `package.json`, `unity-test-project/`, `scripts/`, `docs/`, `README*`, `CHANGELOG.md`, `Third-Party Notices.txt`.
+**Frozen after G0**, among others: `klang.h`, `abi.rs`, `defaults.rs`, `valid.rs`, `engine.rs`, `control.rs`, `master.rs`, `graph.rs`, `events.rs`, `stats.rs`, `dsp.rs`, `sync.rs`, `rt.rs`, the v1.0 exports in `klang-ffi/src/*.rs`, `klang-unity-plugin`, every `Cargo.toml` and `Cargo.lock`, `Runtime/Core/`, `Runtime/Native/`, `Runtime/Output/`, `Runtime/Plugins/`, the files of `Runtime/Engine/` that the list does not name (such as `KlangEngine.Editing.cs`, which Studio uses for live edits), the shared Play Mode gates in `Tests/PlayMode/`, `Tests/EditMode/KlangPlayModeCycleTests.cs`, the existing `.asmdef` files, `package.json`, `unity-test-project/`, `scripts/`, `docs/`, `README*`, `CHANGELOG.md`, `Third-Party Notices.txt`.
 
 Check a branch, from its root (replace `G1`):
 

@@ -2,8 +2,7 @@
 
 Status: **frozen for Phase 2.** The code is normative where it exists: `native/klang-ffi/include/klang.h` for the ABI, `native/klang-core/src/lib.rs` for transport and reference kernels. This document fixes what the code cannot say yet. Values marked *measured* come from the committed code or its prototype on an Apple M4 Max with rustc 1.100.1.
 
-**Live today** (`klang_capabilities()`): engine lifecycle, render, both rings, calibrated test tone, free-running music clock with beat and bar events, master limiter, LUFS and true-peak metering.
-**Not yet:** clips, voices, synths, spatial, buses, rack, snapshots, music tracks, streams. Those calls check the engine handle and required pointers, zero their out handles and counts, and return `KLANG_STATUS_NOT_IMPLEMENTED`. The default-value functions already work.
+**Live:** everything in this document. `klang_capabilities()` returns `0xFFFF`, bits 0 to 15 of `KlangCapability`. A call that an older or reduced build does not implement checks the engine handle and required pointers, zeroes its out handles and counts, and returns `KLANG_STATUS_NOT_IMPLEMENTED`.
 
 ---
 
@@ -108,7 +107,7 @@ Destroying a clip, patch, track or stream sends `Retire`. The audio thread fades
 
 ### 3.1 Capacity and ids
 
-512 virtual slots, 64 to 128 real voices, 32 extra **tail slots** that finish the fades of stolen voices. Id = generation (high 32 bits) | slot + 1. The control thread allocates ids, so `klang_voice_play` returns one at once. With all slots taken, PLAY replaces the slot with the lowest score below the new voice's, else returns `VOICE_LIMIT`.
+512 virtual slots, 64 to 128 real voices, 32 extra **tail slots** that finish the fades of stolen voices and the reflections of ended ones, up to 120 ms after the source. Id = generation (high 32 bits) | slot + 1. The control thread allocates ids, so `klang_voice_play` returns one at once. With all slots taken, PLAY replaces the slot with the lowest score below the new voice's, else returns `VOICE_LIMIT`.
 
 ### 3.2 States
 
@@ -138,7 +137,7 @@ A stolen voice moves to a tail slot and fades out over **5 ms equal-power (240 f
 |---|---|
 | Clip | playhead advances in closed form |
 | Modal | poles advance as zⁿ, same closed form |
-| Continuous | parameters keep smoothing, phase restarts |
+| Continuous | its clock keeps running, so a splash or an utterance goes on at the right place; phases and noise restart with the newest parameters |
 | PCM stream | ring keeps draining at playback rate, so live voice stays live |
 
 ### 3.5 Scheduling
