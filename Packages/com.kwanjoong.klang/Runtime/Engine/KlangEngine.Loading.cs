@@ -80,6 +80,7 @@ namespace Klang
         {
             _tables = bank;
             _clips = new KlangClipStore();
+            if (bank.MediaSource != null) _clips.Reserve(bank, bank.MediaSource);
             _compiler = new KlangEventCompiler(_clips, _parameters);
             _compiler.Open(bank);
             _events.Clear();

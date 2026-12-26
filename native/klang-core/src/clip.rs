@@ -149,6 +149,23 @@ fn copied<T: Copy>(source: *const T, len: usize) -> Result<Box<[T]>, KlangStatus
 }
 
 impl ClipData {
+    pub(crate) fn compressed(desc: &KlangEncodedClipDesc, encoded: Encoded) -> Self {
+        let end = encoded.asset.end();
+        Self {
+            copies: Vec::new(),
+            channels: desc.channels as usize,
+            frames: desc.frame_count,
+            sample_rate: desc.sample_rate,
+            region: LoopRegion {
+                start: desc.loop_start_frame as u32,
+                end,
+                ..Default::default()
+            },
+            levels: Box::new([crate::dsp::db_to_gain(desc.rms_db)]),
+            user_data: desc.user_data,
+            encoded: Some(Box::new(encoded)),
+        }
+    }
     /// Validates `desc` and prepares the clip.
     ///
     /// # Safety
@@ -298,6 +315,9 @@ impl ClipData {
     /// onset.
     #[inline]
     pub fn rms_at(&self, frame: u32, looping: bool) -> f32 {
+        if self.encoded.is_some() {
+            return at(&self.levels, 0);
+        }
         let next = u64::from(frame) + LEVEL_FRAMES;
         let next = if looping && next >= u64::from(self.region.end) {
             u64::from(self.region.start)
@@ -317,6 +337,9 @@ impl ClipData {
             end,
             ..Default::default()
         };
+        if self.encoded.is_some() {
+            return region;
+        }
         // In an `HQ_2X` clip the original frames are the even ones of the first copy.
         let up = self.copies.first().map_or(0, |copy| copy.up);
         let samples = self.base();

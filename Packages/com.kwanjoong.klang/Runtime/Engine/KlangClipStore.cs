@@ -14,11 +14,13 @@ namespace Klang
     /// </summary>
     internal sealed unsafe class KlangClipStore
     {
-        private enum State : byte { Waiting, Ready, Failed }
+        private enum State : byte { Waiting, Ready, Failed, Media, Free }
 
         internal struct Entry { internal AudioClip Source; internal ulong Id; internal int Frames, Rate; internal float Seconds; internal KlangError Error; }
 
         private readonly Dictionary<AudioClip, int> _index = new Dictionary<AudioClip, int>();
+        private readonly Dictionary<Authoring.KlangCompiledBank, int[]> _rows = new Dictionary<Authoring.KlangCompiledBank, int[]>();
+        private readonly List<int> _free = new List<int>();
         private readonly List<State> _states = new List<State>();
         internal Entry[] Entries = new Entry[64];
 
@@ -29,9 +31,57 @@ namespace Klang
         /// <summary>Every clip of a bank. Returns the index of each clip row, -1 for a clip that is missing.</summary>
         internal int[] AddAll(Authoring.KlangCompiledBank bank)
         {
+            if (_rows.TryGetValue(bank, out int[] rows)) return rows;
             var indices = new int[bank.Clips.Length];
             for (int row = 0; row < indices.Length; row++) indices[row] = bank.Clips[row] is { } clip && clip != null ? Add(clip) : -1;
             return indices;
+        }
+
+        internal int[] Reserve(Authoring.KlangCompiledBank bank, KlangMediaSource? media)
+        {
+            if (_rows.TryGetValue(bank, out int[] known)) return known;
+            var indices = new int[bank.Clips.Length];
+            _rows.Add(bank, indices);
+            if (_free.Capacity < Count + indices.Length) _free.Capacity = Count + indices.Length;
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int index;
+                if (_free.Count != 0) { index = _free[_free.Count - 1]; _free.RemoveAt(_free.Count - 1); _states[index] = State.Media; }
+                else
+                {
+                    index = Count++;
+                    if (index == Entries.Length) Array.Resize(ref Entries, index * 2);
+                    _states.Add(State.Media);
+                }
+                indices[i] = index;
+                AudioClip? clip = bank.Clips[i];
+                int frames = media != null ? (int)media.Rows[i].Frames : clip != null ? clip.samples : 0;
+                int rate = media != null ? media.Rows[i].Rate : clip != null ? clip.frequency : 0;
+                Entries[index] = new Entry { Source = clip!, Frames = frames, Rate = rate, Seconds = frames / (float)Math.Max(1, rate), Error = KlangError.BankNotLoaded };
+                Waiting++;
+            }
+            return indices;
+        }
+
+        internal void Publish(int index, ulong id, KlangError error)
+        {
+            if (_states[index] == State.Media) Waiting--;
+            Entries[index].Id = id;
+            Entries[index].Error = error;
+            _states[index] = error == KlangError.None ? State.Ready : State.Failed;
+        }
+
+        internal void Forget(Authoring.KlangCompiledBank bank)
+        {
+            if (!_rows.TryGetValue(bank, out int[] indices)) return;
+            foreach (int i in indices)
+            {
+                if (_states[i] == State.Media) Waiting--;
+                Entries[i] = default;
+                _states[i] = State.Free;
+                _free.Add(i);
+            }
+            _rows.Remove(bank);
         }
 
         internal int Add(AudioClip clip)
@@ -49,14 +99,18 @@ namespace Klang
         /// <summary>Forgets the native ids after the engine behind them is gone.</summary>
         internal void Invalidate()
         {
+            Waiting = 0;
             for (int i = 0; i < Count; i++)
             {
+                if (_states[i] == State.Free) continue;
+                Waiting++;
                 Entries[i].Id = 0;
                 Entries[i].Error = KlangError.BankNotLoaded;
                 _states[i] = State.Waiting;
             }
 
-            Waiting = Count;
+            foreach (int[] indices in _rows.Values)
+                foreach (int i in indices) _states[i] = State.Media;
             Bytes = 0;
         }
 

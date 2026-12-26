@@ -835,6 +835,15 @@ impl Player {
             head: deck.head,
             ..Default::default()
         };
+        if track
+            .stems()
+            .iter()
+            .filter_map(|id| cx.assets.clips.get(*id))
+            .any(|clip| clip.encoded().is_some_and(|e| e.pending()))
+        {
+            return;
+        }
+        let mut group_fade: Option<(f32, f32)> = None;
         let mut sum = SILENCE;
         for (place, stem) in deck.stems.iter_mut().enumerate().take(track.count) {
             let from = stem.glide.value(now);
@@ -867,8 +876,13 @@ impl Player {
                     offset,
                 };
                 let media = cx.parts.media.get_mut();
-                let feed = media.and_then(|media| media.feed(reader, clip, encoded, &place));
+                let bounds = track
+                    .looped
+                    .map_or((0, clip.frames as u32), |(a, b)| (a as u32, b as u32));
+                let feed = media
+                    .and_then(|media| media.feed_region(reader, clip, encoded, &place, bounds));
                 let Some(feed) = feed else {
+                    group_fade = Some((0., 0.));
                     stem.resampler.reset();
                     continue;
                 };
@@ -880,8 +894,12 @@ impl Player {
                     &mut audio,
                     offset,
                 );
-                if let Some(fade) = feed.fade {
-                    apply_fade(&mut audio, fade);
+                if let Some(fade) = feed.fade
+                    && group_fade.is_none_or(|(a, b)| {
+                        a + b * QUANTUM as f32 > fade.0 + fade.1 * QUANTUM as f32
+                    })
+                {
+                    group_fade = Some(fade);
                 }
             } else {
                 let feed = ClipFeed {
@@ -903,6 +921,9 @@ impl Player {
                 copy_left(&mut audio);
             }
             mix(&mut sum, &audio, [from, to]);
+        }
+        if let Some(fade) = group_fade {
+            apply_fade(&mut sum, fade);
         }
         for edge in [&deck.rise, &deck.fall].into_iter().flatten() {
             edge.apply(now, &mut sum);
@@ -938,6 +959,9 @@ impl Player {
             stinger.clip = 0;
             return;
         };
+        if clip.encoded().is_some_and(|e| e.pending()) {
+            return;
+        }
         let offset = stinger.start.saturating_sub(now).min(QUANTUM as u64) as usize;
         let cursor = Cursor {
             head: stinger.head,

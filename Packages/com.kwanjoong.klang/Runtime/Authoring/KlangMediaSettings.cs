@@ -10,6 +10,7 @@ namespace Klang.Authoring
     {
         public AudioClip? clip;
         public KlangClipStorage storage;
+        [Tooltip("Keep PCM and build octave copies for pitch above 2×")] public bool pitchMips;
         [Range(32, 320), Tooltip("Vorbis and Opus, for the whole stream")] public int kilobitsPerSecond = 128;
     }
 
