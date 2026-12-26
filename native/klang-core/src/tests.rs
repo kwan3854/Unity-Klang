@@ -5,13 +5,13 @@ use crate::music::MusicClock;
 use crate::{rt, sync};
 use std::f64::consts::{PI, TAU};
 
-const SR: f32 = 48_000.0;
+pub const SR: f32 = 48_000.0;
 
 /// Small deterministic noise source in -1..1.
-struct Noise(u64);
+pub struct Noise(pub u64);
 
 impl Noise {
-    fn next(&mut self) -> f32 {
+    pub fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -19,13 +19,13 @@ impl Noise {
     }
 }
 
-fn sine(hz: f64, amplitude: f64, frames: usize) -> Vec<f32> {
+pub fn sine(hz: f64, amplitude: f64, frames: usize) -> Vec<f32> {
     (0..frames)
         .map(|i| (amplitude * (TAU * hz * i as f64 / f64::from(SR)).sin()) as f32)
         .collect()
 }
 
-fn rms(x: &[f32]) -> f64 {
+pub fn rms(x: &[f32]) -> f64 {
     (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
 }
 

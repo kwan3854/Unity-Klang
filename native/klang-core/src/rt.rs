@@ -79,6 +79,60 @@ fn read_fp_control() -> u64 {
 #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
 fn write_fp_control(_: u64) {}
 
+/// Frames of one quantum, the unit of all work on the audio thread (section 1.5).
+pub const QUANTUM: usize = crate::abi::KLANG_QUANTUM_FRAMES as usize;
+/// One channel of one quantum.
+pub type Block = [f32; QUANTUM];
+/// Left and right of one quantum.
+pub type Stereo = [Block; 2];
+/// A silent quantum.
+pub const SILENCE: Stereo = [[0.0; QUANTUM]; 2];
+
+/// Added to feedback paths where the CPU cannot flush denormals (wasm, 32-bit ARM).
+pub const ANTI_DENORMAL: f32 = if FLUSH_BITS == 0 { 1e-20 } else { 0.0 };
+
+/// Total version of `f32::clamp`, which panics when `low > high`. NaN becomes `low`.
+#[inline(always)]
+pub fn limit(x: f32, low: f32, high: f32) -> f32 {
+    x.max(low).min(high)
+}
+
+/// Element `index`, or the default value past the end. Never panics.
+#[inline(always)]
+pub fn at<T: Copy + Default>(items: &[T], index: usize) -> T {
+    items.get(index).copied().unwrap_or_default()
+}
+
+/// Whole quanta that cover `ms`.
+#[inline]
+pub fn quanta(ms: f32, sample_rate: f32) -> u32 {
+    (limit(ms, 0.0, 3.6e6) * 0.001 * sample_rate * (1.0 / QUANTUM as f32)).ceil() as u32
+}
+
+/// Small deterministic noise source. The same seed gives the same sequence on every target.
+#[derive(Clone, Copy, Debug)]
+pub struct Rng(u32);
+
+impl Rng {
+    pub fn new(seed: u32) -> Self {
+        Self(if seed == 0 { 1 } else { seed })
+    }
+
+    #[inline(always)]
+    pub fn next_u32(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+
+    /// Uniform in -1..1.
+    #[inline(always)]
+    pub fn bipolar(&mut self) -> f32 {
+        self.next_u32() as i32 as f32 * (1.0 / 2_147_483_648.0)
+    }
+}
+
 /// Replaces NaN and infinity by silence and returns how many samples were bad. A non-zero
 /// count means the producing module must also reset its state (section 1.4).
 #[inline]

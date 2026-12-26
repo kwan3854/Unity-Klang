@@ -7,12 +7,21 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod abi;
+pub mod clip;
+pub mod colour;
 pub mod defaults;
+pub mod delay;
 pub mod dsp;
+pub mod dynamics;
 pub mod engine;
+pub mod eq;
 pub mod music;
+pub mod resample;
+pub mod reverb;
 pub mod rt;
 pub mod sync;
 
+#[cfg(test)]
+mod rack_tests;
 #[cfg(test)]
 mod tests;

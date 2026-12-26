@@ -1,6 +1,7 @@
 //! Reference kernels: the normative form of the formulas in sections 4 to 6.
 
-use core::f32::consts::FRAC_PI_2;
+use crate::rt::{Block, QUANTUM, Stereo, limit};
+use core::f32::consts::{FRAC_PI_2, SQRT_2};
 use core::f64::consts::PI;
 
 /// Level reported for silence.
@@ -45,13 +46,55 @@ impl Fade {
     /// Fade-in gain at `t` in 0..=1. The matching fade-out is `gain(1.0 - t)`.
     #[inline]
     pub fn gain(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
+        let t = limit(t, 0.0, 1.0);
         match self {
             Self::EqualPower => (t * FRAC_PI_2).sin(),
             Self::SCurve => t * t * (3.0 - 2.0 * t),
             Self::Linear => t,
         }
     }
+
+    /// Multiplies `samples` by the fade-in gain at `t`, `t + step`, `t + 2 step`, ... A negative
+    /// step gives the matching fade-out. Vectorises, unlike [`Self::gain`], and agrees within 4e-6.
+    #[inline]
+    pub fn apply(self, t: f32, step: f32, samples: &mut [f32]) {
+        let ramp = |index: usize| limit(t + index as f32 * step, 0.0, 1.0);
+        match self {
+            Self::EqualPower => {
+                for (index, sample) in samples.iter_mut().enumerate() {
+                    *sample *= quarter_sine(ramp(index));
+                }
+            }
+            Self::SCurve => {
+                for (index, sample) in samples.iter_mut().enumerate() {
+                    let t = ramp(index);
+                    *sample *= t * t * (3.0 - 2.0 * t);
+                }
+            }
+            Self::Linear => {
+                for (index, sample) in samples.iter_mut().enumerate() {
+                    *sample *= ramp(index);
+                }
+            }
+        }
+    }
+}
+
+/// `sin(t * pi / 2)` for `t` in 0..=1, within 4e-6.
+#[inline(always)]
+pub fn quarter_sine(t: f32) -> f32 {
+    let x = t * t;
+    let series = FRAC_PI_2
+        + x * (-0.645_964_1 + x * (0.079_692_63 + x * (-0.004_681_754 + x * 0.000_160_441_2)));
+    (t * series).min(1.0)
+}
+
+/// `x (27 + x^2) / (27 + 9 x^2)`, +/-1 beyond 3: unity slope at zero, never above 1.
+#[inline(always)]
+pub fn soft_clip(x: f32) -> f32 {
+    let x = limit(x, -3.0, 3.0);
+    let x2 = x * x;
+    x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
 
 /// Source position in unsigned Q32.32 frames. All arithmetic is integer, so a virtual voice
@@ -136,11 +179,31 @@ pub struct SvfCoefficients {
 }
 
 impl SvfCoefficients {
+    /// Passes the input through while the filter state keeps tracking it.
+    pub const THROUGH: Self = Self {
+        g: 1.0,
+        k: SQRT_2,
+        m0: 1.0,
+        m1: 0.0,
+        m2: 0.0,
+    };
+
+    /// Same poles as `self`, but the output is the unfiltered input. Gliding to or from this turns
+    /// a filter on or off without a click.
+    pub fn through(self) -> Self {
+        Self {
+            m0: 1.0,
+            m1: 0.0,
+            m2: 0.0,
+            ..self
+        }
+    }
+
     pub fn new(kind: SvfKind, hz: f32, gain_db: f32, q: f32, sample_rate: f32) -> Self {
-        let hz = hz.clamp(10.0, sample_rate * 0.49);
+        let hz = limit(hz, 10.0, sample_rate * 0.49);
         let g = (core::f32::consts::PI * hz / sample_rate).tan();
-        let k = 1.0 / q.clamp(0.1, 40.0);
-        let a = 10f32.powf(gain_db.clamp(-48.0, 48.0) / 40.0);
+        let k = 1.0 / limit(q, 0.1, 40.0);
+        let a = 10f32.powf(limit(gain_db, -48.0, 48.0) / 40.0);
         let (g, k, m0, m1, m2) = match kind {
             SvfKind::LowPass => (g, k, 0.0, 0.0, 1.0),
             SvfKind::HighPass => (g, k, 1.0, -k, -1.0),
@@ -152,8 +215,16 @@ impl SvfCoefficients {
         Self { g, k, m0, m1, m2 }
     }
 
+    /// `[a1, a2, a3]` of the update equations.
     #[inline(always)]
-    fn lerp(self, to: Self, t: f32) -> Self {
+    pub fn feedback(self) -> [f32; 3] {
+        let a1 = 1.0 / (1.0 + self.g * (self.g + self.k));
+        let a2 = self.g * a1;
+        [a1, a2, self.g * a2]
+    }
+
+    #[inline(always)]
+    pub fn lerp(self, to: Self, t: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * t;
         Self {
             g: mix(self.g, to.g),
@@ -189,9 +260,7 @@ impl Svf {
         let scale = 1.0 / buffer.len().max(1) as f32;
         for (index, sample) in buffer.iter_mut().enumerate() {
             let c = from.lerp(target, (index + 1) as f32 * scale);
-            let a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
-            let a2 = c.g * a1;
-            let a3 = c.g * a2;
+            let [a1, a2, a3] = c.feedback();
             let v3 = *sample - self.s2;
             let v1 = a1 * self.s1 + a2 * v3;
             let v2 = self.s2 + a2 * self.s1 + a3 * v3;
@@ -200,6 +269,289 @@ impl Svf {
             *sample = c.m0 * *sample + c.m1 * v1 + c.m2 * v2;
         }
         self.current = target;
+    }
+}
+
+/// Two channels of one filter. Runs a constant-coefficient loop while nothing moves.
+#[derive(Clone, Copy, Debug)]
+pub struct StereoSvf {
+    current: SvfCoefficients,
+    s1: [f32; 2],
+    s2: [f32; 2],
+}
+
+impl Default for StereoSvf {
+    fn default() -> Self {
+        Self::new(SvfCoefficients::THROUGH)
+    }
+}
+
+impl StereoSvf {
+    pub fn new(initial: SvfCoefficients) -> Self {
+        Self {
+            current: initial,
+            s1: [0.0; 2],
+            s2: [0.0; 2],
+        }
+    }
+
+    /// Clears the memory and starts from `initial`.
+    pub fn reset(&mut self, initial: SvfCoefficients) {
+        *self = Self::new(initial);
+    }
+
+    pub fn current(&self) -> SvfCoefficients {
+        self.current
+    }
+
+    /// Filters one frame at position `t` of a glide to `target`. This is for filters inside a
+    /// feedback loop; call [`Self::settle`] when the glide is over.
+    #[inline(always)]
+    pub fn tick(&mut self, target: SvfCoefficients, t: f32, x: &mut [f32; 2]) {
+        let c = self.current.lerp(target, t);
+        let a = c.feedback();
+        for ch in 0..2 {
+            let v3 = x[ch] - self.s2[ch];
+            let v1 = a[0] * self.s1[ch] + a[1] * v3;
+            let v2 = self.s2[ch] + a[1] * self.s1[ch] + a[2] * v3;
+            self.s1[ch] = 2.0 * v1 - self.s1[ch];
+            self.s2[ch] = 2.0 * v2 - self.s2[ch];
+            x[ch] = c.m0 * x[ch] + c.m1 * v1 + c.m2 * v2;
+        }
+    }
+
+    pub fn settle(&mut self, target: SvfCoefficients) {
+        self.current = target;
+    }
+
+    /// Filters both channels in place while gliding to `target`.
+    #[inline]
+    pub fn process(&mut self, target: SvfCoefficients, [left, right]: &mut Stereo) {
+        let from = self.current;
+        let (mut s1, mut s2) = (self.s1, self.s2);
+        let mut run = |c: SvfCoefficients, a: [f32; 3], l: &mut f32, r: &mut f32| {
+            let x = [*l, *r];
+            let mut y = [0f32; 2];
+            for ch in 0..2 {
+                let v3 = x[ch] - s2[ch];
+                let v1 = a[0] * s1[ch] + a[1] * v3;
+                let v2 = s2[ch] + a[1] * s1[ch] + a[2] * v3;
+                s1[ch] = 2.0 * v1 - s1[ch];
+                s2[ch] = 2.0 * v2 - s2[ch];
+                y[ch] = c.m0 * x[ch] + c.m1 * v1 + c.m2 * v2;
+            }
+            [*l, *r] = y;
+        };
+        if from == target {
+            let a = target.feedback();
+            for (l, r) in left.iter_mut().zip(right) {
+                run(target, a, l, r);
+            }
+        } else {
+            for (index, (l, r)) in left.iter_mut().zip(right).enumerate() {
+                let c = from.lerp(target, (index + 1) as f32 * (1.0 / QUANTUM as f32));
+                run(c, c.feedback(), l, r);
+            }
+            self.current = target;
+        }
+        (self.s1, self.s2) = (s1, s2);
+    }
+}
+
+/// Half-band low-pass of 47 taps (Kaiser, beta 8) at twice the engine rate. Every second tap is
+/// zero, so only the 12 symmetric pairs around the centre tap of 0.5 are stored.
+#[derive(Clone, Copy, Debug)]
+pub struct HalfBand {
+    side: [f32; Self::PAIRS],
+}
+
+impl HalfBand {
+    pub const PAIRS: usize = 12;
+    /// Delay in samples at the doubled rate.
+    pub const DELAY: usize = 23;
+    /// Samples between the centre tap that a block needs beyond its own length.
+    pub const ODD_HISTORY: usize = 22;
+    pub const EVEN_HISTORY: usize = 23;
+
+    pub fn new() -> Self {
+        let half = Self::DELAY as f64 + 1.0;
+        let weight = |pair: usize| {
+            let t = (2 * pair + 1) as f64;
+            (PI * t / 2.0).sin() / (PI * t) * bessel_i0(8.0 * (1.0 - (t / half).powi(2)).sqrt())
+        };
+        let sum: f64 = (0..Self::PAIRS).map(weight).sum();
+        Self {
+            // Both sides together carry the other half of the DC gain.
+            side: core::array::from_fn(|pair| (weight(pair) / sum * 0.25) as f32),
+        }
+    }
+
+    /// Low-passes and halves the rate. The centre tap for `out[n]` is `odd[n + 11]`; `even[n + 12]`
+    /// is the sample after it.
+    #[inline]
+    pub fn decimate<const E: usize, const O: usize>(
+        &self,
+        even: &[f32; E],
+        odd: &[f32; O],
+        out: &mut [f32],
+    ) {
+        for (y, x) in out.iter_mut().zip(odd.iter().skip(11)) {
+            *y = 0.5 * x;
+        }
+        for (pair, tap) in self.side.iter().enumerate() {
+            let after = even.iter().skip(12 + pair);
+            let before = even.iter().skip(11 - pair);
+            for ((y, a), b) in out.iter_mut().zip(after).zip(before) {
+                *y += tap * (a + b);
+            }
+        }
+    }
+
+    /// The new sample halfway between `x[n + 11]` and `x[n + 12]` of a doubled-rate signal.
+    #[inline]
+    pub fn between<const N: usize>(&self, x: &[f32; N], out: &mut [f32]) {
+        out.fill(0.0);
+        for (pair, tap) in self.side.iter().enumerate() {
+            let after = x.iter().skip(12 + pair);
+            let before = x.iter().skip(11 - pair);
+            for ((y, a), b) in out.iter_mut().zip(after).zip(before) {
+                *y += 2.0 * tap * (a + b);
+            }
+        }
+    }
+}
+
+impl Default for HalfBand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Extra samples after a [`DelayLine`]'s ring that mirror its start, so a block read never wraps.
+const MIRROR: usize = QUANTUM;
+
+/// Power-of-two delay line. Indices are masked, so no delay can read outside the buffer; a delay
+/// beyond the capacity wraps around.
+#[derive(Clone, Debug)]
+pub struct DelayLine {
+    data: Box<[f32]>,
+    mask: usize,
+    write: usize,
+}
+
+impl DelayLine {
+    /// Holds at least `frames` samples of delay plus one quantum.
+    pub fn new(frames: usize) -> Self {
+        let length = (frames + 2 * QUANTUM).next_power_of_two();
+        Self {
+            data: vec![0.0; length + MIRROR].into_boxed_slice(),
+            mask: length - 1,
+            write: 0,
+        }
+    }
+
+    pub fn heap_bytes(&self) -> usize {
+        size_of_val(&*self.data)
+    }
+
+    pub fn clear(&mut self) {
+        self.data.fill(0.0);
+    }
+
+    #[inline(always)]
+    fn put(&mut self, index: usize, value: f32) {
+        let index = index & self.mask;
+        // SAFETY: `data` has `mask + 1 + MIRROR` entries; `index <= mask`, and the mirrored index
+        // is below `mask + 1 + MIRROR`.
+        unsafe {
+            *self.data.get_unchecked_mut(index) = value;
+            if index < MIRROR {
+                *self.data.get_unchecked_mut(index + self.mask + 1) = value;
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub fn push(&mut self, value: f32) {
+        self.put(self.write, value);
+        self.write = self.write.wrapping_add(1);
+    }
+
+    /// Sample pushed `delay` pushes before the last one.
+    #[inline(always)]
+    pub fn tap(&self, delay: usize) -> f32 {
+        let index = self.write.wrapping_sub(1).wrapping_sub(delay) & self.mask;
+        // SAFETY: `index <= mask < data.len()`.
+        unsafe { *self.data.get_unchecked(index) }
+    }
+
+    /// Fractional [`Self::tap`] by cubic Hermite. `delay` is at least 1.
+    #[inline(always)]
+    pub fn hermite(&self, delay: f32) -> f32 {
+        let delay = delay.max(1.0);
+        let whole = delay as usize;
+        let t = delay - whole as f32;
+        hermite4(
+            t,
+            self.tap(whole.wrapping_sub(1)),
+            self.tap(whole),
+            self.tap(whole.wrapping_add(1)),
+            self.tap(whole.wrapping_add(2)),
+        )
+    }
+
+    #[inline]
+    pub fn push_block(&mut self, block: &Block) {
+        for (offset, value) in block.iter().enumerate() {
+            self.put(self.write.wrapping_add(offset), *value);
+        }
+        self.write = self.write.wrapping_add(QUANTUM);
+    }
+
+    /// The quantum that lies `delay` samples before the next one to be pushed. `delay` is at least
+    /// one quantum.
+    #[inline(always)]
+    pub fn block(&self, delay: usize) -> &Block {
+        const SILENT: &Block = &[0.0; QUANTUM];
+        let start = self.write.wrapping_sub(delay) & self.mask;
+        self.data
+            .get(start..)
+            .and_then(|tail| tail.first_chunk())
+            .unwrap_or(SILENT)
+    }
+
+    /// Adds [`Self::block`] times `gain` to `out`.
+    #[inline(always)]
+    pub fn mix_block(&self, delay: usize, gain: f32, out: &mut Block) {
+        for (y, x) in out.iter_mut().zip(self.block(delay)) {
+            *y += x * gain;
+        }
+    }
+
+    /// Sample at the fractional position `delay` before entry `index` of the next block, by 6-point
+    /// Lagrange. Its loss at 5 kHz is below 0.002 dB, so a modulated reverb line keeps its decay.
+    #[inline(always)]
+    pub fn lagrange(&self, index: usize, delay: f32) -> f32 {
+        let whole = delay as usize;
+        let t = delay - whole as f32;
+        let base = self.write.wrapping_add(index).wrapping_sub(whole);
+        let x = |back: usize| {
+            // SAFETY: masked.
+            unsafe {
+                *self
+                    .data
+                    .get_unchecked(base.wrapping_add(2).wrapping_sub(back) & self.mask)
+            }
+        };
+        // Nodes at -2, -1, 0, 1, 2, 3 samples of delay relative to `whole`.
+        let [p2, p1, m1, m2, m3] = [t + 2.0, t + 1.0, t - 1.0, t - 2.0, t - 3.0];
+        let (a, b, c) = (p2 * p1, m1 * m2, t * m3);
+        x(0) * (p1 * b * c * (-1.0 / 120.0))
+            + x(1) * (p2 * b * c * (1.0 / 24.0))
+            + x(2) * (a * b * m3 * (-1.0 / 12.0))
+            + x(3) * (a * m2 * c * (1.0 / 12.0))
+            + x(4) * (a * m1 * c * (-1.0 / 24.0))
+            + x(5) * (a * b * t * (1.0 / 120.0))
     }
 }
 
@@ -222,9 +574,9 @@ pub fn hadamard8(x: [f32; 8]) -> [f32; 8] {
 pub fn fdn_damping(delay: f32, rt60: f32, hf_ratio: f32, sample_rate: f32) -> (f32, f32) {
     let gain =
         |seconds: f32| 10f64.powf(-3.0 * f64::from(delay) / f64::from(seconds * sample_rate));
-    let rt60 = rt60.clamp(0.2, 12.0);
+    let rt60 = limit(rt60, 0.2, 12.0);
     let dc = gain(rt60);
-    let r2 = (gain(rt60 * hf_ratio.clamp(0.1, 1.0)) / dc).powi(2);
+    let r2 = (gain(rt60 * limit(hf_ratio, 0.1, 1.0)) / dc).powi(2);
     if r2 > 0.999_999 {
         return (dc as f32, 0.0);
     }
@@ -240,7 +592,8 @@ const TRUE_PEAK_PHASES: usize = 8;
 /// Delay from a sample entering the detector to the peak interval that starts at it.
 pub const TRUE_PEAK_DELAY: usize = TRUE_PEAK_TAPS / 2;
 
-fn bessel_i0(x: f64) -> f64 {
+/// Modified Bessel function of order zero, for Kaiser windows.
+pub fn bessel_i0(x: f64) -> f64 {
     let mut term = 1.0;
     (1..32).fold(1.0, |sum, k| {
         term *= (x / (2.0 * f64::from(k))).powi(2);
@@ -379,10 +732,10 @@ impl Limiter {
     }
 
     pub fn configure(&mut self, ceiling_db: f32, release_ms: f32, sample_rate: f32) {
-        let ceiling = ceiling_db.clamp(-12.0, -0.3);
+        let ceiling = limit(ceiling_db, -12.0, -0.3);
         self.target = db_to_gain(ceiling - Self::GUARD_DB);
         self.clamp = db_to_gain(ceiling);
-        self.release = t90_coefficient(release_ms.clamp(10.0, 1000.0), sample_rate);
+        self.release = t90_coefficient(limit(release_ms, 10.0, 1000.0), sample_rate);
     }
 
     pub const HEAP_BYTES: usize = LIMITER_RING * (8 + 8 + 4 + 4);

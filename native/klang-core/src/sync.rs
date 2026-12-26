@@ -24,6 +24,7 @@ unsafe impl<T: Send, const N: usize> Sync for Ring<T, N> {}
 pub struct Producer<T, const N: usize> {
     ring: Arc<Ring<T, N>>,
     tail: usize,
+    staged: usize,
     cached_head: usize,
     high_water: usize,
 }
@@ -65,6 +66,7 @@ pub fn ring<T: Copy + Send, const N: usize>() -> (Producer<T, N>, Consumer<T, N>
         Producer {
             ring: Arc::clone(&ring),
             tail: 0,
+            staged: 0,
             cached_head: 0,
             high_water: 0,
         },
@@ -108,6 +110,48 @@ impl<T: Copy + Send, const N: usize> Producer<T, N> {
         self.push_all(core::slice::from_ref(&item), reserve)
     }
 
+    /// Writes one entry that the consumer cannot see until [`Self::commit`]. This is how a batch
+    /// whose length is only known at the end still takes effect at one block boundary.
+    #[inline]
+    pub fn stage(&mut self, item: T, reserve: usize) -> bool {
+        let used = |tail: usize, head: usize| tail.wrapping_sub(head);
+        let needed = reserve.saturating_add(1);
+        let next = self.tail.wrapping_add(self.staged);
+        if N - used(next, self.cached_head).min(N) < needed {
+            self.cached_head = self.ring.head.0.load(Ordering::Acquire);
+            if N - used(next, self.cached_head).min(N) < needed {
+                return false;
+            }
+        }
+        // SAFETY: masked into `slots`, and the free-space check proves the consumer is done with it.
+        unsafe { (*self.ring.slots.get_unchecked(next & (N - 1)).get()).write(item) };
+        self.staged += 1;
+        true
+    }
+
+    /// Entries staged so far. Pass it to [`Self::rewind`] to drop what was staged after it.
+    #[inline]
+    pub fn staged(&self) -> usize {
+        self.staged
+    }
+
+    /// Forgets staged entries beyond the first `count`.
+    #[inline]
+    pub fn rewind(&mut self, count: usize) {
+        self.staged = self.staged.min(count);
+    }
+
+    /// Publishes every staged entry with one store.
+    #[inline]
+    pub fn commit(&mut self) {
+        self.tail = self.tail.wrapping_add(self.staged);
+        self.staged = 0;
+        self.high_water = self
+            .high_water
+            .max(self.tail.wrapping_sub(self.cached_head));
+        self.ring.tail.0.store(self.tail, Ordering::Release);
+    }
+
     /// Largest fill level seen, an upper bound because the head is cached.
     pub fn high_water(&self) -> usize {
         self.high_water
@@ -144,6 +188,7 @@ impl<T: Copy + Send, const N: usize> Consumer<T, N> {
     }
 }
 
+/// Bit of `Triple::middle` that marks an unread value.
 const FRESH: u32 = 4;
 
 struct Triple<T> {
@@ -222,5 +267,85 @@ impl<T: Copy + Send> MailboxReader<T> {
         }
         // SAFETY: `front` is 0..=2 and owned by the reader until its next swap.
         unsafe { *self.shared.slots.get_unchecked(self.front as usize).get() }
+    }
+}
+
+/// Writing ends of `n` mailboxes that share one allocation: one per voice slot.
+pub struct BankWriter<T> {
+    shared: Arc<[Triple<T>]>,
+    back: Box<[u32]>,
+}
+
+/// Reading ends of the mailboxes of a [`BankWriter`].
+pub struct BankReader<T> {
+    shared: Arc<[Triple<T>]>,
+    front: Box<[u32]>,
+}
+
+impl<T> core::fmt::Debug for BankWriter<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("BankWriter").finish_non_exhaustive()
+    }
+}
+
+impl<T> core::fmt::Debug for BankReader<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("BankReader").finish_non_exhaustive()
+    }
+}
+
+/// `count` independent newest-value mailboxes.
+pub fn mailbox_bank<T: Copy + Send>(count: usize, initial: T) -> (BankWriter<T>, BankReader<T>) {
+    let shared: Arc<[Triple<T>]> = (0..count)
+        .map(|_| Triple {
+            slots: [
+                UnsafeCell::new(initial),
+                UnsafeCell::new(initial),
+                UnsafeCell::new(initial),
+            ],
+            middle: CacheLine(AtomicU32::new(1)),
+        })
+        .collect();
+    (
+        BankWriter {
+            shared: Arc::clone(&shared),
+            back: vec![0; count].into_boxed_slice(),
+        },
+        BankReader {
+            shared,
+            front: vec![2; count].into_boxed_slice(),
+        },
+    )
+}
+
+impl<T: Copy + Send> BankWriter<T> {
+    /// Bytes shared by both ends.
+    pub fn heap_bytes(&self) -> usize {
+        size_of_val(&*self.shared)
+    }
+
+    /// Publishes to mailbox `index`; an index out of range is ignored.
+    #[inline]
+    pub fn publish(&mut self, index: usize, value: T) {
+        let (Some(shared), Some(back)) = (self.shared.get(index), self.back.get_mut(index)) else {
+            return;
+        };
+        // SAFETY: `back` is 0..=2 and owned by the writer until the swap below.
+        unsafe { *shared.slots.get_unchecked(*back as usize).get() = value };
+        *back = shared.middle.0.swap(*back | FRESH, Ordering::AcqRel) & 3;
+    }
+}
+
+impl<T: Copy + Send> BankReader<T> {
+    /// Newest value of mailbox `index`.
+    #[inline]
+    pub fn read(&mut self, index: usize) -> Option<&T> {
+        let (shared, front) = (self.shared.get(index)?, self.front.get_mut(index)?);
+        if shared.middle.0.load(Ordering::Relaxed) & FRESH != 0 {
+            *front = shared.middle.0.swap(*front, Ordering::AcqRel) & 3;
+        }
+        // SAFETY: `front` is 0..=2 and owned by the reader until its next swap, which needs
+        // `&mut self` and therefore outlives the returned borrow.
+        Some(unsafe { &*shared.slots.get_unchecked(*front as usize).get() })
     }
 }
