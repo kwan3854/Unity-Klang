@@ -12,6 +12,7 @@ namespace Klang
     {
         internal readonly KlangBusKind Bus;
         internal readonly int MaxInstances;
+        internal ref readonly KlangBankInfo Limits => ref _bank._info[0];
         private readonly KlangCompiledBank _bank;
         private readonly int[] _clipOfRow;
         /// <summary>Per entry: the custom body in the list of the event compiler, or -1 for the body of the target.</summary>

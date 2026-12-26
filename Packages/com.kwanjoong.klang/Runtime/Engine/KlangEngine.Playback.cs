@@ -27,15 +27,13 @@ namespace Klang
             if ((uint)request.Quantize > (uint)KlangQuantize.NextMarker) return KlangError.InvalidArgument;
             if (!_events.TryGetValue(request.Event.Value, out KlangEventData? data)) return _events.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent;
             if (data.Root < 0) return KlangError.AssetNotBaked;
-            double now = _clock / (double)_sampleRate;
-            if (data.Cooldown > 0f && now - data.LastPlay < data.Cooldown && (request.Flags & (KlangPlayFlags.IgnoreCooldown | KlangPlayFlags.Preview)) == 0) return KlangError.CooldownActive;
-            if (data.Active >= data.MaxInstances)
+            if (data.Native < 0 || data.Cooldown > LongestCooldown)
             {
-                int victim = FindVictim(data, request.Position);
-                if (victim < 0) return KlangError.PolyphonyLimitReached;
-                StopInstance(victim, StealFadeMs);
+                KlangError refusal = Admit(data, request);
+                if (refusal != KlangError.None) return refusal;
             }
 
+            uint rng = _rng;
             int index = Allocate(KlangInstanceKind.Event);
             if (index < 0) return KlangError.CapacityExceeded;
             ref KlangInstance instance = ref _instances[index];
@@ -47,6 +45,7 @@ namespace Klang
             instance.Position = request.Position;
             instance.Velocity = request.Velocity;
             instance.HasPosition = request.HasPosition;
+            instance.Emitter = request.Emitter;
             if (request.Seed != 0)
             {
                 instance.Rng = request.Seed;
@@ -59,32 +58,75 @@ namespace Klang
             instance.MinDistance = data.SpatialTemplate.min_distance_m;
             instance.MaxDistance = data.SpatialTemplate.max_distance_m;
             for (int i = 0; i < KlangEventData.MaxGroups; i++) _switches[index * KlangEventData.MaxGroups + i] = 0UL;
+            KlangError error = data.Native >= 0 ? BeginEvent(index, data, request.Flags) : KlangError.None;
+            if (error != KlangError.None)
+            {
+                // A refusal leaves no trace: the next sound is the one that would have come without it.
+                Release(index);
+                _rng = rng;
+                return error;
+            }
 
             var start = new KlangStart { Instance = index, Quantize = (uint)request.Quantize };
             var path = default(KlangVoicePath);
             StartNode(ref start, data.Root, ref path);
             if (start.Voices == 0 && instance.FirstProgram < 0)
             {
+                CloseNative(ref instance);
                 Release(index);
                 return start.Error != KlangError.Uninitialized ? start.Error : KlangError.AssetNotBaked;
             }
 
-            data.LastPlay = now;
+            LastPlay(data, request.Emitter) = _clock / (double)_sampleRate;
             handle = HandleOf(index);
             return KlangError.None;
         }
 
+        /// <summary>Where the event remembers its last start: once, or once per emitter.</summary>
+        private static ref double LastPlay(KlangEventData data, ulong emitter)
+        {
+            if (data.PerEmitter && data.LastPlays != null) return ref data.LastPlays.Get(emitter);
+            return ref data.LastPlay;
+        }
+
+        /// <summary>
+        /// The limits of an event on this side, for a library without instances and for cooldowns that are too long for it.
+        /// It knows distances but no loudness, so nothing is culled for being quiet.
+        /// </summary>
+        private KlangError Admit(KlangEventData data, in KlangPlayRequest request)
+        {
+            const KlangPlayFlags free = KlangPlayFlags.IgnoreCooldown | KlangPlayFlags.Preview;
+            bool native = data.Native >= 0;
+            if (!native && data.MaxDistance > 0f && !data.Endless && request.HasPosition && data.Spatial != KlangSpatialMode.Flat2D && (request.Flags & KlangPlayFlags.Preview) == 0
+                && Vector3.Distance(request.Position, _listener.Position) > data.MaxDistance) return KlangError.Culled;
+            if (data.Cooldown > 0f && (request.Flags & free) == 0 && _clock / (double)_sampleRate - LastPlay(data, request.Emitter) < data.Cooldown) return KlangError.CooldownActive;
+            if (native) return KlangError.None;
+            int live = data.Active;
+            if (data.PerEmitter)
+            {
+                live = 0;
+                for (int i = data.FirstInstance; i >= 0; i = _instances[i].Next) if (_instances[i].Emitter == request.Emitter) live++;
+            }
+
+            if (live < data.MaxInstances) return KlangError.None;
+            int victim = FindVictim(data, request.Emitter);
+            if (victim < 0) return KlangError.PolyphonyLimitReached;
+            StopInstance(victim, StealFadeMs);
+            return KlangError.None;
+        }
+
         /// <summary>The instance that makes room, or -1 when the event would rather not start another one.</summary>
-        private int FindVictim(KlangEventData data, in Vector3 position)
+        private int FindVictim(KlangEventData data, ulong emitter)
         {
             if (data.Steal == KlangEventSO.Steal.RejectNew) return -1;
-            if (data.Steal == KlangEventSO.Steal.Oldest) return data.FirstInstance;
-            int victim = data.FirstInstance;
+            int victim = -1;
             float worst = float.NegativeInfinity;
             for (int i = data.FirstInstance; i >= 0; i = _instances[i].Next)
             {
+                if (data.PerEmitter && _instances[i].Emitter != emitter) continue;
+                if (data.Steal == KlangEventSO.Steal.Oldest) return i;
                 float score = data.Steal == KlangEventSO.Steal.Farthest ? (_instances[i].Position - _listener.Position).sqrMagnitude : -EstimateAudibility(ref _instances[i]);
-                if (score > worst) { worst = score; victim = i; }
+                if (victim < 0 || score > worst) { worst = score; victim = i; }
             }
 
             return victim;
@@ -123,7 +165,7 @@ namespace Klang
         {
             ref KlangInstance instance = ref _instances[index];
             instance.Stopping = true;
-            instance.StopFadeMs = fadeMs;
+            instance.StopFadeMs = Math.Min(fadeMs, LongFadeMs);
             FreePrograms(ref instance);
             Unlink(index);
             SendStops(index);
@@ -134,6 +176,12 @@ namespace Klang
         private void SendStops(int index)
         {
             ref KlangInstance instance = ref _instances[index];
+            if (instance.Native != 0UL)
+            {
+                if (_api.InstanceStop(_engine, instance.Native, instance.StopFadeMs) == KlangAbi.KLANG_STATUS_COMMAND_RING_FULL) return;
+                LeaveNative(ref instance);
+            }
+
             for (int slot = instance.FirstVoice; slot >= 0; slot = _voices[slot].Next)
             {
                 if (!_voices[slot].Fading) _voices[slot].Fading = StopVoice(_voices[slot].Id, instance.StopFadeMs);
@@ -212,6 +260,7 @@ namespace Klang
             ref KlangInstance instance = ref _instances[index];
             int local = instance.Event != null ? LocalParameter(instance.Event, _parameters.Find(parameter)) : -1;
             if (local < 0) return KlangError.UnknownParameter;
+            if (_parameters.Rules[instance.Event!.Parameters[local]].IsShared) return SetGlobalRtpc(parameter, value);
             ref float current = ref _values[index * KlangEventData.MaxParameters + local];
             uint bit = 1u << local;
             if ((instance.ParameterMask & bit) != 0 && current == value) return KlangResult.Ok;
@@ -227,7 +276,7 @@ namespace Klang
             return -1;
         }
 
-        /// <summary>For every sound that uses the parameter and has no value of its own.</summary>
+        /// <summary>For every sound that uses the parameter and has no value of its own. A parameter that is not per instance has only this one.</summary>
         public KlangResult SetGlobalRtpc(KlangRtpcId parameter, float value)
         {
             if (_engine == 0UL) return KlangError.EngineNotRunning;
@@ -237,6 +286,7 @@ namespace Klang
             if (_parameters.IsSet[global] && _parameters.Values[global] == value) return KlangResult.Ok;
             _parameters.Values[global] = value;
             _parameters.IsSet[global] = true;
+            _sharedDirty |= _parameters.Rules[global].IsShared;
             for (int i = 0; i < _activeCount; i++)
             {
                 ref KlangInstance instance = ref _instances[_active[i]];

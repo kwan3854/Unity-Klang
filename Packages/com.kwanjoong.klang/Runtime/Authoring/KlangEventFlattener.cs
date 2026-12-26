@@ -10,6 +10,7 @@ namespace Klang.Authoring
     {
         private readonly KlangTableBuilder _tables;
         private readonly Dictionary<KlangAttenuationSO, int> _attenuations;
+        private readonly Dictionary<KlangModulatorSO, int> _modulators;
         private readonly List<KlangCompiledNode> _nodes = new List<KlangCompiledNode>();
         private readonly List<KlangCompiledSample> _samples = new List<KlangCompiledSample>();
         private readonly List<KlangCompiledRandom> _randoms = new List<KlangCompiledRandom>();
@@ -21,13 +22,16 @@ namespace Klang.Authoring
         private readonly List<KlangCompiledModal> _modals = new List<KlangCompiledModal>();
         private readonly List<KlangCompiledContinuous> _continuous = new List<KlangCompiledContinuous>();
         private readonly List<KlangCompiledRtpc> _rtpcs = new List<KlangCompiledRtpc>();
+        private readonly List<KlangCompiledShuffle> _shuffles = new List<KlangCompiledShuffle>();
+        private readonly List<KlangCompiledRoute> _routes = new List<KlangCompiledRoute>();
         /// <summary>Node id to row, for the event being compiled.</summary>
         private readonly Dictionary<int, int> _rows = new Dictionary<int, int>();
 
-        internal KlangEventFlattener(KlangTableBuilder tables, Dictionary<KlangAttenuationSO, int> attenuations)
+        internal KlangEventFlattener(KlangTableBuilder tables, Dictionary<KlangAttenuationSO, int> attenuations, Dictionary<KlangModulatorSO, int> modulators)
         {
             _tables = tables;
             _attenuations = attenuations;
+            _modulators = modulators;
         }
 
         internal void Compile(List<KlangEventSO> events, KlangCompiledBank result)
@@ -45,20 +49,24 @@ namespace Klang.Authoring
             result._modals = _modals.ToArray();
             result._continuous = _continuous.ToArray();
             result._rtpcs = _rtpcs.ToArray();
+            result._shuffles = _shuffles.ToArray();
+            result._routes = _routes.ToArray();
         }
 
         private KlangCompiledEvent Event(KlangEventSO asset)
         {
             _rows.Clear();
-            int firstNode = _nodes.Count, firstRtpc = _rtpcs.Count;
+            int firstNode = _nodes.Count, firstRtpc = _rtpcs.Count, firstRoute = _routes.Count;
             Node(asset, asset.FindNode(asset.rootId)!);
             Rtpcs(asset);
+            Routes(asset);
             int attenuation = -1;
             if (asset.attenuation != null && _attenuations.TryGetValue(asset.attenuation, out int row)) attenuation = row;
             return new KlangCompiledEvent
             {
                 Id = asset.Id,
                 Nodes = KlangTableBuilder.Slice(firstNode, _nodes.Count), Rtpcs = KlangTableBuilder.Slice(firstRtpc, _rtpcs.Count),
+                Routes = KlangTableBuilder.Slice(firstRoute, _routes.Count),
                 Attenuation = attenuation, Bus = asset.bus, Spatial = asset.spatial, Steal = asset.steal, Virtualize = Flag(asset.virtualize),
                 Priority = asset.priority, MaxInstances = asset.maxInstances,
                 ReverbSend = KlangUnits.Gain(asset.reverbSendDb), CooldownSeconds = asset.cooldownSeconds,
@@ -164,6 +172,11 @@ namespace Klang.Authoring
                     {
                         Clips = KlangTableBuilder.Slice(firstClip, _timelineClips.Count), LoopStartSeconds = timeline.loopStartSeconds, LoopEndSeconds = timeline.loopEndSeconds,
                     }));
+                case KlangShuffleNode shuffle:
+                    return (KlangCompiledNodeKind.Shuffle, Add(_shuffles, new KlangCompiledShuffle
+                    {
+                        NoRepeat = Mathf.Clamp(shuffle.noRepeat, 0, Math.Max(0, shuffle.children.Count - 1)), SharedByAllEmitters = Flag(shuffle.sharedByAllEmitters),
+                    }));
                 case KlangModalSynthNode modal: return (KlangCompiledNodeKind.ModalSynth, Add(_modals, Modal(modal)));
                 default: return (KlangCompiledNodeKind.ContinuousSynth, Add(_continuous, Synth((KlangContinuousSynthNode)node)));
             }
@@ -216,6 +229,20 @@ namespace Klang.Authoring
                     Table = _tables.CurvePoints.Count / KlangCurveTable.RtpcPoints, Min = min, Max = max, SmoothingSeconds = curve.smoothingSeconds,
                 });
                 foreach (float point in points) _tables.CurvePoints.Add(point);
+            }
+        }
+
+        private void Routes(KlangEventSO asset)
+        {
+            var routes = new List<KlangModulatorRoute>(asset.modulators);
+            KlangAssetSO.Sort(routes, KlangModulatorRoute.Compare);
+            foreach (KlangModulatorRoute route in routes)
+            {
+                // A modulator with an error of its own is reported there; the event plays on without it.
+                if (route.modulator == null || !_modulators.TryGetValue(route.modulator, out int modulator)) continue;
+                int node = -1;
+                if (route.nodeId != 0 && !_rows.TryGetValue(route.nodeId, out node)) continue;
+                _routes.Add(new KlangCompiledRoute { Modulator = modulator, Target = route.target, Node = node, Amount = route.amount });
             }
         }
 

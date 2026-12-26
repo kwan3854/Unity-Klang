@@ -143,6 +143,18 @@ namespace Klang
             }
 
             ApplySnapshots(fadeMs);
+            SendGroups(old);
+            KlangResult window = SendHdr();
+            if (window.IsError) KlangLog.Content("the HDR window was refused by the engine (" + window.Error + ").");
+        }
+
+        /// <summary>Limits that several events share. A group that is gone loses its limit.</summary>
+        private void SendGroups(KlangMixerData? old)
+        {
+            if (!Has(KlangAbi.KLANG_CAP_EVENT_INSTANCES)) return;
+            if (old != null) foreach (KlangCompiledPolyphonyGroup group in old.Groups)
+                if (Array.FindIndex(_mixer.Groups, other => other.Id == group.Id) < 0) Accept(_api.GroupDefine(_engine, (uint)group.Id, 0u, (uint)group.Steal), "a polyphony group");
+            foreach (KlangCompiledPolyphonyGroup group in _mixer.Groups) Accept(_api.GroupDefine(_engine, (uint)group.Id, (uint)group.MaxInstances, (uint)group.Steal), "a polyphony group");
         }
 
         private void SendReverb(uint bus, float rampMs)

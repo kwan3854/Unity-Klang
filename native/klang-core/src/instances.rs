@@ -669,20 +669,20 @@ impl Instances {
         let rate = desk.config.sample_rate as f32;
         let tables = self.open(desk);
         let old = tables.events[index].routes;
-        // Live editing changes rules more often than routes.
-        let same = usize::from(old.count) == routes.len()
-            && old.routes(shared).eq(routes.iter().map(Route::new));
-        let span = if same {
+        // Live editing changes numbers more often than routes. Running instances follow those.
+        let stays = usize::from(old.count) == routes.len()
+            && (old.routes(shared).zip(routes)).all(|(old, new)| old.may_become(&Route::new(new)));
+        let span = if stays {
             old
         } else {
             let span = tables.book.take(routes.len(), now)?;
-            for (at, route) in (span.first_route()..).zip(routes) {
-                shared.set_route(at, &Route::new(route));
-            }
             // Instances of it have their own hold on the old ones.
             tables.book.drop(old, now);
             span
         };
+        for (at, route) in (span.first_route()..).zip(routes) {
+            shared.set_route(at, &Route::new(route));
+        }
         tables.events[index] = Event {
             defined: true,
             flags: rules.flags as u8,
@@ -1632,29 +1632,37 @@ mod tests {
     #[test]
     fn definitions_reuse_their_routes() {
         let mut game = Game::new();
-        let route = |scale: f32| KlangModRoute {
+        let route = |target: u32, scale: f32| KlangModRoute {
             source: KLANG_MOD_SOURCE_CONSTANT << 24,
-            target: KLANG_MOD_GAIN_DB,
+            target,
             layer_mask: 1,
             curve: KLANG_CURVE_LINEAR,
             scale,
             ..Default::default()
         };
+        let gain = |scale: f32| route(KLANG_MOD_GAIN_DB, scale);
         let span = |game: &mut Game, event: usize| {
             let read = |features: &mut crate::parts::Features, _: &mut Desk<'_>| {
                 features.instances.tables().unwrap().events[event].routes
             };
             game.rig.control.feature(read)
         };
-        game.define_with(0, &[route(1.0); 5], |_| {}).unwrap();
+        game.define_with(0, &[gain(1.0); 5], |_| {}).unwrap();
         let first = span(&mut game, 0);
-        game.define_with(0, &[route(1.0); 5], |rules| rules.priority = 1)
+        // A running instance follows other numbers, but keeps the routes it was started with.
+        let id = game.starts(0, (0.0, 0.0, 0));
+        game.define_with(0, &[gain(2.0); 5], |rules| rules.priority = 1)
             .unwrap();
         assert_eq!(span(&mut game, 0), first);
-        // An instance keeps what it was started with.
-        let id = game.starts(0, (0.0, 0.0, 0));
-        game.define_with(0, &[route(2.0); 5], |_| {}).unwrap();
+        let read = |features: &mut crate::parts::Features, _: &mut Desk<'_>| {
+            let shared = features.modulation.shared().unwrap();
+            first.routes(shared).collect::<Vec<_>>()
+        };
+        assert_eq!(game.rig.control.feature(read), [Route::new(&gain(2.0)); 5]);
+        let pan = route(KLANG_MOD_PAN, 1.0);
+        game.define_with(0, &[pan; 5], |_| {}).unwrap();
         assert_ne!(span(&mut game, 0), first);
+        assert_eq!(game.rig.control.feature(read), [Route::new(&gain(2.0)); 5]);
         let taken = |game: &mut Game| {
             game.rig.control.feature(|features, _| {
                 let tables = features.instances.tables().unwrap();
@@ -1670,14 +1678,15 @@ mod tests {
         assert_eq!(taken(&mut game), 2);
         // Thousands of edits do not use the table up, and 256 full events fit into it.
         for step in 0..5_000 {
-            game.define_with(0, &[route(step as f32); 32], |_| {})
+            let target = 1 + step % 10;
+            game.define_with(0, &[route(target, 1.0); 32], |_| {})
                 .unwrap();
         }
         for event in 0..256 {
-            game.define_with(event, &[route(3.0); 32], |_| {}).unwrap();
+            game.define_with(event, &[gain(3.0); 32], |_| {}).unwrap();
         }
         let more =
-            (256..600).find_map(|event| game.define_with(event, &[route(3.0); 32], |_| {}).err());
+            (256..600).find_map(|event| game.define_with(event, &[gain(3.0); 32], |_| {}).err());
         assert_eq!(more, Some(KlangStatus::CapacityExceeded));
         let act = |features: &mut crate::parts::Features, desk: &mut Desk<'_>| {
             let modulation = &mut features.modulation;

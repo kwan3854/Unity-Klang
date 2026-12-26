@@ -80,6 +80,7 @@ namespace Klang.Authoring
             changed |= next != _nextNodeId;
             _nextNodeId = next;
             changed |= Sort(nodes, static (a, b) => (a?.id ?? int.MaxValue).CompareTo(b?.id ?? int.MaxValue));
+            changed |= Sort(modulators, KlangModulatorRoute.Compare);
             return Sort(parameters, KlangRtpcCurve.Compare) || changed;
         }
 

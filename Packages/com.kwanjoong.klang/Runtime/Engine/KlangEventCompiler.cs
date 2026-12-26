@@ -22,6 +22,7 @@ namespace Klang
         private readonly List<NativeContinuousSynthParams> _continuous = new List<NativeContinuousSynthParams>();
         private readonly List<int> _history = new List<int>(), _used = new List<int>();
         private readonly List<ulong> _groups = new List<ulong>();
+        private readonly List<KlangShuffleData> _bags = new List<KlangShuffleData>();
         /// <summary>Row in the bank to index in the event. -1 while the row is being read.</summary>
         private readonly Dictionary<int, int> _read = new Dictionary<int, int>();
         private KlangCompiledBank _bank = null!;
@@ -46,15 +47,17 @@ namespace Klang
 
         internal KlangEventData Read(int row)
         {
-            _nodes.Clear(); _heights.Clear(); _children.Clear(); _modals.Clear(); _continuous.Clear(); _history.Clear(); _used.Clear(); _groups.Clear(); _read.Clear();
+            _nodes.Clear(); _heights.Clear(); _children.Clear(); _modals.Clear(); _continuous.Clear(); _history.Clear(); _used.Clear(); _groups.Clear(); _bags.Clear(); _read.Clear();
             KlangCompiledEvent from = _bank.Events[row];
             var data = new KlangEventData
             {
                 Id = from.Id, Bus = from.Bus, Spatial = from.Spatial, ReverbSendDb = KlangMath.GainToFaderDb(from.ReverbSend),
                 GainMinDb = from.GainDbMin, GainMaxDb = from.GainDbMax, PitchMin = from.PitchSemitonesMin, PitchMax = from.PitchSemitonesMax,
                 Cooldown = from.CooldownSeconds, MaxInstances = Math.Max(1, from.MaxInstances), Priority = Mathf.Clamp(from.Priority, 0, 255),
-                Steal = from.Steal, Virtualize = from.Virtualize != 0,
+                Steal = from.Steal, Virtualize = from.Virtualize != 0, CullDb = from.AudibilityCullDb, MaxDistance = from.MaxDistance, HdrLevelDb = from.HdrLevelDb,
+                PerEmitter = from.LimitPerEmitter != 0, PolyphonyGroup = from.PolyphonyGroup,
             };
+            if (data.PerEmitter) data.LastPlays = new KlangEmitterTable<double>(double.NegativeInfinity);
             if (from.Attenuation >= 0)
             {
                 data.Attenuation = _bank.Attenuations[from.Attenuation];
@@ -80,6 +83,10 @@ namespace Klang
             data.History = _history.ToArray();
             data.Parameters = _used.ToArray();
             data.Groups = _groups.ToArray();
+            data.Bags = _bags.ToArray();
+            foreach (KlangShuffleData bag in data.Bags) bag.Salt ^= data.Id.Value;
+            Modulators(from.Routes, data);
+            KlangEventRoutes.Survey(data);
             return data;
         }
 
@@ -175,6 +182,7 @@ namespace Klang
                     KlangCompiledBlend blend = _bank.Blends[from.Payload];
                     data.Kind = KlangNodeKind.Blend;
                     data.Parameter = Use(blend.Parameter);
+                    data.Linear = blend.Linear != 0;
                     for (int i = 0; i < children.Length; i++) children[i].Position = _bank.Values[blend.Positions.First + i];
                     break;
                 case KlangCompiledNodeKind.Timeline:
@@ -193,6 +201,16 @@ namespace Klang
                     for (int i = 1; i < children.Length; i++)
                         for (int j = i; j > 0 && children[j].Start < children[j - 1].Start; j--) (children[j], children[j - 1]) = (children[j - 1], children[j]);
                     break;
+                case KlangCompiledNodeKind.Shuffle:
+                    KlangCompiledShuffle shuffle = _bank.Shuffles[from.Payload];
+                    data.Kind = KlangNodeKind.Shuffle;
+                    data.NoRepeat = shuffle.NoRepeat;
+                    data.Bag = _bags.Count;
+                    _bags.Add(new KlangShuffleData
+                    {
+                        Salt = KlangShuffle.SplitMix((ulong)from.SourceId), PerEmitter = shuffle.SharedByAllEmitters != 0 ? null : new KlangEmitterTable<KlangShuffleBag>(default),
+                    });
+                    break;
                 case KlangCompiledNodeKind.ModalSynth:
                     KlangCompiledModal modal = _bank.Modals[from.Payload];
                     data.Kind = KlangNodeKind.Modal;
@@ -207,6 +225,31 @@ namespace Klang
             }
 
             return children;
+        }
+
+        /// <summary>The event keeps a copy of its modulators, because a live edit brings its own small bank.</summary>
+        private void Modulators(in KlangSlice rows, KlangEventData data)
+        {
+            var uses = new List<KlangModulatorUse>();
+            var modulators = new List<KlangCompiledModulator>();
+            for (int row = rows.First; row < rows.End; row++)
+            {
+                KlangCompiledRoute from = _bank.Routes[row];
+                int node = -1;
+                if (from.Node >= 0 && !_read.TryGetValue(from.Node, out node)) continue;
+                KlangCompiledModulator modulator = _bank.Modulators[from.Modulator];
+                int index = modulators.FindIndex(other => other.Id == modulator.Id);
+                if (index < 0)
+                {
+                    index = modulators.Count;
+                    modulators.Add(modulator);
+                }
+
+                uses.Add(new KlangModulatorUse { Modulator = index, Node = node, Target = from.Target, Amount = from.Amount });
+            }
+
+            data.ModulatorUses = uses.ToArray();
+            data.Modulators = modulators.ToArray();
         }
 
         /// <summary>-1 for the built-in body of the material. Equal bodies share one patch.</summary>
@@ -254,7 +297,7 @@ namespace Klang
                 if (parameter < 0 || (from.Node >= 0 && !_read.TryGetValue(from.Node, out node))) continue;
                 curves.Add(new KlangCurveData
                 {
-                    Parameter = parameter, Target = from.Target, Node = node, MinX = from.Min, ScaleX = (KlangCurveData.Points - 1) / Math.Max(from.Max - from.Min, 1e-6f),
+                    Parameter = parameter, Target = from.Target, Node = node, MinX = from.Min, MaxX = from.Max, ScaleX = (KlangCurveData.Points - 1) / Math.Max(from.Max - from.Min, 1e-6f),
                     SmoothingMs = from.SmoothingSeconds * 1000f, Table = _bank.CurvePoints(from).ToArray(),
                 });
             }

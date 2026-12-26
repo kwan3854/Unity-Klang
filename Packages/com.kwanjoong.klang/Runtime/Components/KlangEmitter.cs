@@ -39,7 +39,7 @@ namespace Klang.Components
                 var stopped = Stop();
                 if (stopped.IsError && stopped.Error != KlangError.StaleHandle) return stopped.Error;
             }
-            var request = new KlangPlayRequest(id).At(transform.position).WithGain(gainDb);
+            var request = new KlangPlayRequest(id).At(transform.position).WithGain(gainDb).From(KlangObjectId.Of(this));
             var result = engine.Play(request);
             if (!result.TryGetValue(out var handle)) return result;
             var tracking = Track(engine, handle);

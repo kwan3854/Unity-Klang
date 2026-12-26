@@ -53,6 +53,11 @@ namespace Klang
         internal float DuckDb;
         internal ulong Stream;
         internal KlangSpatialMode StreamMode;
+        /// <summary>The object it plays for, the key of limits per emitter.</summary>
+        internal ulong Emitter;
+        /// <summary>Its id in the native engine, 0 without one. KeepOpen: that one only ends when it is told to.</summary>
+        internal ulong Native;
+        internal bool KeepOpen;
     }
 
     internal struct KlangVoiceMix { internal float Gain, Pitch, LowPass, HighPass, Reverb, RampMs; }

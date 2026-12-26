@@ -186,5 +186,13 @@ namespace Klang.Authoring
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    internal struct KlangBankInfo { public KlangId Id; public int FoleyBus, FoleyMaxInstances; }
+    internal struct KlangBankInfo
+    {
+        public KlangId Id;
+        public int FoleyBus, FoleyMaxInstances;
+        /// <summary>A <see cref="KlangEventSO.Steal"/>.</summary>
+        public int FoleySteal;
+        public float FoleyCooldownSeconds, FoleyCullDb, FoleyMaxDistance, FoleyHdrLevelDb;
+        public int Reserved;
+    }
 }

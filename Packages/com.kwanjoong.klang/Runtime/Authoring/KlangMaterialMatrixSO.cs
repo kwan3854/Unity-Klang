@@ -32,7 +32,12 @@ namespace Klang.Authoring
         }
 
         public KlangBusKind bus = KlangBusKind.Foley;
-        [Range(1, 64)] public int maxInstances = 16;
+        [Header("Limits of all strikes together")] [Range(1, 64)] public int maxInstances = 16;
+        public KlangEventSO.Steal steal = KlangEventSO.Steal.Oldest;
+        [Min(0f)] public float cooldownSeconds;
+        [Range(-144f, 0f), Tooltip("A strike that would arrive below this level does not start; -144 is off")] public float audibilityCullDb = -144f;
+        [Min(0f), Tooltip("A strike further away than this many metres does not start; 0 is off")] public float maxDistance;
+        [Range(-40f, 60f), Tooltip("How loud a full strike is in the world, beyond what speakers can play. Needs HDR in the mixer")] public float hdrLevelDb;
         public List<Cell> cells = new List<Cell>();
 
         [NonSerialized] private KlangMatrixTable? _table;
@@ -115,6 +120,10 @@ namespace Klang.Authoring
             }
 
             report.Range("maxInstances", maxInstances, 1, 64);
+            report.Range("cooldownSeconds", cooldownSeconds, 0f, 60f);
+            report.Range("audibilityCullDb", audibilityCullDb, -144f, 0f);
+            report.Range("maxDistance", maxDistance, 0f, 1e6f);
+            report.Range("hdrLevelDb", hdrLevelDb, -40f, 60f);
         }
 
         private static void Clips(List<AudioClip?> clips, string field, KlangReport report)

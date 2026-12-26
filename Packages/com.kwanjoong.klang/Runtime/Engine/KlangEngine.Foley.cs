@@ -12,6 +12,9 @@ namespace Klang
         private static readonly float[] SurfaceWeight = { 0f, 0.32f, 0.26f, 0.21f, 0.17f, 0.11f }; // SPEC_02, in modifier order
         private const float ThudHz = 180f; // SPEC_02: load strengthens a shoe below this frequency
         private int _strikes;
+        private KlangFoleyTable? _foleyRules; // whose limits the native engine has
+        private int _foleySlot; // the event of all strikes
+        private double _lastStrike = double.NegativeInfinity;
 
         /// <summary>What a footstep knows about its contact and a plain impact does not.</summary>
         private struct StrikerShape
@@ -48,14 +51,12 @@ namespace Klang
             if (error != KlangError.None) return Refused(error, call);
             ref readonly KlangMatrixEntry cell = ref _foley.Resolve(impact.Striker, impact.Target, modifier, out ulong patch);
             if (impact.NormalSpeed < cell.MinSpeed) return KlangHandle.None;
-            int index = StartContact(KlangInstanceKind.Strike, impact);
-            if (index < 0) return Refused(KlangError.CapacityExceeded, call);
-            ref KlangInstance instance = ref _instances[index];
-
-            float velocity = Mathf.Clamp01(impact.NormalSpeed / KlangSynthTemplates.FullSpeed), root = Mathf.Sqrt(velocity);
-            float hardness = striker.Hardness, reference = cell.ReferenceMassKg;
+            float root = HitGain(impact.NormalSpeed), hardness = striker.Hardness, reference = cell.ReferenceMassKg;
             // The target's mass sets the pitch. How hard the contact is depends on what both sides bring along.
             float weight = Mathf.Clamp(Mathf.Pow(Mathf.Max(impact.EffectiveMass, 0.001f) / (reference * 0.5f), 0.2f), 0.5f, 1.5f);
+            error = StartStrike(impact, patch, root * weight * cell.BodyGain, out int index);
+            if (error != KlangError.None) return Refused(error, call);
+            ref KlangInstance instance = ref _instances[index];
             var trigger = new NativeModalTrigger
             {
                 striker_material = (uint)impact.Striker, target_material = (uint)impact.Target,
@@ -83,6 +84,7 @@ namespace Klang
             if (layers == KlangError.None) layers = PlayLayer(index, command, &spatial, cell.Surface, root * surface * cell.SurfaceGain);
             if (instance.FirstVoice < 0)
             {
+                CloseNative(ref instance);
                 Release(index);
                 return Refused(error != KlangError.None ? error : layers, call);
             }
@@ -155,23 +157,78 @@ namespace Klang
             return KlangMatrixTable.IsValid(impact.Striker, impact.Target, modifier) ? KlangError.None : KlangError.InvalidArgument;
         }
 
-        /// <summary>Contacts share one limit. The oldest strike gives way; a scrape never does, because it would not come back.</summary>
-        private int StartContact(KlangInstanceKind kind, in KlangImpact impact)
+        /// <summary>
+        /// Strikes share the limits of the material matrix. A scrape has none, because it would not come back. What
+        /// <paramref name="gain"/> and the body predict decides whether anybody could hear the strike.
+        /// </summary>
+        private KlangError StartStrike(in KlangImpact impact, ulong patch, float gain, out int index)
         {
-            if (kind == KlangInstanceKind.Strike)
+            index = -1;
+            bool native = DefineFoley();
+            if (!native)
             {
-                int count = 0, oldest = -1;
-                for (int a = 0; a < _activeCount; a++)
-                {
-                    ref KlangInstance other = ref _instances[_active[a]];
-                    if (other.Kind != KlangInstanceKind.Strike || other.Stopping) continue;
-                    count++;
-                    if (oldest < 0 || other.Order - _instances[oldest].Order < 0) oldest = _active[a];
-                }
-
-                if (count >= _foley.MaxInstances) StopInstance(oldest, StealFadeMs);
+                KlangError refusal = AdmitStrike(impact);
+                if (refusal != KlangError.None) return refusal;
             }
 
+            uint rng = _rng;
+            index = StartContact(KlangInstanceKind.Strike, impact);
+            if (index < 0) return KlangError.CapacityExceeded;
+            KlangError error = KlangError.None;
+            if (native)
+            {
+                NativeSpatialParams spatial;
+                Place(ref _instances[index], _spatial, &spatial);
+                var desc = new NativeInstanceDesc { @event = (uint)_foleySlot, bus = (uint)_foley.Bus, source = patch, source_kind = KlangAbi.KLANG_SOURCE_MODAL, gain = Mathf.Min(4f, gain) };
+                error = Begin(index, ref desc, &spatial);
+            }
+
+            if (error == KlangError.None)
+            {
+                _lastStrike = _clock / (double)_sampleRate;
+                return KlangError.None;
+            }
+
+            Release(index);
+            _rng = rng;
+            return error;
+        }
+
+        /// <summary>Tells the native engine the limits of the matrix, once per matrix. False when this side has to keep them.</summary>
+        private bool DefineFoley()
+        {
+            if (!Has(KlangAbi.KLANG_CAP_EVENT_INSTANCES)) return false;
+            if (_foleyRules == _foley) return true;
+            ref readonly KlangBankInfo limits = ref _foley.Limits;
+            NativeEventRules rules = Rules(128, _foley.MaxInstances, (KlangEventSO.Steal)limits.FoleySteal, limits.FoleyCooldownSeconds, limits.FoleyCullDb, limits.FoleyMaxDistance, limits.FoleyHdrLevelDb);
+            if (!Accept(_api.EventDefine(_engine, (uint)_foleySlot, &rules, null, 0u), "the limits of the material matrix")) return false;
+            _foleyRules = _foley;
+            return true;
+        }
+
+        private KlangError AdmitStrike(in KlangImpact impact)
+        {
+            ref readonly KlangBankInfo limits = ref _foley.Limits;
+            if (limits.FoleyMaxDistance > 0f && Vector3.Distance(impact.Position, _listener.Position) > limits.FoleyMaxDistance) return KlangError.Culled;
+            double now = _clock / (double)_sampleRate;
+            if (limits.FoleyCooldownSeconds > 0f && now >= _lastStrike && now - _lastStrike < limits.FoleyCooldownSeconds) return KlangError.CooldownActive;
+            int count = 0, oldest = -1;
+            for (int a = 0; a < _activeCount; a++)
+            {
+                ref KlangInstance other = ref _instances[_active[a]];
+                if (other.Kind != KlangInstanceKind.Strike || other.Stopping) continue;
+                count++;
+                if (oldest < 0 || other.Order - _instances[oldest].Order < 0) oldest = _active[a];
+            }
+
+            if (count < _foley.MaxInstances) return KlangError.None;
+            if (limits.FoleySteal == (int)KlangEventSO.Steal.RejectNew) return KlangError.PolyphonyLimitReached;
+            StopInstance(oldest, StealFadeMs);
+            return KlangError.None;
+        }
+
+        private int StartContact(KlangInstanceKind kind, in KlangImpact impact)
+        {
             int index = Allocate(kind);
             if (index < 0) return -1;
             ref KlangInstance instance = ref _instances[index];

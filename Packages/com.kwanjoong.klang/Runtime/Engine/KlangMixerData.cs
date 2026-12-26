@@ -44,6 +44,9 @@ namespace Klang
         internal readonly List<KlangDspSlot> Racks = new List<KlangDspSlot>();
         internal readonly List<KlangSnapshotData> Snapshots = new List<KlangSnapshotData>();
         internal bool HasVoiceColours;
+        /// <summary>Not enabled when the mixer has no window of its own.</summary>
+        internal readonly KlangHdrSettings Hdr;
+        internal readonly KlangCompiledPolyphonyGroup[] Groups;
 
         private readonly KlangBackend _api;
         private readonly uint[] _slots = new uint[KLANG_MAX_BUSES];
@@ -53,6 +56,16 @@ namespace Klang
         {
             _api = api;
             System.Array.Fill(ReturnGain, 1f);
+            Groups = bank.PolyphonyGroups.ToArray();
+            foreach (KlangCompiledHdr hdr in bank.Hdr)
+            {
+                Hdr = new KlangHdrSettings
+                {
+                    Enabled = hdr.Enabled != 0, WindowTopDb = hdr.WindowTopDb, WindowSizeDb = hdr.WindowSizeDb, MaxTopDb = hdr.MaxTopDb, Strength = hdr.Strength,
+                    AttackMs = hdr.AttackMs, HoldMs = hdr.HoldMs, ReleaseDbPerSecond = hdr.ReleaseDbPerSecond, KneeDb = hdr.KneeDb,
+                };
+            }
+
             foreach (KlangCompiledBus bus in bank.Buses)
             {
                 uint id = (uint)bus.Id;

@@ -39,6 +39,8 @@ namespace Klang.Authoring
                 case KlangSnapshotSO item: content.Snapshots.Add(item); break;
                 case KlangMaterialMatrixSO item: content.Materials = item; break;
                 case KlangMixerSO item: content.Mixer = item; break;
+                case KlangModulatorSO item: content.Modulators.Add(item); break;
+                case KlangParametersSO item: content.Parameters = item; break;
             }
 
             return Compile(content, report);
@@ -53,6 +55,9 @@ namespace Klang.Authoring
             internal readonly List<KlangMusicTrackSO> Music;
             internal readonly List<KlangSnapshotSO> Snapshots;
             internal readonly List<KlangAcousticMaterialSO> Surfaces;
+            /// <summary>On top of those that the events use.</summary>
+            internal readonly List<KlangModulatorSO> Modulators = new List<KlangModulatorSO>();
+            internal KlangParametersSO? Parameters;
             internal bool SkipMatrix;
 
             internal Content(KlangBankSO? bank)
@@ -65,6 +70,7 @@ namespace Klang.Authoring
                 Id = bank.Id;
                 Mixer = bank.mixer;
                 Materials = bank.materials;
+                Parameters = bank.parameters;
             }
         }
 
@@ -75,16 +81,13 @@ namespace Klang.Authoring
             KlangMaterialMatrixSO? materials = Usable(content.Materials, report) ? content.Materials : null;
             KlangMixerSO? mixer = Usable(content.Mixer, report) ? content.Mixer : null;
 
-            result._info[0] = new KlangBankInfo
-            {
-                Id = content.Id,
-                FoleyBus = (int)(materials == null ? KlangBusKind.Foley : materials.bus),
-                FoleyMaxInstances = materials == null ? 16 : Mathf.Clamp(materials.maxInstances, 1, 64),
-            };
+            result._info[0] = Info(content.Id, materials);
 
             List<KlangEventSO> events = Pick(content.Events, report);
             Dictionary<KlangAttenuationSO, int> attenuations = Attenuations(events, result, tables, report);
-            new KlangEventFlattener(tables, attenuations).Compile(events, result);
+            Dictionary<KlangModulatorSO, int> modulators = Modulators(events, content.Modulators, result, report);
+            new KlangEventFlattener(tables, attenuations, modulators).Compile(events, result);
+            if (Usable(content.Parameters, report)) result._parameters = content.Parameters!.Compile();
             if (!content.SkipMatrix) result._matrix = KlangMatrixTable.Compile(materials, tables);
             KlangMixerCompiler.Compile(mixer, result);
             KlangMixerCompiler.Compile(Pick(content.Snapshots, report), result);
@@ -173,6 +176,39 @@ namespace Klang.Authoring
 
             result._attenuations = compiled.ToArray();
             return rows;
+        }
+
+        private static Dictionary<KlangModulatorSO, int> Modulators(List<KlangEventSO> events, List<KlangModulatorSO> more, KlangCompiledBank result, KlangReport report)
+        {
+            var sources = new List<KlangModulatorSO>(more);
+            foreach (KlangEventSO asset in events)
+                foreach (KlangModulatorRoute route in asset.modulators)
+                    if (route.modulator != null && !sources.Contains(route.modulator)) sources.Add(route.modulator);
+
+            List<KlangModulatorSO> picked = Pick(sources, report);
+            var rows = new Dictionary<KlangModulatorSO, int>();
+            result._modulators = new KlangCompiledModulator[picked.Count];
+            for (int i = 0; i < picked.Count; i++)
+            {
+                rows.Add(picked[i], i);
+                result._modulators[i] = picked[i].Compile();
+            }
+
+            return rows;
+        }
+
+        private static KlangBankInfo Info(KlangId id, KlangMaterialMatrixSO? materials)
+        {
+            var info = new KlangBankInfo { Id = id, FoleyBus = (int)KlangBusKind.Foley, FoleyMaxInstances = 16, FoleySteal = (int)KlangEventSO.Steal.Oldest, FoleyCullDb = -144f };
+            if (materials == null) return info;
+            info.FoleyBus = (int)materials.bus;
+            info.FoleyMaxInstances = Mathf.Clamp(materials.maxInstances, 1, 64);
+            info.FoleySteal = (int)materials.steal;
+            info.FoleyCooldownSeconds = materials.cooldownSeconds;
+            info.FoleyCullDb = materials.audibilityCullDb;
+            info.FoleyMaxDistance = materials.maxDistance;
+            info.FoleyHdrLevelDb = materials.hdrLevelDb;
+            return info;
         }
 
         private static void Surfaces(List<KlangAcousticMaterialSO> assets, KlangCompiledBank result)

@@ -123,6 +123,12 @@ impl Route {
         self.names >> 14
     }
 
+    /// Whether a running instance may go on with `other` in this place: the same source moves the
+    /// same thing in the same layers, only by other amounts.
+    pub(crate) fn may_become(&self, other: &Self) -> bool {
+        (self.names ^ other.names) & 0x3FFF == 0 && self.layers == other.layers
+    }
+
     pub(crate) fn words(&self) -> [u32; Self::WORDS] {
         [
             self.names,
