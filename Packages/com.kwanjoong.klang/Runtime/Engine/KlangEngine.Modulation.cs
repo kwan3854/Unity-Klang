@@ -181,10 +181,27 @@ namespace Klang
         private int DefineCurve(float[] points)
         {
             int slot = _routeCurves.Take(points, out bool isNew);
+            if (slot < 0 && DropCurvesOfMissingEvents()) slot = _routeCurves.Take(points, out isNew);
             if (!isNew) return slot;
             fixed (float* first = points) if (Accept(_api.CurveDefine(_engine, (uint)slot, first, (uint)points.Length), "a modulation curve")) return slot;
             _routeCurves.Forget(slot);
             return -1;
+        }
+
+        /// <summary>Banks that were loaded on top of the first one come and go, and their events leave curves behind.</summary>
+        private bool DropCurvesOfMissingEvents()
+        {
+            bool any = false;
+            foreach (KeyValuePair<ulong, int> known in _eventSlots)
+            {
+                int[] curves = _curvesOf[known.Value];
+                if (curves.Length == 0 || _events.ContainsKey(known.Key)) continue;
+                foreach (int curve in curves) if (curve >= 0) _routeCurves.Release(curve);
+                _curvesOf[known.Value] = Array.Empty<int>();
+                any = true;
+            }
+
+            return any;
         }
 
         // ---- Modulators ---------------------------------------------------------------------------------------------

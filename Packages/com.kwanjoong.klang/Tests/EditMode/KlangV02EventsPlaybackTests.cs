@@ -615,6 +615,33 @@ namespace Klang.Tests
         }
 
         [Test]
+        public void EventsThatAreGoneLeaveTheirCurvesToOthers()
+        {
+            KlangBankSO bank = Bank();
+            bank.parameters = Parameters(new KlangParameterDef { name = "Load", defaultValue = 1f });
+            KlangEngine engine = Create(bank);
+            // What the release of an additive bank does. That belongs to another part of the engine.
+            var events = (System.Collections.IDictionary)typeof(KlangEngine).GetField("_events", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(engine);
+            KlangEventSO sound = Event("Sound 0", Loop(1, 440f));
+            sound.parameters.Add(Curve("Load", KlangRtpcCurve.Target.GainDb, -40f, 0f));
+            for (int i = 0; i < 3 * 200; i++) // the engine has room for 256 curves
+            {
+                if (i % 200 == 0) events.Clear();
+                sound.SetKey("Sound " + i);
+                sound.parameters[0].curve = AnimationCurve.Linear(0f, -20f - i * 0.05f, 1f, 0f);
+                Assert.That(engine.LoadEvent(sound).IsOk);
+            }
+
+            KlangHandle handle = engine.Play(Ask(sound)).Value;
+            Run(engine, 0.1f);
+            float full = Level(engine, 0.1f);
+            Assert.That(engine.SetRtpc(handle, Load, 0f).IsOk);
+            Run(engine, 0.1f);
+            Assert.That(Level(engine, 0.1f) - full, Is.EqualTo(-20f - 599 * 0.05f).Within(0.5f), "the last one has a curve of its own");
+            LogAssert.NoUnexpectedReceived(); // an event without room says so
+        }
+
+        [Test]
         public void ALinearBlendOfOneRecordingKeepsItsLevel([Values] bool linear)
         {
             KlangSampleNode slow = Loop(2, 440f), fast = Loop(3, 440f);
