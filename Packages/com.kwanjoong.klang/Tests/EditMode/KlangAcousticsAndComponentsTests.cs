@@ -13,6 +13,8 @@ using Unity.Mathematics;
 using Unity.Profiling;
 using UnityEditor.PackageManager;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace Klang.Tests
@@ -31,7 +33,7 @@ namespace Klang.Tests
             private int _next;
             private KlangHandle NewHandle() => KlangHandle.Create(++_next, _next, 42);
             public int Stops, Plays, Hits, Scrapes, Slides, Motion, Closed, Updates, Reflections, Rooms;
-            public KlangImpact Last;
+            public KlangImpact Last, LastStrike; // of any contact, and of an impact
             public KlangPlayRequest Request;
             public KlangListenerPose Pose;
             public KlangObstruction Path;
@@ -59,7 +61,7 @@ namespace Klang.Tests
             public KlangResult SetRoom(in KlangAcousticProbeSnapshot room) { Rooms++; return KlangResult.Ok; }
             public bool IsPlaying(KlangHandle h) => h.IsAssigned;
             public KlangResult<KlangHandle> Strike(in KlangImpact impact)
-            { Hits++; Last = impact; return NewHandle(); }
+            { Hits++; Last = LastStrike = impact; return NewHandle(); }
             public KlangResult<KlangHandle> BeginScrape(in KlangImpact impact)
             { Scrapes++; Last = impact; return NewHandle(); }
             public KlangResult UpdateScrape(KlangHandle h, Vector3 position, float speed, float force)
@@ -535,32 +537,63 @@ namespace Klang.Tests
             var mono = new float[480];
             var marker = new ProfilerMarker("Klang.U2.Components");
             var ticks = new long[Frames];
-            long before = 0;
-            for (int i = -Warmup; i < Frames; i++)
-            {
-                if (i == 0) before = GC.GetAllocatedBytesForCurrentThread();
-                long start = Stopwatch.GetTimestamp();
-                using (marker.Auto())
-                {
-                    for (int e = 0; e < 64; e++)
-                        emitters[e].transform.position = Origin + new Vector3(i * .001f, 0, e);
-                    listener.Sync(1f / 60);
-                    KlangSpatialSource.SyncAll(1f / 60);
-                    for (int e = 0; e < 8; e++) emitters[e].SetRtpc(KlangRtpcId.Velocity, i * .001f);
-                    impact.Strike(floor, Origin, 2f, .5f);
-                    impact.Slide(striker, floor, Origin, .5f, 10f, .02f);
-                    driver.TriggerFootfall((i & 1) == 0, Origin, .7f, 20f);
-                    voice.Write(mono);
-                    voice.Poll(1f / 60);
-                }
-                if (i >= 0) ticks[i] = Stopwatch.GetTimestamp() - start;
-            }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Run(-Warmup, 0);
+            Assert.That(() => Run(0, Frames), Is.Not.AllocatingGCMemory());
             impact.Separate(striker, floor);
             Assert.AreEqual((Frames + Warmup) * 2, _engine.Hits);
             Assert.AreEqual(Frames + Warmup, _engine.Slides);
             Assert.AreEqual((Frames + Warmup) * 65 + 1, _engine.Motion);
-            Performance("U2 components", ticks, allocated, 500);
+            Performance("U2 components", ticks, 500);
+
+            void Run(int first, int end)
+            {
+                for (int i = first; i < end; i++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    using (marker.Auto())
+                    {
+                        for (int e = 0; e < 64; e++)
+                            emitters[e].transform.position = Origin + new Vector3(i * .001f, 0, e);
+                        listener.Sync(1f / 60);
+                        KlangSpatialSource.SyncAll(1f / 60);
+                        for (int e = 0; e < 8; e++) emitters[e].SetRtpc(KlangRtpcId.Velocity, i * .001f);
+                        impact.Strike(floor, Origin, 2f, .5f);
+                        impact.Slide(striker, floor, Origin, .5f, 10f, .02f);
+                        driver.TriggerFootfall((i & 1) == 0, Origin, .7f, 20f);
+                        voice.Write(mono);
+                        voice.Poll(1f / 60);
+                    }
+                    if (i >= 0) ticks[i] = Stopwatch.GetTimestamp() - start;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The gates above are worth nothing if they cannot fail: GC.GetAllocatedBytesForCurrentThread(), which they once used,
+        /// always returns 0 in the Mono of Unity.
+        /// </summary>
+        [Test]
+        public void TheAllocationGateCatchesOneSmallObjectInAThousandFrames()
+        {
+            var emitters = new KlangEmitter[8];
+            for (int i = 0; i < emitters.Length; i++) emitters[i] = Emitter(Vector3.forward * i);
+            object? leak = null;
+            int leakAt = -1;
+            Run();
+            Assert.That(Run, Is.Not.AllocatingGCMemory());
+            leakAt = 500;
+            Assert.That(Run, Is.AllocatingGCMemory(), "one object in frame 500 must be noticed");
+            Assert.IsNotNull(leak);
+
+            void Run()
+            {
+                for (int i = 0; i < Frames; i++)
+                {
+                    foreach (KlangEmitter emitter in emitters) emitter.transform.position += Vector3.right * .001f;
+                    KlangSpatialSource.SyncAll(1f / 60);
+                    if (i == leakAt) leak = new object();
+                }
+            }
         }
 
         [Test]
@@ -579,12 +612,11 @@ namespace Klang.Tests
             Parity(packet[0], .5f);
             Parity(packet[1], -.3f);
             bool read = true;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < Frames; i++)
-                read &= KlangVoiceEmitter.ReadMonoPacket(clip, i % 960, packet);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(() =>
+            {
+                for (int i = 0; i < Frames; i++) read &= KlangVoiceEmitter.ReadMonoPacket(clip, i % 960, packet);
+            }, Is.Not.AllocatingGCMemory());
             Assert.IsTrue(read);
-            Assert.AreEqual(0, bytes);
         }
 
         [Test]
@@ -595,15 +627,15 @@ namespace Klang.Tests
             emitter.Stop();
             emitter.Play(id);
             int played = 0;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < Frames; i++)
+            Assert.That(() =>
             {
-                emitter.Stop();
-                if (emitter.Play(id).IsOk) played++;
-            }
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                for (int i = 0; i < Frames; i++)
+                {
+                    emitter.Stop();
+                    if (emitter.Play(id).IsOk) played++;
+                }
+            }, Is.Not.AllocatingGCMemory());
             Assert.AreEqual(Frames, played);
-            Assert.AreEqual(0, bytes);
         }
 
         [Test]
@@ -670,14 +702,24 @@ namespace Klang.Tests
             Assert.IsTrue(chat.Handle.IsAssigned);
             Assert.AreSame(listener, KlangListener.Active);
             body.linearVelocity = new Vector3(0f, -2f, 0f);
-            double deadline = Time.realtimeSinceStartupAsDouble + 5;
-            while ((engine.Hits == 0 || engine.Motion < 3) && Time.realtimeSinceStartupAsDouble < deadline)
+            // The test steps the physics itself: how many steps fit into a frame depends on the load of the machine.
+            SimulationMode mode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            const float step = .02f;
+            for (int i = 0; i < 100 && engine.Hits == 0; i++) Physics.Simulate(step);
+            for (int i = 0; i < 10; i++) Physics.Simulate(step); // resting on the floor is not another impact
+            Physics.simulationMode = mode;
+            for (int i = 0; i < 60 && engine.Motion < 3; i++)
+            {
+                actor.transform.position += Vector3.right * .01f;
                 yield return null;
+            }
             Assert.AreEqual(1, engine.Hits);
-            Assert.AreEqual(KlangMaterialKind.WoodHard, engine.Last.Striker);
-            Assert.AreEqual(KlangMaterialKind.EnamelPot, engine.Last.Target);
-            Assert.AreEqual(body.mass, engine.Last.EffectiveMass);
-            Assert.Greater(engine.Last.NormalSpeed, .15f);
+            Assert.AreEqual(KlangMaterialKind.WoodHard, engine.LastStrike.Striker);
+            Assert.AreEqual(KlangMaterialKind.EnamelPot, engine.LastStrike.Target);
+            Assert.AreEqual(body.mass, engine.LastStrike.EffectiveMass);
+            // Half a metre down from 2 m/s: sqrt(2^2 + 2 * 9.81 * 0.5) = 3.72 m/s, within one step of gravity.
+            Assert.That(engine.LastStrike.NormalSpeed, Is.EqualTo(3.72f).Within(9.81f * step + .01f));
             Assert.GreaterOrEqual(engine.Motion, 3);
             actor.SetActive(false);
             listenerObject.SetActive(false);
@@ -696,14 +738,13 @@ namespace Klang.Tests
 
         private const int Frames = 1000, Warmup = 120;
 
-        private static void Performance(string label, long[] ticks, long bytes, double budgetUs)
+        private static void Performance(string label, long[] ticks, double budgetUs)
         {
             Array.Sort(ticks);
             double micros = 1e6 / Stopwatch.Frequency;
-            UnityEngine.Debug.Log($"Klang {label} frames={Frames} warmup={Warmup} GC={bytes}B " +
+            UnityEngine.Debug.Log($"Klang {label} frames={Frames} warmup={Warmup} GC=0 allocations " +
                 $"p50={ticks[499] * micros:F3}us p95={ticks[949] * micros:F3}us " +
                 $"p99={ticks[989] * micros:F3}us max={ticks[999] * micros:F3}us");
-            Assert.AreEqual(0, bytes, "Managed allocation during warmed frames");
             Assert.Less(ticks[949] * micros, budgetUs);
         }
 
@@ -738,29 +779,12 @@ namespace Klang.Tests
             var scanner = Scanner();
             var ticks = new long[Frames];
             var latency = new long[Frames];
-            long before = 0;
             int submitted = 0, completed = 0;
             // Prime the one-frame pipeline. Each timed Tick consumes one result AND submits the next.
             Assert.IsTrue(scanner.Tick(Origin, Vector3.right, 90));
             Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() => scanner.HasCompletedScan, 10000));
-            for (int i = -Warmup; i < Frames; i++)
-            {
-                double time = 100 + i / 60.0;
-                if (i == 0) before = GC.GetAllocatedBytesForCurrentThread();
-                long start = Stopwatch.GetTimestamp();
-                if (scanner.Tick(Origin, Vector3.right, time)) submitted++;
-                if (i >= 0) ticks[i] = Stopwatch.GetTimestamp() - start;
-                if (scanner.Snapshot.Sequence == submitted) completed++;
-                // Replace the gap between LateUpdates with a bounded fence poll. Include this wait
-                // only in the separate wall-clock latency distribution, never in gameplay cost.
-                while (!scanner.HasCompletedScan)
-                {
-                    if (Stopwatch.GetTimestamp() - start > Stopwatch.Frequency * 5) Assert.Fail("Stalled scan");
-                    System.Threading.Thread.SpinWait(16);
-                }
-                if (i >= 0) latency[i] = Stopwatch.GetTimestamp() - start;
-            }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Run(-Warmup, 0);
+            Assert.That(() => Run(0, Frames), Is.Not.AllocatingGCMemory());
             Assert.AreEqual(Frames + Warmup, submitted);
             Assert.AreEqual(submitted, completed);
             Assert.AreEqual(61, scanner.Rays.Length);
@@ -774,7 +798,27 @@ namespace Klang.Tests
             Assert.Greater(scanner.ListenerTaps[0].Gain, 0);
             Array.Sort(latency);
             UnityEngine.Debug.Log($"Klang U3 wall including worker wait p95={latency[949] * 1e6 / Stopwatch.Frequency:F3}us");
-            Performance("U3 main", ticks, allocated, 150);
+            Performance("U3 main", ticks, 150);
+
+            void Run(int first, int end)
+            {
+                for (int i = first; i < end; i++)
+                {
+                    double time = 100 + i / 60.0;
+                    long start = Stopwatch.GetTimestamp();
+                    if (scanner.Tick(Origin, Vector3.right, time)) submitted++;
+                    if (i >= 0) ticks[i] = Stopwatch.GetTimestamp() - start;
+                    if (scanner.Snapshot.Sequence == submitted) completed++;
+                    // Replace the gap between LateUpdates with a bounded fence poll. Include this wait
+                    // only in the separate wall-clock latency distribution, never in gameplay cost.
+                    while (!scanner.HasCompletedScan)
+                    {
+                        if (Stopwatch.GetTimestamp() - start > Stopwatch.Frequency * 5) Assert.Fail("Stalled scan");
+                        System.Threading.Thread.SpinWait(16);
+                    }
+                    if (i >= 0) latency[i] = Stopwatch.GetTimestamp() - start;
+                }
+            }
         }
     }
 }
