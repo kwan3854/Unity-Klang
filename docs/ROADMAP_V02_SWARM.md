@@ -50,6 +50,8 @@ Unity gates on 6000.3.30f1: see the [measurement record](ARCHITECTURE_OVERVIEW.m
 
 ## 2. G0: the base (one worker, one branch)
 
+**Built on 2026-12-27.** Section 3 describes the seams as they are in the code; where they differ from the first plan, the code and section 3 are right.
+
 G0 makes every shared edit once, so that no track has to. Everything new compiles, does nothing and returns `NOT_IMPLEMENTED`. Commit in this order:
 
 1. **Reference session.** Add `native/klang-bench/examples/compat_session.rs`: a fixed v1.0 session of 60 s with voices, rack, snapshots, music and PCM streams that writes a WAV and an event list. Tag this commit `v02-abi10`. N7.6 compares against it.
@@ -89,20 +91,67 @@ scripts/check-all.sh --unity --playmode
 
 Shared files call these. A track fills in its own module and never edits the caller. The shapes are fixed by G0; `Block` is `[f32; 64]`.
 
-| Module (new) | Owner | Interface | Called from |
+### 3.1 Native
+
+A feature has two halves. The **audio half** sits in a `Seat` of `Parts` and is empty until the feature is used: an empty seat costs one branch per call and no memory. The **control half** is a field of `Features`. Both halves talk through `Desk` and through a message type that the track defines (`enum Message`).
+
+| Module (new) | Owner | Audio side | Control side |
 |---|---|---|---|
-| `klang-core/src/field.rs` | G1 | `Field::add(bus, &Block, from: &[f32; 9], to: &[f32; 9])`, `Field::settle(bus, &Route, &Params) -> Settled`, `Field::decode(bus, &Rotation, &mut Stereo)` | `mixer.rs`, `spatial_stage.rs` |
-| `klang-core/src/instances.rs` | G2 | control side: `Instances::begin(&KlangInstanceDesc, Option<&KlangSpatialParams>, now) -> (u64, KlangAdmission)`, `stop`, `set_rtpcs`, `update` | exports, `control.rs` |
-| `klang-core/src/modulation.rs` | G2 | audio side: `Modulation::tick(&mut self, now)`, `of(instance, layer) -> VoiceMod { gain_db, pitch, lowpass, highpass, pan, width, sends, spread, hdr_db, weight }` | `pool.rs` |
-| `klang-core/src/hdr.rs` | G2 | `Window::observe(level_db)`, `step()`, `gain(hdr_db, level_db) -> (gain_db, knee)` | `pool.rs`, after scoring |
-| `klang-core/src/encoded.rs` | G3 | `EncodedFeed: resample::Feed` for ADPCM and stream rings | `lane.rs`, `music_player.rs` |
-| `klang-core/src/worker.rs` | G3 | `Worker::spawn(&KlangStreamingConfig)`, `request`, `stop` | `control.rs` |
-| `klang-core/src/paths.rs` | G4 | `Paths::update(&Listener, voices)`, `of(voice) -> [PathState { gain, shelf, direction, distance }; 2]`, sent through the spatial mailbox | `control.rs`, `spatial_stage.rs` |
-| `klang-core/src/batch.rs`, `kernels.rs` | G5 | `Kernels::detect()`, `Group::filters(&Kernels)` | `lane.rs`, `pool.rs` |
-| `klang-core/src/stats.rs` | frozen | plain counters, one field group per track; each track raises only its own | all |
-| `klang-core/src/live.rs` | G6 | `stats(&Stats) -> KlangEngineStats`, `voices(&Pool, &mut [KlangVoiceRecord]) -> usize` | exports |
-| `klang-ffi/src/exports/<name>.rs` | see section 4 | the 27 new functions, one file per header section | |
-| `Runtime/Engine/KlangEngine.<Name>.cs` | see section 4 | partial class per feature: `Hdr`, `Modulation`, `Media`, `Portals`, `Live` | |
+| `klang-core/src/field.rs` | G1 | `Field::add(bus, &Block, from: &[f32; 9], to: &[f32; 9])`, `settle(bus, &Route, &Params) -> Settled`, `decode(bus, &Rotation, &mut Stereo)`, `rank(voices: impl Iterator<Item = Ranked>)`, `Rotation::of(&Listener)` | `Soundfield::configure`, `set_table`, `latency_frames` |
+| `klang-core/src/instances.rs` | G2 | none | `Instances::define_event`, `define_group`, `begin(&KlangInstanceDesc, Option<&KlangSpatialParams>, …) -> (u64, KlangAdmission)`, `stop`, `set_rtpcs`; called by the engine: `admit(&mut KlangVoiceCommand)` before a voice starts, `joined(member, voice)` after it, `observe(&KlangEvent)`, `update` |
+| `klang-core/src/modulation.rs` | G2 | `Modulation::tick(now, &Params)`, `evaluate(slot, member, &Heard)`, `of(slot) -> VoiceMod`, `moved(slot, &KlangSpatialParams)`, `shape(voice, now, &mut [Block])` for audio-rate gain, `user_data(member)` | `Definitions::define_curve`, `define_rtpc`, `define_modulator` |
+| `klang-core/src/hdr.rs` | G2 | `Window::observe(level_db)`, `step()`, `gain(hdr_db, level_db) -> (gain_db, knee)`, `follow(&Params)`, `covers(bus)`, `is_on()` | `Hdr::configure` |
+| `klang-core/src/encoded.rs` | G3 | `Media::begin`, `feed(…) -> EncodedFeed` (a `resample::Feed` for voices and for music stems), `finish(now, &mut Outbox)` | `CODECS`: the codecs that are compiled in |
+| `klang-core/src/worker.rs` | G3 | none | `Worker::spawn(&KlangStreamingConfig)`, `request`, `stop`; `Streaming::configure`, `create(…, Bytes)`, `hold(clip)` for clips whose bytes something still reads |
+| `klang-core/src/paths.rs` | G4 | `PathStage::place`, `split(lane, voice, &mut Block) -> Option<Branch>`, `pan(lane, &Branch, &mut Stereo)`, `reset(lane)` | `Paths::update_portals`, `set_openness`, `set_voice_rooms`, `set_listener_room`, `paths_of(voice)`, `room_of(position, named)` |
+| `klang-core/src/batch.rs`, `kernels.rs` | G5 | `Group::filters(&Kernels)`, `Lane8`, `Block8`, `FilterState8` | `Kernels::detect()`, once in `klang_engine_create` |
+| `klang-core/src/live.rs` | G6 | `Recorder::start`, `lap(Stage)`, `record(&Pool, &Window, now, …)`; `voices(&Pool, &mut [KlangVoiceRecord]) -> usize` | `Live::configure`, `engine_stats`, `read_voices`; `stats(&Stats) -> KlangEngineStats` |
+| `klang-core/src/seat.rs`, `parts.rs`, `stats.rs` | frozen | `Seat`, `Parts` (`install`, `apply`, `begin`, `finish`, `record`, `lap`), counters with one group per track | `Desk`: `post(messages)`, `install(…)`, `end_voice`, `living`, `slot`, `bus_chain`, `all_stats` |
+| `klang-ffi/src/exports/<name>.rs` | see section 4 | | the 27 new functions, one file per header section; arguments are checked already |
+| `klang-codec`, `klang-bake` | G3; `hrtf.rs` in `klang-bake` is G1's | | every dependency of all tracks is declared and locked |
+
+- **Switching a feature on:** each module except `worker.rs` has `pub const CAPABILITIES: u32 = 0`. Raise your bits there. `klang_capabilities()`, the test in `klang-ffi` and the C# side follow.
+- `KLANG_CAP_CODEC_*` come from `encoded::CODECS`, so a build without a codec does not claim it.
+- `use x as _;` lines in `klang-codec` and `klang-bake` only keep unused dependencies from being reported. Remove each one when you use the crate.
+- The panic proof cannot look through function pointers. That is why `Kernels` is an enum that is matched, not a table of pointers.
+
+### 3.2 Unity
+
+`KlangEngine.Features.cs` (frozen) declares hooks as `partial void`. Implement the ones you need in your own file; a call without a body is compiled away.
+
+| File | Owner | Hooks and stubs |
+|---|---|---|
+| `KlangEngine.Soundfield.cs` | G1 | `StartSoundfield`, `UpdateSoundfield`, `StopSoundfield`; reads `KlangEngineConfig.soundfieldOrder` |
+| `KlangEngine.Hdr.cs` | G2 | `StartHdr`, `UpdateHdr`, `StopHdr`; `IKlangHdr` |
+| `KlangEngine.Modulation.cs` | G2 | `StartModulation`, `UploadModulation` (before the events), `DefineEvent(data)` (after loading and after each live edit), `UpdateModulation`, `StopModulation`, `OnInstanceEnded`; `LoadModulator`, `LoadParameters` for live edits |
+| `KlangEngine.Media.cs` | G3 | `StartMedia` (before the first clip), `UpdateMedia`, `StopMedia`, `OnClipReady`, `OnClipReleased`, `OnStreamUnderrun`; reads `KlangEngineConfig.maxMediaStreams` |
+| `KlangEngine.Portals.cs` | G4 | `StartPortals`, `UpdatePortals`, `StopPortals`, `OnInstanceAllocated(index)`, `OnVoiceStarted(slot)`; `IKlangPortals`; `RoomOf(index)`, which G2 puts into `NativeInstanceDesc.room` |
+| `KlangEngine.Live.cs` | G6 | `StartLive`, `UpdateLive` (at the end of a frame), `StopLive`; the mode is `KlangSettings.liveLink` |
+| `KlangSilentBackend.<Name>.cs` in `Runtime/Native/` | see section 4 | what the silent backend answers; raise the `…Capabilities` constant of the file if it makes good on a feature |
+| `Editor/Baking/Media/KlangMediaBaker.cs` | G3 | `Bake(bank, compiled, folder, report)`, called between compiling a bank and writing it |
+
+- `engine.Has(KlangAbi.KLANG_CAP_…)` tells whether the library has a feature. Without it, do what v0.1 did.
+- `KlangCompiledBank.FormatVersion` is 2 for all of v0.2. Its new tables (`Shuffles`, `Routes`, `Modulators`, `Parameters`, `Hdr`, `PolyphonyGroups`, `Media`) are declared, written and read, but empty: G2 and G3 fill them. The limits of an event and `KlangBlendNode.linear` are compiled already. Do not raise the version again unless v0.2 has shipped.
+- `KlangEventRules` refuses a `KlangShuffleNode` with "Klang cannot play a KlangShuffleNode" until G2 supports it.
+- Unity writes every serialized field, so an asset of v0.1 gains the new lines **when it is next saved**. Opening and playing it changes nothing. "Saves without a diff" in 8.1 can only hold from the second save on.
+
+### 3.3 Memory
+
+The base with nothing switched on takes **12,333,654 bytes** (11.76 MiB) with 64 real voices, 27,896 more than v0.1. The gate for a v1.0 host is 12 MiB = 12,582,912 bytes, so **249,258 bytes** are left for everything that cannot wait for its first use:
+
+| | Always there, at most | On first use, at most |
+|---|---:|---:|
+| G1 | 0 | 479,232: accumulators 73,728, decoder histories 368,640, two tables 36,864 |
+| G2 | 65,536 for new entries in the parameter table | 1,376,256: rules and routes 786,432, curves 65,536, instances 524,288 |
+| G3 | 0 | rings: see below; worker 131,072 |
+| G4 | 0 | 147,456 |
+| G5 | 65,536: 96 lanes × 512 = 49,152 at 64 real voices, plus alignment | 98,304 more at 256 real voices |
+| G6 | 0 | 131,072 |
+| Reserve for the merge | 118,186 | |
+
+"First use" is the first `_define`, `_set_*` or `_update` call of the feature. Allocate there, on the control thread, and hand the block over with `Desk::install`.
+
+**Open question for the coordinator.** SPEC_04 10.3 adds the new blocks to 7.2 MiB, but the base really takes 11.76 MiB. With everything on, 16 rings of 262,144 bytes and 64 real voices, the sum is 18,842,198 bytes (17.97 MiB), over the gate of 16 MiB. Either the gate moves to 18.5 MiB, or the default ring shrinks to 2^14 frames, which still covers the 15,135 frames of 4.3 and gives 16,745,046 bytes (15.97 MiB, 32,170 bytes to spare).
 
 If a seam is too narrow: **stop, ask the coordinator with the exact signature you need, and go on with something else.** The coordinator changes it on `main` and tells all tracks. Do not work around it in someone else's file.
 
@@ -114,6 +163,7 @@ This list is the authority; the prose is not. `*` also matches `/`. **The longes
 G0 native/klang-spatial/Cargo.toml
 G0 native/klang-codec/Cargo.toml
 G0 native/klang-bake/src/main.rs
+G0 native/klang-bake/src/lib.rs
 
 G1 native/klang-spatial/*
 G1 native/klang-core/src/field.rs
@@ -122,7 +172,10 @@ G1 native/klang-core/src/mixer.rs
 G1 native/klang-ffi/src/exports/soundfield.rs
 G1 native/klang-bake/src/hrtf*
 G1 native/klang-bench/tests/n07_*
+G1 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Soundfield.cs
+G1 Packages/com.kwanjoong.klang/Runtime/Native/KlangSilentBackend.Soundfield.cs
 G1 Packages/com.kwanjoong.klang/Editor/Hrtf/*
+G1 Packages/com.kwanjoong.klang/Tests/*/KlangV02Soundfield*
 
 G2 native/klang-core/src/instances.rs
 G2 native/klang-core/src/modulation.rs
@@ -136,12 +189,16 @@ G2 Packages/com.kwanjoong.klang/Runtime/Authoring/*
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Instances.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Programs.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Playback.cs
+G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Graph.cs
+G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Flush.cs
+G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Foley.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Mixer.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Hdr.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Modulation.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEvent*.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangInstance.cs
 G2 Packages/com.kwanjoong.klang/Runtime/Engine/KlangMixerData.cs
+G2 Packages/com.kwanjoong.klang/Runtime/Native/KlangSilentBackend.Admission.cs
 G2 Packages/com.kwanjoong.klang/Editor/Baking/*
 G2 Packages/com.kwanjoong.klang/Editor/Cli/*
 G2 Packages/com.kwanjoong.klang/Tests/EditMode/KlangAuthoringTests.cs
@@ -164,6 +221,7 @@ G3 Packages/com.kwanjoong.klang/Runtime/Authoring/KlangMedia*
 G3 Packages/com.kwanjoong.klang/Runtime/Engine/KlangClipStore.cs
 G3 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Loading.cs
 G3 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Media.cs
+G3 Packages/com.kwanjoong.klang/Runtime/Native/KlangSilentBackend.Media.cs
 G3 Packages/com.kwanjoong.klang/Runtime.Addressables/*
 G3 Packages/com.kwanjoong.klang/Runtime.UniTask/*
 G3 Packages/com.kwanjoong.klang/Editor/Baking/Media/*
@@ -181,6 +239,7 @@ G4 Packages/com.kwanjoong.klang/Runtime/Acoustics/*
 G4 Packages/com.kwanjoong.klang/Runtime/Components/*
 G4 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Acoustics.cs
 G4 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Portals.cs
+G4 Packages/com.kwanjoong.klang/Runtime/Native/KlangSilentBackend.Portals.cs
 G4 Packages/com.kwanjoong.klang/Editor/Portals/*
 G4 Packages/com.kwanjoong.klang/Tests/EditMode/KlangAcousticsAndComponentsTests.cs
 G4 Packages/com.kwanjoong.klang/Tests/*/KlangV02Portal*
@@ -195,6 +254,7 @@ G5 native/klang-core/src/source.rs
 G5 native/klang-bench/src/*
 G5 native/klang-bench/tests/n09_*
 G5 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngineConfig.cs
+G5 Packages/com.kwanjoong.klang/Tests/*/KlangV02Voices*
 
 G6 native/klang-core/src/live.rs
 G6 native/klang-ffi/src/exports/live.rs
@@ -202,13 +262,14 @@ G6 Packages/com.kwanjoong.klang/Runtime/LiveLink/*
 G6 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Telemetry.cs
 G6 Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.Live.cs
 G6 Packages/com.kwanjoong.klang/Runtime/Engine/KlangTelemetryTypes.cs
+G6 Packages/com.kwanjoong.klang/Runtime/Native/KlangSilentBackend.Live.cs
 G6 Packages/com.kwanjoong.klang/Editor/Studio/*
 G6 Packages/com.kwanjoong.klang/Tests/EditMode/KlangStudioEditorTests.cs
 G6 Packages/com.kwanjoong.klang/Tests/*/KlangV02Live*
 G6 Packages/com.kwanjoong.klang/Tests/*/KlangV02Studio*
 ```
 
-**Frozen after G0**, among others: `klang.h`, `abi.rs`, `defaults.rs`, `valid.rs`, `engine.rs`, `control.rs`, `master.rs`, `graph.rs`, `events.rs`, `stats.rs`, `dsp.rs`, `sync.rs`, `rt.rs`, the v1.0 exports in `klang-ffi/src/*.rs`, `klang-unity-plugin`, every `Cargo.toml` and `Cargo.lock`, `Runtime/Core/`, `Runtime/Native/`, `Runtime/Output/`, `Runtime/Plugins/`, the files of `Runtime/Engine/` that the list does not name (such as `KlangEngine.Editing.cs`, which Studio uses for live edits), the shared Play Mode gates in `Tests/PlayMode/`, `Tests/EditMode/KlangPlayModeCycleTests.cs`, the existing `.asmdef` files, `package.json`, `unity-test-project/`, `scripts/`, `docs/`, `README*`, `CHANGELOG.md`, `Third-Party Notices.txt`.
+**Frozen after G0**, among others: `klang.h`, `abi.rs`, `defaults.rs`, `valid.rs`, `engine.rs`, `control.rs`, `master.rs`, `graph.rs`, `events.rs`, `stats.rs`, `parts.rs`, `seat.rs`, `dsp.rs`, `sync.rs`, `rt.rs`, `engine_tests.rs`, the v1.0 exports and `tests.rs` in `klang-ffi/src/`, `klang-ffi/src/exports/mod.rs`, `klang-unity-plugin`, every `Cargo.toml` and `Cargo.lock`, `Runtime/Core/`, `Runtime/Native/`, `Runtime/Output/`, `Runtime/Plugins/`, the files of `Runtime/Engine/` that the list does not name (such as `KlangEngine.Features.cs` with the hooks and `KlangEngine.Editing.cs`, which Studio uses for live edits), the shared Play Mode gates in `Tests/PlayMode/`, `Tests/EditMode/KlangPlayModeCycleTests.cs`, `Tests/EditMode/KlangV02BaseTests.cs`, every `.asmdef` file (the test assemblies already refer to LiveLink, Addressables and UniTask), `package.json`, `unity-test-project/`, `scripts/`, `docs/`, `README*`, `CHANGELOG.md`, `Third-Party Notices.txt`.
 
 Check a branch, from its root (replace `G1`):
 
@@ -278,6 +339,7 @@ Watch for: refusals must not start the cooldown; loops are never culled; pitch r
 (cd native && cargo test --release -p klang-bench --test n10_streams -- --nocapture --test-threads=1)
 scripts/check-all.sh --unity --playmode
 # U9.3: copy unity-test-project to a temporary folder four times (none, Addressables, UniTask, both) and compile each.
+# scripts/build-native.sh --tools also builds klang-bake into Editor/Tools~/<platform>/.
 # Do not edit unity-test-project/Packages/manifest.json in the branch.
 ```
 
