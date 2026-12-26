@@ -44,7 +44,7 @@ namespace Klang.Editor.Studio
 
         public KlangMusicTrackSO? Track => State.track;
         public int ShownSegment => _segment;
-        public string Queued => Session.UsesPreview ? Session.Preview.Music.PendingSegment : _queued;
+        public string Queued => Session.PlaysOnPreview ? Session.Preview.Music.PendingSegment : _queued;
         public IReadOnlyList<StemClip> Clips => _clips;
 
         public void Dispose() => Session.StemsChanged -= ShowStemStates;
@@ -345,6 +345,9 @@ namespace Klang.Editor.Studio
 
         // ---- playback ----
 
+        /// <summary>This tab is not about the connected game: it goes on with the preview.</summary>
+        public override bool CanAudition => true;
+
         public override bool Audition() => Start(_segment);
 
         public override bool Cancel()
@@ -406,7 +409,7 @@ namespace Klang.Editor.Studio
 
         private float BeatsLeft(in KlangMusicPosition at, int beats)
         {
-            if (Session.UsesPreview) return Session.Preview.Music.PendingBeats;
+            if (Session.PlaysOnPreview) return Session.Preview.Music.PendingBeats;
             return _queuedAt == KlangQuantize.NextBeat ? 1f - at.BeatPhase : _queuedAt == KlangQuantize.Immediate ? 0f : beats - at.Beat - at.BeatPhase;
         }
     }

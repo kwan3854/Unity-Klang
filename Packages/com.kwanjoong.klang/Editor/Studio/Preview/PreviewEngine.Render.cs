@@ -71,6 +71,7 @@ namespace Klang.Editor.Studio
             for (int i = 0; i < MaxVoices; i++)
             {
                 if (!(_voices[i] is { } voice)) continue;
+                voice.Clock = Clock;
                 voice.Render(_scratch, _mono, BusOf(voice.Bus).Buffer, send, BlockFrames, SampleRate, _listener);
                 if (voice.Finished) _voices[i] = null; else active |= !voice.Paused;
             }

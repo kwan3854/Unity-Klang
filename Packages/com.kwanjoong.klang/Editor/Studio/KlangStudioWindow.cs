@@ -35,10 +35,13 @@ namespace Klang.Editor.Studio
 
         private void CreateGUI()
         {
+            _session?.Link.RememberForReload();
             Release();
             rootVisualElement.Clear();
-            _session = new StudioSession();
-            _root = new StudioRoot(_session, StudioStateStore.instance.state, _dark = EditorGUIUtility.isProSkin);
+            StudioState state = StudioStateStore.instance.state;
+            _session = new StudioSession(state: state);
+            _root = new StudioRoot(_session, state, _dark = EditorGUIUtility.isProSkin);
+            _session.Link.Resume();
             rootVisualElement.Add(_root);
             rootVisualElement.schedule.Execute(() => _root?.SetFindings(StudioDoctor.Run())).StartingIn(50);
         }

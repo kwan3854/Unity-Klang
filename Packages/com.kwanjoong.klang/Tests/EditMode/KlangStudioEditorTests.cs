@@ -246,7 +246,7 @@ namespace Klang.Tests
     /// An engine with scripted answers: it records every call and reports whatever a test puts into it. It stands in for
     /// the native engine, which is built in another track.
     /// </summary>
-    internal sealed class FakeEngine : IKlangEngine, IKlangFoley, IKlangMixer, IKlangMusic, IKlangTelemetry
+    internal class FakeEngine : IKlangEngine, IKlangFoley, IKlangMixer, IKlangMusic, IKlangTelemetry
     {
         public readonly List<string> Calls = new List<string>();
         public readonly Dictionary<KlangBusKind, KlangBusMeter> Meters = new Dictionary<KlangBusKind, KlangBusMeter>();
@@ -305,9 +305,12 @@ namespace Klang.Tests
     internal sealed class SampleRoom : IDisposable
     {
         public readonly GameObject Root = new GameObject("Klang Sample Room"), Listener, Free, Hidden;
+        private readonly List<GameObject> _others = new List<GameObject>();
 
         public SampleRoom()
         {
+            // The scene of a test run may have a camera with ears of its own.
+            foreach (AudioListener other in UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None)) { _others.Add(other.gameObject); other.gameObject.SetActive(false); }
             Wall("Floor", new Vector3(0f, -0.1f, 0f), new Vector3(8.4f, 0.2f, 6.4f)); Wall("Ceiling", new Vector3(0f, 3.1f, 0f), new Vector3(8.4f, 0.2f, 6.4f));
             Wall("East", new Vector3(4.1f, 1.5f, 0f), new Vector3(0.2f, 3f, 6.4f)); Wall("West", new Vector3(-4.1f, 1.5f, 0f), new Vector3(0.2f, 3f, 6.4f));
             Wall("North", new Vector3(0f, 1.5f, 3.1f), new Vector3(8.4f, 3f, 0.2f)); Wall("South", new Vector3(0f, 1.5f, -3.1f), new Vector3(8.4f, 3f, 0.2f));
@@ -320,7 +323,12 @@ namespace Klang.Tests
 
         private GameObject Child(string name, Vector3 position) { var child = new GameObject(name); child.transform.SetParent(Root.transform, false); child.transform.position = position; return child; }
         private void Wall(string name, Vector3 center, Vector3 size) => Child(name, center).AddComponent<BoxCollider>().size = size;
-        public void Dispose() => UnityEngine.Object.DestroyImmediate(Root);
+
+        public void Dispose()
+        {
+            UnityEngine.Object.DestroyImmediate(Root);
+            foreach (GameObject other in _others) if (other != null) other.SetActive(true);
+        }
     }
 
     /// <summary>Renders the tabs with the sample project. Called by the capture test and from the command line.</summary>
@@ -480,7 +488,7 @@ namespace Klang.Tests
         {
             var fake = new FakeEngine();
             fake.Stats.RealVoices = 41; fake.Stats.VirtualVoices = 87; fake.Stats.VoicesStolen = 3; fake.Stats.CpuLoad = 0.043f; fake.Stats.NativeBytes = 13002342; fake.Stats.SampleBytes = 66060288; fake.Stats.BlockMicrosPeak = 912f;
-            fake.Meters[KlangBusKind.Master] = new KlangBusMeter { PeakL = 0.35f, PeakR = 0.31f, RmsL = 0.12f, RmsR = 0.11f, LufsMomentary = -18f };
+            fake.Meters[KlangBusKind.Master] = new KlangBusMeter { PeakL = 0.35f, PeakR = 0.31f, RmsL = 0.12f, RmsR = 0.11f, LufsMomentary = -18f, LufsShortTerm = -19.4f, LufsIntegrated = -20.1f, TruePeakL = 0.71f, TruePeakR = 0.66f };
             string[] keys = { "Foley/Pot/Hit", "Ambience/Wind", "Foley/Rope/Creak", "Voice/Gibberish", "Foley/Footstep/Wood" };
             KlangBusKind[] buses = { KlangBusKind.Foley, KlangBusKind.Ambience, KlangBusKind.Foley, KlangBusKind.Voice, KlangBusKind.Foley };
             for (int i = 0; i < 24; i++)
@@ -513,14 +521,14 @@ namespace Klang.Tests
         private readonly Func<IKlangEngine?>? _createEngine = KlangStudioBridge.CreatePreviewEngine;
 
         /// <param name="sample">Opens copies of these assets, so a test can edit them.</param>
-        public StudioHost(int tab = 1, FakeEngine? engine = null, StudioSample? sample = null, bool dark = true, int width = 1440, int height = 860)
+        public StudioHost(int tab = 1, FakeEngine? engine = null, StudioSample? sample = null, bool dark = true, int width = 1440, int height = 860, float scale = 1f)
         {
             if (sample != null) { State.openEvent = Copy(sample.Event); State.matrix = Copy(sample.Matrix); State.mixer = Copy(sample.Mixer); State.track = Copy(sample.Track); }
             State.tab = tab - 1;
             KlangStudioBridge.CreatePreviewEngine = null; // these tests are about the window and its built-in preview
-            Session = new StudioSession(() => Now, silent: true, engine: engine);
+            Session = new StudioSession(() => Now, silent: true, engine: engine, state: State);
             Root = new StudioRoot(Session, State, dark);
-            Camera = new StudioCamera(width, height, 1f, dark);
+            Camera = new StudioCamera(width, height, scale, dark);
             Camera.Root.Add(Root);
             Camera.Layout();
             Root.SetWidth(width);

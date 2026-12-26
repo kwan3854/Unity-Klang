@@ -8,20 +8,22 @@ namespace Klang.Editor.Studio
     /// <summary>Transport, tabs, listening level and the two badges. The master level here is a trim for listening and is never saved.</summary>
     internal sealed class StudioTopBar : VisualElement
     {
+        private const string PlayTip = "Audition what is selected in this tab, or stop it (Space)";
         private readonly StudioSession _session;
         private readonly StudioButton _play, _loop, _mute, _solo;
         private readonly StudioButton[] _tabs;
         private readonly ValueBar _master;
         private readonly LevelBar _level;
-        private readonly VisualElement _engineBadge, _gcBadge;
-        private readonly Label _engineText, _gcText;
+        private readonly StudioButton _device;
+        private readonly VisualElement _gcBadge;
+        private readonly Label _gcText;
         private readonly StudioIcon _gcIcon;
 
-        public StudioTopBar(StudioSession session, (string Title, Icon Icon)[] tabs, Action<int> select, Action audition)
+        public StudioTopBar(StudioSession session, (string Title, Icon Icon)[] tabs, Action<int> select, Action audition, Action chooseDevice)
         {
             _session = session;
             this.Class("klang-topbar");
-            _play = new StudioButton(Icon.Play, "Play", "Audition what is selected in this tab, or stop it (Space)", audition, "klang-button--primary") { name = "play" };
+            _play = new StudioButton(Icon.Play, "Play", PlayTip, audition, "klang-button--primary") { name = "play" };
             var stop = new StudioButton(Icon.Stop, "", "Stop everything Studio started", session.StopAll) { name = "stop-all" };
             _loop = new StudioButton(Icon.Loop, "", "Start the audition again when it ends (L)", ToggleLoop, "klang-button--quiet") { name = "loop" };
             Add(new VisualElement().Class("klang-topbar__group").With(_play, stop, _loop));
@@ -46,12 +48,12 @@ namespace Klang.Editor.Studio
             Add(new VisualElement().Class("klang-topbar__group").With(_mute, _solo, _level, _master));
             Add(new VisualElement().Class("klang-topbar__divider"));
 
-            _engineText = new Label();
-            _engineBadge = new VisualElement { name = "engine-badge" }.Class("klang-badge", "klang-hide-compact").With(_engineText);
+            _device = new StudioButton(Icon.Device, "Preview", "", chooseDevice, "klang-hide-text", "klang-device") { name = "device" };
+            _device.Add(new StudioIcon(Icon.Chevron).Class("klang-device__chevron"));
             _gcIcon = new StudioIcon(Icon.Unknown);
             _gcText = new Label();
             _gcBadge = new VisualElement { name = "gc-badge" }.Class("klang-badge").With(_gcIcon, _gcText);
-            Add(_engineBadge);
+            Add(_device);
             Add(_gcBadge);
             session.MixChanged += ShowMix;
             ShowMix();
@@ -77,16 +79,23 @@ namespace Klang.Editor.Studio
             return ("GC unknown", "", Icon.Unknown, isPreview ? "The built-in preview says nothing about the audio thread of your game. Start the native engine to find out." : "The engine cannot tell whether its audio thread is attached to the scripting runtime.");
         }
 
-        public void Show(in KlangEngineStats stats, in KlangBusMeter master, double now)
+        public void Show(in KlangEngineStats stats, in KlangBusMeter master, double now, bool canAudition = true)
         {
             bool playing = _session.IsAuditioning;
             _play.Text = playing ? "Stop" : "Play";
             _play.Shape = playing ? Icon.Stop : Icon.Play;
+            if (_play.enabledSelf != (playing || canAudition))
+            {
+                _play.SetEnabled(playing || canAudition);
+                _play.tooltip = _play.enabledSelf ? PlayTip : "The connected game plays its own sounds. Studio can change them, but not start them";
+            }
+
             _level.Feed(master, now);
 
-            _engineText.Set(_session.BackendLabel + (stats.SampleRate > 0 ? "  " + (stats.SampleRate / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k/" + stats.BlockFrames : ""));
-            _engineBadge.EnableInClassList("klang-badge--safe", _session.Backend != StudioBackend.BuiltInPreview);
-            _engineBadge.tooltip = _session.UsesPreview ? "Auditions run on Studio's built-in C# preview: the same formulas as the engine, but not the shipping sound." : "Connected to a Klang engine.";
+            _device.Text = _session.BackendLabel + (stats.SampleRate > 0 ? "  " + (stats.SampleRate / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k/" + stats.BlockFrames : "");
+            _device.Shape = _session.IsRemote ? Icon.Link : Icon.Device;
+            _device.EnableInClassList("klang-device--live", _session.IsRemote);
+            _device.tooltip = "What Studio listens to. " + (_session.IsRemote ? "Connected to " + _session.Link.GameName + " on " + _session.Link.DeviceName + "." : _session.UsesPreview ? "Auditions run on Studio's built-in C# preview: the same formulas as the engine, but not the shipping sound." : "Connected to a Klang engine in this Editor.") + " Click to choose another one.";
 
             (string text, string style, Icon icon, string tooltip) = GcStatus(stats, _session.UsesPreview);
             _gcText.Set(text);

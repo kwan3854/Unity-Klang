@@ -24,6 +24,14 @@
     --klang-hover: rgba(255, 255, 255, 0.07);
     --klang-tint: rgba(76, 194, 176, 0.18);
     --klang-on-accent: #10201D;
+    --klang-stage-1: #338CED;
+    --klang-stage-2: #E76624;
+    --klang-stage-3: #00A888;
+    --klang-stage-4: #D28E05;
+    --klang-stage-5: #E24D8B;
+    --klang-stage-6: #0AAC23;
+    --klang-stage-7: #9887EF;
+    --klang-stage-8: #EB6263;
 }
 
 .klang-light {
@@ -39,6 +47,14 @@
     --klang-hover: rgba(0, 0, 0, 0.06);
     --klang-tint: rgba(11, 122, 107, 0.16);
     --klang-on-accent: #FFFFFF;
+    --klang-stage-1: #257DE0;
+    --klang-stage-2: #F47230;
+    --klang-stage-3: #00B894;
+    --klang-stage-4: #F2A600;
+    --klang-stage-5: #EE7FAC;
+    --klang-stage-6: #008A17;
+    --klang-stage-7: #6A4CE2;
+    --klang-stage-8: #EC4647;
 }
 
 /* Custom-drawn elements can only read properties of a rule that matches them, so the tokens are repeated here. */
@@ -54,6 +70,14 @@
     --draw-well: var(--klang-well);
     --draw-ramp-low: var(--klang-ramp-low);
     --draw-ramp-high: var(--klang-ramp-high);
+    --draw-stage-1: var(--klang-stage-1);
+    --draw-stage-2: var(--klang-stage-2);
+    --draw-stage-3: var(--klang-stage-3);
+    --draw-stage-4: var(--klang-stage-4);
+    --draw-stage-5: var(--klang-stage-5);
+    --draw-stage-6: var(--klang-stage-6);
+    --draw-stage-7: var(--klang-stage-7);
+    --draw-stage-8: var(--klang-stage-8);
 }
 
 /* ---- layout helpers ---- */
@@ -166,6 +190,55 @@
 .klang-statusbar__item { margin-left: 12px; }
 .klang-key { font-size: 10px; padding: 0 4px; margin: 0 3px 0 10px; border-width: 1px; border-radius: 3px; border-color: var(--klang-faint); }
 
+/* ---- live link: the device button, its list, and the bar of a connected game ---- */
+.klang-device > .klang-icon { width: 14px; height: 14px; }
+.klang-device > .klang-device__chevron { width: 10px; height: 10px; margin-left: 4px; opacity: 0.68; }
+.klang-device--live { border-color: var(--klang-safe); background-color: var(--klang-tint); }
+.klang-device--live > .klang-icon { color: var(--klang-safe); }
+.klang-device--live > .klang-device__chevron { color: var(--klang-text); }
+.klang-compact .klang-device > .klang-button__text { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+
+.klang-devices { position: absolute; top: 42px; right: 8px; width: 368px; padding: 2px 0 8px 0; border-width: 1px; border-radius: 6px; border-color: var(--klang-line); background-color: var(--unity-colors-window-background); }
+.klang-devices__target { flex-direction: row; align-items: center; min-height: 40px; margin: 0; padding: 4px 10px; border-width: 0; border-left-width: 2px; border-color: rgba(0, 0, 0, 0); border-radius: 0; background-color: rgba(0, 0, 0, 0); color: var(--klang-text); -unity-text-align: middle-left; }
+.klang-devices__target:hover { background-color: var(--klang-hover); }
+.klang-devices__target:focus { background-color: var(--klang-hover); border-color: var(--klang-faint); }
+.klang-devices__target.klang-on { background-color: var(--klang-tint); border-color: var(--klang-accent); }
+.klang-devices__target > .klang-icon { margin-right: 10px; }
+.klang-devices__target > .klang-icon:last-child { margin: 0 0 0 8px; color: var(--klang-accent); }
+.klang-devices__target Label { margin: 0; padding: 0; }
+.klang-devices__name { -unity-font-style: bold; }
+.klang-devices__field { padding: 0 8px 0 10px; }
+.klang-devices__field > .unity-base-field { margin: 0 4px 0 0; }
+.klang-devices > .klang-caption { margin: 3px 10px 4px 10px; padding: 0; }
+.klang-devices__note { margin: 4px 10px; padding: 0; align-items: flex-start; }
+.klang-devices__note > .klang-icon { margin: 1px 6px 0 0; width: 14px; height: 14px; }
+.klang-devices__note Label { margin: 0; padding: 0; }
+
+.klang-live { flex-shrink: 0; border-bottom-width: 1px; border-color: var(--klang-line); background-color: var(--klang-tint); }
+.klang-live__bar { flex-direction: row; align-items: center; height: 30px; padding: 0 8px; border-left-width: 3px; border-color: var(--klang-virtual); }
+.klang-live--on > .klang-live__bar { border-color: var(--klang-safe); }
+.klang-live--lost > .klang-live__bar { border-color: var(--klang-warm); }
+.klang-live__bar > .klang-icon { width: 14px; height: 14px; margin-right: 6px; }
+.klang-live--on > .klang-live__bar > .klang-icon { color: var(--klang-safe); }
+.klang-live--lost > .klang-live__bar > .klang-icon { color: var(--klang-warm); }
+.klang-live__title { -unity-font-style: bold; }
+.klang-live__facts { margin-right: 6px; opacity: 0.72; flex-shrink: 0; }
+.klang-live__bar > .klang-button > .klang-icon { width: 11px; height: 11px; }
+.klang-live__list { max-height: 176px; border-top-width: 1px; border-color: var(--klang-line); background-color: var(--unity-colors-window-background); }
+.klang-live__row { flex-direction: row; align-items: center; height: 24px; padding: 0 8px 0 26px; border-bottom-width: 1px; border-color: var(--klang-grid); }
+.klang-live__row:hover { background-color: var(--klang-hover); }
+.klang-live__label { width: 270px; }
+.klang-live__value { width: 84px; flex-shrink: 0; }
+.klang-live__row > .klang-button { height: 18px; }
+.klang-narrow .klang-live__label { width: 180px; }
+
+/* A value that the connected game has and the asset does not: a warm and thicker upper edge, so it is not colour alone. */
+.klang-strip.klang-override { border-color: var(--klang-warm); border-top-width: 3px; padding-top: 4px; }
+.klang-strip.klang-on.klang-override { border-color: var(--klang-accent); border-top-color: var(--klang-warm); }
+.klang-override > .klang-panel { border-color: var(--klang-warm); border-top-width: 3px; }
+.klang-card.klang-override { border-color: var(--klang-warm); border-top-width: 3px; margin-top: 0; }
+.klang-snapshot.klang-override { border-color: var(--klang-warm); border-top-width: 3px; padding-top: 2px; }
+
 .klang-picker { flex-direction: row; align-items: center; height: 32px; flex-shrink: 0; padding: 0 6px; border-bottom-width: 1px; border-color: var(--klang-line); }
 .klang-picker__label { -unity-font-style: bold; margin-right: 6px; }
 .klang-picker__field { width: 230px; flex-shrink: 1; margin: 0 4px; }
@@ -180,7 +253,7 @@
 .klang-narrow .klang-master { width: 92px; }
 .klang-narrow .klang-hide-text .klang-button__text { display: none; }
 .klang-narrow .klang-topbar__divider { margin: 0 3px; }
-.klang-narrow .klang-tab { padding: 0 8px; }
+.klang-narrow .klang-tab { padding: 0 6px; }
 
 /* ---- events ---- */
 .klang-browser { width: 190px; flex-shrink: 0; border-right-width: 1px; border-color: var(--klang-line); }
@@ -316,6 +389,12 @@
 .klang-rack__send { width: 280px; flex-shrink: 1; min-width: 150px; }
 .klang-rack__send .klang-value__label { width: 86px; }
 
+.klang-group__id { width: 18px; margin: 0 2px 0 0; padding: 0; -unity-text-align: middle-center; opacity: 0.68; }
+.klang-plain .unity-decorator-drawers-container { display: none; }
+.klang-inspector .klang-snapshot > .klang-curve { margin-top: 4px; }
+.klang-inspector .klang-snapshot > .klang-row > .klang-icon { width: 14px; height: 14px; }
+.klang-inspector .klang-panel__body > .klang-value > .klang-value__label { width: 78px; }
+
 /* ---- music ---- */
 .klang-music { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .klang-music__transport { flex-direction: row; align-items: center; height: 54px; flex-shrink: 0; padding: 0 10px; border-bottom-width: 1px; border-color: var(--klang-line); }
@@ -373,7 +452,8 @@
 .klang-profiler__top { flex-direction: row; flex-shrink: 0; }
 .klang-profiler__cpu { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 300px; }
 .klang-profiler__side { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 260px; }
-.klang-cpu-graph { height: 116px; background-color: var(--klang-well); border-radius: 3px; margin-top: 6px; }
+.klang-profiler__cpu > .klang-panel__body { flex-grow: 1; }
+.klang-cpu-graph { min-height: 130px; flex-grow: 1; background-color: var(--klang-well); border-radius: 3px; margin-top: 6px; }
 .klang-voice-bar { height: 16px; border-radius: 3px; margin: 4px 0 2px 0; background-color: var(--klang-well); overflow: hidden; }
 .klang-profiler__health { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 5px 8px; margin: 0 4px; border-width: 1px; border-color: var(--klang-line); border-radius: 4px; flex-shrink: 0; }
 .klang-health { flex-direction: row; align-items: center; margin-right: 18px; height: 20px; }
@@ -390,3 +470,42 @@
 .klang-path > Label { margin: 0; padding: 0 3px; }
 .klang-narrow .klang-profiler__acoustics { width: 240px; }
 .klang-narrow .klang-profiler__side { flex-grow: 1; min-width: 220px; }
+.klang-profiler__pair { flex-direction: row; }
+.klang-profiler__pair > .klang-panel { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.klang-narrow .klang-profiler__pair { flex-direction: column; }
+.klang-narrow .klang-profiler__pair > .klang-panel { flex-basis: auto; }
+.klang-profiler__voices { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.klang-profiler__log { height: 118px; flex-shrink: 1; min-height: 54px; }
+.klang-profiler__log > .klang-panel__body { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+
+.klang-stages { flex-direction: row; margin-top: 6px; min-height: 136px; flex-grow: 1; }
+.klang-stages__graph { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 120px; background-color: var(--klang-well); border-radius: 3px; overflow: hidden; }
+.klang-stages__legend { width: 132px; flex-shrink: 0; margin-left: 8px; }
+.klang-stages__row { flex-direction: row; align-items: center; height: 14px; }
+.klang-stages__row--total { border-top-width: 1px; border-color: var(--klang-grid); margin-top: 1px; }
+.klang-stages__row > Label { margin: 0; padding: 0; font-size: 11px; }
+.klang-stages__row > .klang-caption { font-size: 10px; }
+.klang-stages__key { width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; flex-shrink: 0; }
+.klang-stages__name { flex-grow: 1; }
+.klang-stages__value { width: 44px; }
+.klang-stage-1 { background-color: var(--klang-stage-1); }
+.klang-stage-2 { background-color: var(--klang-stage-2); }
+.klang-stage-3 { background-color: var(--klang-stage-3); }
+.klang-stage-4 { background-color: var(--klang-stage-4); }
+.klang-stage-5 { background-color: var(--klang-stage-5); }
+.klang-stage-6 { background-color: var(--klang-stage-6); }
+.klang-stage-7 { background-color: var(--klang-stage-7); }
+.klang-stage-8 { background-color: var(--klang-stage-8); }
+.klang-narrow .klang-stages__legend { width: 112px; }
+.klang-narrow .klang-stages__value { width: 34px; }
+
+.klang-loudness__graph { height: 46px; background-color: var(--klang-well); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+
+.klang-log { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.klang-log__row { flex-direction: row; align-items: center; height: 20px; padding: 0 8px; border-bottom-width: 1px; border-color: var(--klang-grid); }
+.klang-log__row > Label { margin: 0; padding: 0 4px; }
+.klang-log__row > .klang-icon { width: 12px; height: 12px; margin: 0 4px; }
+.klang-log__age { width: 48px; opacity: 0.68; }
+.klang-log__name { width: 190px; flex-shrink: 1; }
+.klang-log__count { width: 60px; }
+.klang-narrow .klang-log__name { width: 110px; }

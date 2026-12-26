@@ -8,16 +8,19 @@ using UnityEngine.UIElements;
 
 namespace Klang.Editor.Studio
 {
-    /// <summary>Snapshots and ducking. A click crossfades to a snapshot, dragging its bar sets the weight by hand.</summary>
+    /// <summary>Snapshots, ducking, the HDR window and voice groups. A click crossfades to a snapshot, dragging its bar sets the weight by hand.</summary>
     internal sealed class MixerSide : ScrollView
     {
         private sealed class Entry { public KlangSnapshotSO Asset = null!; public VisualElement Row = null!; public ValueBar Weight = null!; public float Shown, Target, Speed; }
-        private sealed class Duck { public KlangMixerSO.DuckRule Rule = null!; public ReductionBar Bar = null!; }
+        private sealed class Duck { public KlangMixerSO.DuckRule Rule = null!; public ReductionBar Bar = null!; public VisualElement Row = null!; public string Path = ""; }
 
         private readonly StudioSession _session;
         private readonly List<Entry> _snapshots = new List<Entry>();
         private readonly List<Duck> _ducks = new List<Duck>();
         private readonly VisualElement _snapshotBody, _duckBody;
+        private readonly StudioButton _addSnapshot;
+        private readonly HdrCard _hdr;
+        private readonly GroupsCard _groups;
         private SerializedObject? _serialized;
         private KlangSnapshotSO? _edited;
         private double _last = -1;
@@ -26,12 +29,19 @@ namespace Klang.Editor.Studio
         {
             _session = session;
             this.Class("klang-mixer__side");
-            Add(Ui.Panel("Snapshots", out _snapshotBody, new StudioButton(null, "Clear", "Fade back to the plain mixer", () => Activate(null), "klang-button--quiet") { name = "snapshot-clear" },
-                new StudioButton(Icon.Plus, "", "Create a snapshot", () => { StudioAssets.Create<KlangSnapshotSO>("New Snapshot"); Rebuild(); }, "klang-button--quiet")));
+            _addSnapshot = new StudioButton(Icon.Plus, "", "Create a snapshot", () => { StudioAssets.Create<KlangSnapshotSO>("New Snapshot"); Rebuild(); }, "klang-button--quiet");
+            _hdr = new HdrCard(session);
+            _groups = new GroupsCard(session, Rebuild);
+            Add(Ui.Panel("Snapshots", out _snapshotBody, new StudioButton(null, "Clear", "Fade back to the plain mixer", () => Activate(null), "klang-button--quiet") { name = "snapshot-clear" }, _addSnapshot));
             Add(Ui.Panel("Ducking", out _duckBody));
+            Add(_hdr);
+            Add(_groups);
+            session.Link.Overrides.Restored += ResetWeights;
         }
 
         public int SnapshotCount => _snapshots.Count;
+        public HdrCard Hdr => _hdr;
+        public GroupsCard Groups => _groups;
         /// <summary>The weight shown now, 0 to 1. It moves while a crossfade runs.</summary>
         public float WeightOf(KlangSnapshotSO asset) => _snapshots.Find(s => s.Asset == asset)?.Shown ?? 0f;
 
@@ -43,6 +53,9 @@ namespace Klang.Editor.Studio
             _snapshotBody.Clear();
             _serialized?.Dispose();
             _serialized = null;
+            bool isFixed = _session.IsRemote; // a connected game has its own snapshots, and their assets are not to be touched from here
+            if (isFixed) _edited = null;
+            _addSnapshot.SetEnabled(!isFixed);
             foreach (KlangSnapshotSO asset in StudioAssets.FindAll<KlangSnapshotSO>())
             {
                 var entry = new Entry { Asset = asset };
@@ -54,7 +67,9 @@ namespace Klang.Editor.Studio
                 entry.Weight.AddToClassList("klang-snapshot__weight");
                 var button = new StudioButton(null, title.Substring(slash + 1), "Crossfade to '" + title + "' in " + Units.Seconds(asset.fadeInSeconds), () => Activate(asset), "klang-button--quiet") { name = "snapshot" };
                 button.AddToClassList("klang-snapshot__name");
-                entry.Row = new VisualElement().Class("klang-snapshot").With(Ui.Row(button, entry.Weight, new StudioButton(Icon.Pencil, "", "Edit the overrides", () => { _edited = _edited == asset ? null : asset; Rebuild(); }, "klang-button--quiet").Class("klang-button--small")));
+                var edit = new StudioButton(Icon.Pencil, "", isFixed ? MixerTab.Fixed : "Edit the overrides", () => { _edited = _edited == asset ? null : asset; Rebuild(); }, "klang-button--quiet").Class("klang-button--small");
+                edit.SetEnabled(!isFixed);
+                entry.Row = new VisualElement().Class("klang-snapshot").With(Ui.Row(button, entry.Weight, edit));
                 if (_edited == asset)
                 {
                     _serialized = new SerializedObject(asset);
@@ -72,9 +87,21 @@ namespace Klang.Editor.Studio
             KlangMixerSO? mixer = _session.MixerAsset;
             for (int i = 0; mixer != null && i < mixer.ducking.Count; i++) AddDuck(mixer, i);
             if (_ducks.Count == 0) _duckBody.Add(Ui.Text(mixer == null ? "Open a mixer to see its ducking rules." : "No rule. A rule turns one bus down while another is loud.", "klang-dim", "klang-wrap"));
-            if (mixer != null)
+            if (mixer != null && !isFixed)
                 _duckBody.Add(new StudioButton(Icon.Plus, "Rule", "Add a rule: Voice turns Music down", () => { EventGraph.Edit(mixer, "Add Ducking", () => mixer.ducking.Add(new KlangMixerSO.DuckRule())); Rebuild(); }, "klang-button--quiet"));
+            _hdr.Rebuild(mixer);
+            _groups.Rebuild(mixer);
         }
+
+        /// <summary>Marks what a connected game has and the asset does not.</summary>
+        public void ShowOverrides(StudioOverrides? overrides)
+        {
+            foreach (Duck duck in _ducks) duck.Row.EnableInClassList("klang-override", overrides != null && overrides.Touches(duck.Path));
+            _hdr.EnableInClassList("klang-override", overrides != null && overrides.Touches("hdr."));
+        }
+
+        /// <summary>The game has gone back to its own snapshots.</summary>
+        private void ResetWeights() { foreach (Entry s in _snapshots) { s.Shown = s.Target = 0f; Mark(s); } }
 
         private void AddDuck(KlangMixerSO mixer, int index)
         {
@@ -85,10 +112,13 @@ namespace Klang.Editor.Studio
             var target = new EnumField(rule.target) { tooltip = "this bus goes down" }; target.style.flexGrow = 1; target.style.flexBasis = 0;
             trigger.RegisterValueChangedCallback(e => StudioAssets.Set(mixer, path + "trigger", (int)(KlangBusKind)e.newValue));
             target.RegisterValueChangedCallback(e => StudioAssets.Set(mixer, path + "target", (int)(KlangBusKind)e.newValue));
-            _duckBody.Add(new VisualElement().Class("klang-snapshot").With(
-                Ui.Row(trigger, Ui.Text("→"), target, new StudioButton(Icon.Remove, "", "Remove this rule", () => { EventGraph.Edit(mixer, "Remove Ducking", () => mixer.ducking.RemoveAt(index)); Rebuild(); }, "klang-button--quiet").Class("klang-button--small")),
+            if (_session.IsRemote) { trigger.SetEnabled(false); target.SetEnabled(false); trigger.tooltip = target.tooltip = MixerTab.Fixed; }
+            duck.Path = path;
+            duck.Row = new VisualElement().Class("klang-snapshot").With(
+                Ui.Row(trigger, Ui.Text("→"), target, _session.IsRemote ? null : new StudioButton(Icon.Remove, "", "Remove this rule", () => { EventGraph.Edit(mixer, "Remove Ducking", () => mixer.ducking.RemoveAt(index)); Rebuild(); }, "klang-button--quiet").Class("klang-button--small")),
                 duck.Bar, Bar("Depth", "depthDb", rule.depthDb, -40f, 0f, -9f, Units.Decibels, 0f), Bar("Threshold", "thresholdDb", rule.thresholdDb, -60f, 0f, -30f, Units.Decibels),
-                Bar("Attack", "attackMs", rule.attackMs, 1f, 500f, 40f, Units.Milliseconds), Bar("Hold", "holdMs", rule.holdMs, 0f, 2000f, 200f, Units.Milliseconds), Bar("Release", "releaseMs", rule.releaseMs, 10f, 4000f, 400f, Units.Milliseconds)));
+                Bar("Attack", "attackMs", rule.attackMs, 1f, 500f, 40f, Units.Milliseconds), Bar("Hold", "holdMs", rule.holdMs, 0f, 2000f, 200f, Units.Milliseconds), Bar("Release", "releaseMs", rule.releaseMs, 10f, 4000f, 400f, Units.Milliseconds));
+            _duckBody.Add(duck.Row);
             _ducks.Add(duck);
 
             ValueBar Bar(string label, string field, float value, float min, float max, float neutral, Func<float, string> format, float? origin = null)
@@ -128,9 +158,10 @@ namespace Klang.Editor.Studio
                 s.Weight.SetWithoutNotify(s.Shown);
             }
             foreach (Duck d in _ducks) d.Bar.Reduction = meterOf(d.Rule.target).GainReductionDb;
+            _hdr.Tick(now);
         }
 
-        public void Release() { _serialized?.Dispose(); _serialized = null; }
+        public void Release() { _session.Link.Overrides.Restored -= ResetWeights; _serialized?.Dispose(); _serialized = null; }
 
         /// <summary>The last three seconds of gain reduction on the ducked bus.</summary>
         private sealed class ReductionBar : StudioCanvas

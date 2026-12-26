@@ -22,6 +22,8 @@ namespace Klang.Editor.Studio
         public virtual void Tick(double now) { }
         /// <summary>The assets may have changed: Undo, an import, or another window.</summary>
         public abstract void Refresh();
+        /// <summary>False while a connected game is in charge: a link can change what it plays, but not start anything.</summary>
+        public virtual bool CanAudition => !Session.IsRemote;
         /// <summary>What Space plays here. False when there is nothing to play.</summary>
         public abstract bool Audition();
         /// <summary>Escape. True when something was cancelled.</summary>

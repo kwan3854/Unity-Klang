@@ -1,5 +1,7 @@
 #nullable enable
 using System.Globalization;
+using Klang.LiveLink;
+using Klang.Native;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -33,6 +35,9 @@ namespace Klang.Editor.Studio
             }
         }
 
+        /// <summary>Portals and paths of the engine that is watched. They fit the open scene when it is the one that plays.</summary>
+        public LiveData? Live { get; set; }
+
         public static Color ColorOf(PathState state) => state == PathState.Clear ? Clear : state == PathState.Partial ? Partial : Blocked;
 
         private void OnScene(SceneView view)
@@ -53,6 +58,7 @@ namespace Klang.Editor.Studio
             Handles.zTest = CompareFunction.Always;
             DrawRoom();
             foreach (AcousticPath path in _probe.Paths) DrawPath(path);
+            if (Live != null) DrawPortals(Live);
             Handles.color = Color.white;
             Handles.DrawWireDisc(_probe.Listener, Vector3.up, 0.18f, 2f);
             Handles.Label(_probe.Listener + Vector3.up * 0.28f, "Listener", _label);
@@ -103,11 +109,87 @@ namespace Klang.Editor.Studio
             Handles.Label(path.Emitter + Vector3.up * 0.3f, path.Label + ": " + Describe(path), _label);
         }
 
+        private void DrawPortals(LiveData live)
+        {
+            var corners = new Vector3[5];
+            foreach (NativePortalDesc portal in live.Portals)
+            {
+                Vector3 center = PortalText.Center(portal), right = PortalText.Right(portal) * portal.half_width_m, up = PortalText.Up(portal) * portal.half_height_m;
+                Outline(center, right, up);
+                Handles.color = Color.Lerp(Blocked, Clear, portal.openness);
+                Handles.DrawAAPolyLine(4f, corners);
+                // What is still shut, as two leaves from the sides.
+                Handles.color = StudioPalette.Fade(Handles.color, 0.22f);
+                float shut = 1f - portal.openness;
+                if (shut > 0.01f)
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        Outline(center + right * (side * (1f - shut * 0.5f)), right * (shut * 0.5f), up);
+                        Handles.DrawAAConvexPolygon(corners[0], corners[1], corners[2], corners[3]);
+                    }
+                Handles.Label(center + up, "Portal " + portal.id + ": " + PortalText.Openness(portal.openness), _label);
+            }
+
+            NativeVoiceRecord voice = default;
+            bool known = false;
+            for (int i = 0; i < live.VoiceCount && !known; i++) if (live.Voices[i].voice == live.Selected && live.Selected != 0UL) { voice = live.Voices[i]; known = true; }
+            foreach (KlangLinkPath item in live.Paths)
+            {
+                if (!known || item.Path.portal_count == 0u) continue;
+                Handles.color = Room;
+                Vector3 from = _probe.Listener, source = PortalText.Position(voice);
+                for (int i = 0; i < item.Path.portal_count; i++)
+                {
+                    Vector3 bend = PortalText.Point(item.Path, i);
+                    Handles.DrawAAPolyLine(4f, from, bend);
+                    Handles.SphereHandleCap(0, bend, Quaternion.identity, 0.1f, EventType.Repaint);
+                    from = bend;
+                }
+
+                Handles.DrawAAPolyLine(4f, from, source);
+                Handles.Label(from, PortalText.Describe(item.Path), _label);
+                Handles.color = Axis;
+                Vector3 apparent = PortalText.Apparent(item.Path);
+                Handles.DrawDottedLine(_probe.Listener, apparent, 3f);
+                Handles.Label(apparent, "heard from here", _label);
+            }
+
+            void Outline(Vector3 center, Vector3 right, Vector3 up)
+            {
+                corners[0] = center - right - up; corners[1] = center + right - up; corners[2] = center + right + up; corners[3] = center - right + up; corners[4] = corners[0];
+            }
+        }
+
         public static string Describe(AcousticPath path) => path.State switch
         {
             PathState.Clear => "clear, " + path.Distance.ToString("0.0", CultureInfo.InvariantCulture) + " m",
             PathState.Partial => "partly blocked, " + path.TransmittedDb.ToString("0", CultureInfo.InvariantCulture) + " dB, " + Units.Hertz(path.LowPassHz),
             _ => "blocked, " + path.TransmittedDb.ToString("0", CultureInfo.InvariantCulture) + " dB, " + Units.Hertz(path.LowPassHz),
         };
+    }
+
+    /// <summary>Portals and paths of the engine, as places and words.</summary>
+    internal static unsafe class PortalText
+    {
+        public static Vector3 Center(in NativePortalDesc p) => new Vector3(p.center[0], p.center[1], p.center[2]);
+        public static Vector3 Right(in NativePortalDesc p) => new Vector3(p.right[0], p.right[1], p.right[2]);
+        public static Vector3 Up(in NativePortalDesc p) => new Vector3(p.up[0], p.up[1], p.up[2]);
+        public static Vector3 Point(in NativePathInfo p, int index) => new Vector3(p.points[index * 3], p.points[index * 3 + 1], p.points[index * 3 + 2]);
+        public static Vector3 Apparent(in NativePathInfo p) => new Vector3(p.apparent_position[0], p.apparent_position[1], p.apparent_position[2]);
+        public static Vector3 Position(in NativeVoiceRecord v) => new Vector3(v.position[0], v.position[1], v.position[2]);
+
+        public static string Openness(float value) => value <= 0.005f ? "shut" : value >= 0.995f ? "open" : Units.Percent(value) + " open";
+
+        public static string Title(in NativePathInfo p)
+        {
+            if (p.kind == KlangAbi.KLANG_PATH_DIRECT) return "Straight to the listener";
+            if (p.kind == KlangAbi.KLANG_PATH_TRANSMISSION) return "Through the wall";
+            string text = "Through portal";
+            for (int i = 0; i < p.portal_count; i++) text += (i == 0 ? " " : ", ") + p.portals[i];
+            return text;
+        }
+
+        /// <summary>Length, turning angle, and the loss at 1 kHz.</summary>
+        public static string Describe(in NativePathInfo p) => p.length_m.ToString("0.0", CultureInfo.InvariantCulture) + " m" + (p.bend_deg >= 0.5f ? ", " + p.bend_deg.ToString("0", CultureInfo.InvariantCulture) + "°" : "") + ", " + p.loss_db[1].ToString("0", CultureInfo.InvariantCulture) + " dB";
     }
 }

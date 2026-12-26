@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Klang.Editor.Studio
 {
-    internal enum StudioBackend { BuiltInPreview, NativePreview, RunningEngine }
+    internal enum StudioBackend { BuiltInPreview, NativePreview, RunningEngine, ConnectedGame }
 
     /// <summary>One line of the command log that goes into a bug report.</summary>
     [Serializable] internal struct StudioCommand { public double time; public string call, target, value, result; }
@@ -27,9 +27,12 @@ namespace Klang.Editor.Studio
         private IKlangEngine? _nativePreview;
         private bool _nativeTried, _masterMute;
         private double _nextProbe;
+        private KlangMixerSO? _openMixer;
 
-        public StudioSession(Func<double>? clock = null, bool silent = false, IKlangEngine? engine = null)
+        /// <param name="state">Where the changes of a connected game are remembered.</param>
+        public StudioSession(Func<double>? clock = null, bool silent = false, IKlangEngine? engine = null, StudioState? state = null)
         {
+            Link = new StudioLink(state ?? new StudioState());
             _clock = clock ?? (static () => EditorApplication.timeSinceStartup);
             Preview = new PreviewEngine(AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 48000);
             _output = new PreviewOutput(Preview, silent || Application.isBatchMode);
@@ -39,12 +42,23 @@ namespace Klang.Editor.Studio
             KlangStudioBridge.Changed += Probe;
         }
 
+        /// <summary>The way to a game on another device, or in another process.</summary>
+        public StudioLink Link { get; }
+        /// <summary>A connected game takes changes of values, but nothing new and nothing to play.</summary>
+        public bool IsRemote => Backend == StudioBackend.ConnectedGame;
+        /// <summary>Stage times, voice records and events of the engine, or null when it has none.</summary>
+        public ILiveSource? Live { get; private set; }
+
         public PreviewEngine Preview { get; }
         public StudioBackend Backend { get; private set; }
         public IKlangEngine Engine { get; private set; }
-        public IKlangFoley? Foley => Engine as IKlangFoley;
+        /// <summary>What plays an audition. A connected game plays only its own sounds, so the preview takes over then.</summary>
+        private IKlangEngine Player => IsRemote ? Preview : Engine;
+        /// <summary>Auditions run on the built-in preview.</summary>
+        public bool PlaysOnPreview => UsesPreview || IsRemote;
+        public IKlangFoley? Foley => Player as IKlangFoley;
         public IKlangMixer? Mixer => Engine as IKlangMixer;
-        public IKlangMusic? Music => Engine as IKlangMusic;
+        public IKlangMusic? Music => Player as IKlangMusic;
         public IKlangTelemetry? Telemetry => Engine as IKlangTelemetry;
         public bool UsesPreview => ReferenceEquals(Engine, Preview);
         public bool IsSilentPreview => UsesPreview && _output.Silent;
@@ -61,16 +75,18 @@ namespace Klang.Editor.Studio
         public string BackendLabel => Backend switch
         {
             StudioBackend.RunningEngine => "Engine",
+            StudioBackend.ConnectedGame => Link.DeviceName.Length > 0 ? Link.DeviceName : "Game",
             StudioBackend.NativePreview => "Native preview",
             _ => _output.Silent ? "Preview (silent)" : "Preview",
         };
 
         // ---- engine selection ----
 
-        /// <summary>Picks the engine: attached or running first, then a native preview, then the built-in one.</summary>
+        /// <summary>Picks the engine: a connected game first, then an attached or running one, then a native preview, then the built-in one.</summary>
         public void Probe()
         {
             if (_fixedEngine) return;
+            if (Link.Engine != null) { Use(Link.Engine, StudioBackend.ConnectedGame); return; }
             IKlangEngine? running = KlangStudioBridge.FindRunning();
             // The native preview may be reported as the running engine as well; it is still the preview.
             if (running != null && !ReferenceEquals(running, _nativePreview)) { Use(running, StudioBackend.RunningEngine); return; }
@@ -90,12 +106,14 @@ namespace Klang.Editor.Studio
         {
             if (ReferenceEquals(engine, Engine) && backend == Backend) return;
             Unsilence();
+            Live?.Watch(false);
             Engine = engine;
             Backend = backend;
+            Live = engine as ILiveSource ?? (engine is KlangEngine local ? new LocalLive(local) : null);
             Current = default;
             _loaded.Clear();
             _syncedMixer = null;
-            ApplyMutes();
+            SetMixer(_openMixer);
             BackendChanged?.Invoke();
         }
 
@@ -103,10 +121,13 @@ namespace Klang.Editor.Studio
         public void Pump()
         {
             double now = _clock();
+            Link.Pump(now);
+            if (IsRemote != Link.IsConnected && !_fixedEngine) Probe(); // not half a second later
+            Live?.Pump(now);
             if (now >= _nextProbe) { _nextProbe = now + 0.5; Probe(); }
             _output.Pump(now);
             SyncMixer();
-            if (Loop && _replay != null && Current.IsAssigned && !Engine.IsPlaying(Current)) _replay();
+            if (Loop && _replay != null && Current.IsAssigned && !Player.IsPlaying(Current)) _replay();
         }
 
         /// <summary>What the engine has under each id: two versions of one asset, edited and saved, take turns there.</summary>
@@ -118,7 +139,7 @@ namespace Klang.Editor.Studio
         /// <summary>Gives the engine the edited asset. The built-in preview reads assets directly and needs none of this.</summary>
         private KlangResult Load(KlangAssetSO? asset)
         {
-            if (UsesPreview || asset == null || KlangStudioBridge.LoadAsset == null) return KlangResult.Ok;
+            if (PlaysOnPreview || asset == null || KlangStudioBridge.LoadAsset == null) return KlangResult.Ok;
             int version = EditorUtility.GetDirtyCount(asset);
             if (_loaded.TryGetValue(asset.Id, out (KlangAssetSO Asset, int Version) known) && known.Asset == asset && known.Version == version) return KlangResult.Ok;
             KlangResult result = KlangStudioBridge.LoadAsset(Engine, asset);
@@ -139,7 +160,18 @@ namespace Klang.Editor.Studio
             if (!first && version == _mixerVersion) return;
             _syncedMixer = MixerAsset;
             _mixerVersion = version;
+            if (IsRemote) { SendOverrides(first); return; }
             if (!first || Backend == StudioBackend.NativePreview) Load(MixerAsset);
+        }
+
+        /// <summary>After Undo or a change from outside: the asset or its copy may differ in other places now.</summary>
+        public void CompareLive() { if (IsRemote) SendOverrides(); else Link.Overrides.Refresh(); }
+
+        private void SendOverrides(bool isNew = false)
+        {
+            if (Link.Engine == null) return;
+            Link.Overrides.Refresh();
+            Link.Overrides.Sync(Link.Engine, MasterTrimDb, isNew);
         }
 
         /// <summary>One layer as an event of its own, because an engine plays events from their root.</summary>
@@ -157,10 +189,11 @@ namespace Klang.Editor.Studio
 
         private Action? _replay;
 
-        public bool IsAuditioning => Current.IsAssigned && Engine.IsPlaying(Current) || _startedTrack && Music != null && Music.TryReadPosition(out _);
+        public bool IsAuditioning => Current.IsAssigned && Player.IsPlaying(Current) || _startedTrack && Music != null && Music.TryReadPosition(out _);
 
         public KlangResult<KlangHandle> PlayEvent(KlangEventSO asset, IReadOnlyDictionary<string, float> parameters, int layerId = 0, uint seed = 0)
         {
+            if (IsRemote) { Record("Play", asset.Key, "", KlangError.PlatformNotSupported); return KlangError.PlatformNotSupported; }
             Preview.Register(asset);
             // The preview reads its global values at the start, so the first sample is already right. A running game keeps
             // its own global values: there, only the instance Studio started is touched.
@@ -183,8 +216,9 @@ namespace Klang.Editor.Studio
         public void SetParameter(string name, float value)
         {
             KlangRtpcId id = KlangRtpcId.From(name);
-            KlangResult result = UsesPreview ? Preview.SetGlobalRtpc(id, value) : KlangResult.Ok;
-            if (Current.IsAssigned && Engine.IsPlaying(Current)) result = Engine.SetRtpc(Current, id, value);
+            KlangResult result = UsesPreview ? Preview.SetGlobalRtpc(id, value) : IsRemote ? Engine.SetGlobalRtpc(id, value) : KlangResult.Ok;
+            if (IsRemote && result.IsOk) Link.Overrides.SetParameter(name, value);
+            if (Current.IsAssigned && Player.IsPlaying(Current)) result = Player.SetRtpc(Current, id, value);
             Record("SetRtpc", name, Number(value), result.Error);
         }
 
@@ -212,13 +246,13 @@ namespace Klang.Editor.Studio
             return result;
         }
 
-        public void Stop(KlangHandle handle, float fadeSeconds = 0.05f) => Record("Stop", handle.ToString(), "", Engine.Stop(handle, fadeSeconds).Error);
+        public void Stop(KlangHandle handle, float fadeSeconds = 0.05f) => Record("Stop", handle.ToString(), "", Player.Stop(handle, fadeSeconds).Error);
 
         public void StopAll()
         {
             _replay = null;
             Preview.StopAll();
-            if (!UsesPreview)
+            if (!PlaysOnPreview)
             {
                 // Only what Studio started: a running game keeps its own voices.
                 if (Current.IsAssigned) Engine.Stop(Current, 0.05f);
@@ -239,11 +273,28 @@ namespace Klang.Editor.Studio
         public bool IsSoloed(KlangBusKind bus) => _soloed.Contains(bus);
         public bool IsAudible(KlangBusKind bus) => bus == KlangBusKind.Master ? !_masterMute && !_muted.Contains(bus) : MixerGraph.IsAudible(MixerAsset, bus, _muted, _soloed);
 
+        /// <summary>The mixer of the window. While a game is connected, edits go into a copy: see <see cref="StudioOverrides"/>.</summary>
         public void SetMixer(KlangMixerSO? mixer)
         {
+            _openMixer = mixer;
+            // The changes belong to the mixer that the game was built with, whatever is open here.
+            if (IsRemote) mixer = Link.Overrides.Open(mixer != null ? mixer : GameMixer());
             MixerAsset = mixer;
             Preview.Mixer = mixer;
             SyncMixer();
+            ApplyMutes();
+        }
+
+        private static KlangMixerSO? GameMixer() { KlangSettings? settings = KlangSettings.Load(); return settings != null && settings.bank != null ? settings.bank.mixer : null; }
+
+        /// <summary>Takes back everything that was changed in the connected game.</summary>
+        public void RevertLive()
+        {
+            Link.RevertAll();
+            _syncedMixer = null;
+            SyncMixer();
+            // The way back has also reset what is only for listening.
+            _silenced.Clear();
             ApplyMutes();
         }
 
@@ -264,6 +315,7 @@ namespace Klang.Editor.Studio
         {
             float db = MixerGraph.Find(MixerAsset, bus)?.gainDb ?? 0f;
             if (bus == KlangBusKind.Master) db += MasterTrimDb;
+            if (IsRemote) { SendOverrides(); Record("SetBusGain", bus.ToString(), Number(db), KlangError.None); return; }
             KlangResult result = Mixer?.SetBusGain(bus, db, fadeSeconds) ?? KlangError.NotImplemented;
             Record("SetBusGain", bus.ToString(), Number(db), result.Error);
         }
@@ -296,6 +348,7 @@ namespace Klang.Editor.Studio
             Preview.Register(snapshot);
             Load(snapshot);
             KlangResult result = Mixer?.SetSnapshot(snapshot.Id, weight, fadeSeconds) ?? KlangError.NotImplemented;
+            if (IsRemote && result.IsOk) Link.Overrides.SetWeight(snapshot, weight);
             Record("SetSnapshot", snapshot.Key, Number(weight), result.Error);
             return result;
         }
@@ -328,7 +381,7 @@ namespace Klang.Editor.Studio
 
         public void CancelTransition(string currentSegment)
         {
-            if (UsesPreview) Preview.Music.Cancel(); else Music?.TransitionTo(KlangId.From(currentSegment), KlangQuantize.NextBar);
+            if (PlaysOnPreview) Preview.Music.Cancel(); else Music?.TransitionTo(KlangId.From(currentSegment), KlangQuantize.NextBar);
             Record("CancelTransition", currentSegment, "", KlangError.None);
         }
 
@@ -376,9 +429,11 @@ namespace Klang.Editor.Studio
         public void Dispose()
         {
             KlangStudioBridge.Changed -= Probe;
-            if (!UsesPreview && Current.IsAssigned) Engine.Stop(Current);
+            if (!PlaysOnPreview && Current.IsAssigned) Engine.Stop(Current);
             // Mute and solo are for listening here: a running game must not stay muted after the window closes.
             Unsilence();
+            Live?.Watch(false);
+            Link.Dispose();
             _output.Dispose();
             Preview.Dispose();
             if (_layer != null) UnityEngine.Object.DestroyImmediate(_layer);

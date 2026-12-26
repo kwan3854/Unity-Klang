@@ -21,6 +21,7 @@ namespace Klang.Editor.Studio
         private readonly StudioButton _reroll, _compare;
         private readonly Label _message = Ui.Text("", "klang-dim", "klang-ellipsis");
         private readonly List<EventNodeRow> _nodeRows = new List<EventNodeRow>();
+        private const string Remote = "Parameters go to the connected game. Disconnect to edit or play this event";
         private SerializedObject? _serialized;
         private KlangEventSO? _saved;
         private int _selected;
@@ -84,9 +85,14 @@ namespace Klang.Editor.Studio
         {
             _picker.SetWithoutNotify(Asset);
             _key.SetValueWithoutNotify(Asset != null ? Asset.Key : "");
-            _key.SetEnabled(Asset != null);
-            _reroll.SetEnabled(Asset != null);
-            _compare.SetEnabled(Asset != null && Session.Backend != StudioBackend.RunningEngine);
+            // A connected game has its own copy of the event. An edit here would go into the asset and not into the game.
+            bool isFixed = Session.IsRemote;
+            _key.SetEnabled(Asset != null && !isFixed);
+            _reroll.SetEnabled(Asset != null && !isFixed);
+            _compare.SetEnabled(Asset != null && !isFixed && Session.Backend != StudioBackend.RunningEngine);
+            _rows.contentContainer.SetEnabled(!isFixed);
+            if (isFixed) _message.text = Remote; else if (_message.text == Remote) _message.text = "";
+            _message.tooltip = _message.text;
             BuildList();
             BuildRows();
             BuildInspector();
@@ -189,14 +195,14 @@ namespace Klang.Editor.Studio
 
         public void AddLayer(int parentId, Type type, Action<KlangNode>? setup = null)
         {
-            if (Asset == null) return;
+            if (Asset == null || Session.IsRemote) return;
             _selected = EventGraph.Add(Asset, parentId, type, setup).id;
             Edited(true);
         }
 
         public void DropClips(int nodeId, List<AudioClip> clips)
         {
-            if (Asset == null || clips.Count == 0) return;
+            if (Asset == null || clips.Count == 0 || Session.IsRemote) return;
             if (EventGraph.Find(Asset, nodeId) is KlangSampleNode sample && clips.Count == 1)
             {
                 EventGraph.Edit(Asset, "Set Clip", () => { sample.clip = clips[0]; sample.label = clips[0].name; });
@@ -219,12 +225,15 @@ namespace Klang.Editor.Studio
 
         public void ShowMenu(int id, VisualElement anchor)
         {
-            if (Asset == null || !(EventGraph.Find(Asset, id) is { } node)) return;
+            if (Asset == null || Session.IsRemote || !(EventGraph.Find(Asset, id) is { } node)) return;
             var menu = new GenericMenu();
             foreach (Type type in EventGraph.NodeTypes)
                 menu.AddItem(new GUIContent((EventGraph.IsContainer(node) ? "Add Child/" : "Add Next To It/") + EventGraph.KindName(type)), false, () => AddLayer(id, type));
             if (node is KlangBlendNode blend)
+            {
                 menu.AddItem(new GUIContent("Crossfade by Parameter"), blend.positions.Count > 0, () => { ToggleCrossfade(blend); Edited(true); });
+                if (blend.positions.Count > 0) menu.AddItem(new GUIContent("Crossfade in a Straight Line"), blend.linear, () => { EventGraph.Edit(Asset, "Blend Curve", () => blend.linear = !blend.linear); Edited(true); });
+            }
             menu.AddSeparator("");
             menu.AddItem(new GUIContent("Move Up"), false, () => { if (EventGraph.Move(Asset, id, -1)) Edited(true); });
             menu.AddItem(new GUIContent("Move Down"), false, () => { if (EventGraph.Move(Asset, id, 1)) Edited(true); });
@@ -264,13 +273,18 @@ namespace Klang.Editor.Studio
             _inspector.Add(layer);
 
             VisualElement routing = Ui.Panel("Event", out VisualElement fields);
-            foreach (string field in new[] { "bus", "spatial", "reverbSendDb", "attenuation", "gainDb", "pitchSemitones", "cooldownSeconds", "maxInstances", "steal", "priority", "virtualize" })
+            foreach (string field in new[] { "bus", "spatial", "reverbSendDb", "attenuation", "gainDb", "pitchSemitones" })
                 fields.Add(StudioAssets.Field(_serialized, field, ObjectNames.NicifyVariableName(field)));
+            if (node is KlangSampleNode { clip: { } clip }) _inspector.Add(new StoragePanel(Asset, clip));
             _inspector.Add(routing);
+            _inspector.Add(new LimitsPanel(Asset, _serialized, Session.MixerAsset, () => Edited(false)));
+            _inspector.Add(new ModulatorPanel(Asset, () => Edited(false)));
 
             VisualElement curves = Ui.Panel("Parameters", out VisualElement list);
             list.Add(StudioAssets.Field(_serialized, "parameters", "Curves"));
             _inspector.Add(curves);
+            _inspector.Add(new DefinitionsPanel(Asset, () => Edited(false)));
+            _inspector.contentContainer.SetEnabled(!Session.IsRemote);
         }
 
         // ---- audition ----
@@ -288,6 +302,7 @@ namespace Klang.Editor.Studio
             {
                 KlangError.UnknownEvent => Session.UsesPreview ? "Give the event a key first" : "This event is not in the loaded bank",
                 KlangError.InvalidId => "Give the event a key first",
+                KlangError.PlatformNotSupported when Session.IsRemote => Remote,
                 KlangError.AssetNotBaked => "Nothing to play: add a clip or a synth, or fix the errors that the Console lists",
                 _ => result.Error.ToString(),
             };

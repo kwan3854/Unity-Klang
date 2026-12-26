@@ -71,6 +71,7 @@ namespace Klang.Editor.Studio
                     _value.RegisterValueChangedCallback(e => SetSwitchValue(e.newValue));
                     inParent.Add(_value);
                     break;
+                case KlangShuffleNode _: inParent.Add(new Label("once a round") { tooltip = "Every layer plays once before any plays again" }.Class("klang-dim")); break;
                 case KlangSequenceNode _: inParent.Add(Ui.Text("step " + (row.Index + 1), "klang-dim")); break;
                 case KlangBlendNode _: inParent.Add(Ui.Text("always", "klang-dim")); break;
                 case KlangTimelineNode _: inParent.Add(Ui.Text("clip " + (row.Index + 1), "klang-dim")); break;
@@ -185,9 +186,10 @@ namespace Klang.Editor.Studio
         {
             KlangSampleNode s => s.clip != null ? s.clip.name + (s.loop ? "  loop" : "") : "No clip",
             KlangRandomNode r => "Random, " + Count(r.children.Count, "layer") + (r.avoidRepeats > 0 ? ", avoids last " + r.avoidRepeats : ""),
+            KlangShuffleNode u => "Shuffle, " + Count(u.children.Count, "layer") + (u.sharedByAllEmitters ? "" : ", per emitter"),
             KlangSequenceNode q => "Sequence, " + Count(q.children.Count, "step"),
             KlangSwitchNode w => "Switch on " + w.group,
-            KlangBlendNode b => b.positions.Count > 0 ? "Blend by " + b.parameter : "Layers, all together",
+            KlangBlendNode b => b.positions.Count > 0 ? "Blend by " + b.parameter + (b.linear ? ", linear" : "") : "Layers, all together",
             KlangTimelineNode t => "Timeline, " + Count(t.clips.Count, "clip"),
             KlangModalSynthNode m => m.striker + " on " + m.target + ", " + (m.modes.Count > 0 ? m.modes.Count + " own modes" : "8 modes"),
             KlangContinuousSynthNode c => ObjectNames.NicifyVariableName(c.model.ToString()) + (c.model <= KlangContinuousSynthNode.Model.RopeCreak ? " on " + c.body : ""),

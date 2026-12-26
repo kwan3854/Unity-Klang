@@ -33,9 +33,9 @@ namespace Klang.Editor.Studio
 
         protected override void Draw(MeshGenerationContext context, Rect area)
         {
+            area = DrawTimeAxis(context, area, 60, 10);
             float top = Top(), budget = area.yMax - area.height * StatsHistory.BudgetMicros / top;
             Painter2D p = context.painter2D;
-            for (int s = 10; s < 60; s += 10) p.Line(new Vector2(area.xMax - area.width * s / 60f, area.yMin), new Vector2(area.xMax - area.width * s / 60f, area.yMax), Palette.Grid);
 
             int columns = Mathf.Min(660, (int)area.width);
             float width = area.width / columns;
@@ -52,8 +52,6 @@ namespace Klang.Editor.Studio
 
             p.Dashed(new Vector2(area.xMin, budget), new Vector2(area.xMax, budget), Palette.Hot, 1.2f);
             context.DrawText("budget 800 µs", new Vector2(area.xMin + 6f, budget - 15f), 10f, Palette.Text);
-            context.DrawText("60 s ago", new Vector2(area.xMin + 6f, area.yMax - 14f), 9f, StudioPalette.Fade(Palette.Text, 0.62f));
-            context.DrawText("now", new Vector2(area.xMax - 24f, area.yMin + 2f), 9f, StudioPalette.Fade(Palette.Text, 0.62f));
 
             if (_hover < 0f) return;
             int column = Mathf.Clamp((int)((_hover - area.xMin) / width), 0, columns - 1);
