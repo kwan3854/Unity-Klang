@@ -1,0 +1,6 @@
+[package]
+name = "klang-synth"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Unity-Klang material presets and procedural Foley controls"
