@@ -16,11 +16,12 @@ namespace Klang.Acoustics
     }
 
     /// <summary>Writes all commands of one scan. Schedule it, then RaycastCommand.ScheduleBatch with MaxHitsPerRay hits.</summary>
-    [BurstCompile]
+    [BurstCompile(CompileSynchronously = true)]
     public struct KlangBuildScanJob : IJobParallelFor
     {
         [ReadOnly] public NativeArray<float3> Emitters;
         public float3 Listener;
+        public float MaxDistance;
         public QueryParameters Query;
         [WriteOnly] public NativeArray<RaycastCommand> Commands;
 
@@ -30,7 +31,8 @@ namespace Klang.Acoustics
             {
                 float3 axis = default;
                 axis[i >> 1] = (i & 1) == 0 ? 1f : -1f;
-                Commands[i] = new RaycastCommand(Listener, axis, Query, KlangScanLayout.AxisDistance);
+                Commands[i] = new RaycastCommand(Listener, axis, Query,
+                    MaxDistance > 0f ? math.min(MaxDistance, KlangScanLayout.AxisDistance) : KlangScanLayout.AxisDistance);
                 return;
             }
 
