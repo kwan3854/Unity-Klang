@@ -80,6 +80,11 @@ pub struct Scratch {
 }
 
 impl Scratch {
+    #[cfg(test)]
+    pub(crate) fn window(&mut self) -> &mut Window {
+        &mut self.window
+    }
+
     pub fn new() -> Box<Self> {
         Box::new(Self {
             window: Window {

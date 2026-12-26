@@ -28,6 +28,8 @@ pub struct Delay {
     wow_depth: [f32; 2],
     wow_step: f32,
     wow_phase: f32,
+    /// Share of the crossed (ping-pong) feedback path.
+    cross: [f32; 2],
     low: SvfCoefficients,
     high: SvfCoefficients,
     filters: [StereoSvf; 2],
@@ -50,6 +52,7 @@ impl Delay {
             wow_depth: [0.0; 2],
             wow_step: 0.0,
             wow_phase: 0.0,
+            cross: [0.0; 2],
             low: SvfCoefficients::THROUGH,
             high: SvfCoefficients::THROUGH,
             filters: [StereoSvf::default(); 2],
@@ -86,7 +89,12 @@ impl Delay {
         }
         self.feedback[1] = limit(value(KLANG_DELAY_P_FEEDBACK), 0.0, 0.98);
         self.drive[1] = db_to_gain(limit(value(KLANG_DELAY_P_DRIVE_DB), 0.0, 48.0));
-        self.wow_depth[1] = limit(value(KLANG_DELAY_P_WOW_DEPTH_MS), 0.0, 10.0) * 0.001 * fs;
+        self.cross[1] = f32::from(mode == KLANG_DELAY_MODE_PING_PONG);
+        self.wow_depth[1] = if mode == KLANG_DELAY_MODE_TAPE {
+            limit(value(KLANG_DELAY_P_WOW_DEPTH_MS), 0.0, 10.0) * 0.001 * fs
+        } else {
+            0.0
+        };
         self.wow_step = limit(value(KLANG_DELAY_P_WOW_RATE_HZ), 0.0, 20.0) / fs;
         let q = FRAC_1_SQRT_2;
         let filter =
@@ -99,6 +107,7 @@ impl Delay {
             self.feedback[0] = self.feedback[1];
             self.drive[0] = self.drive[1];
             self.wow_depth[0] = self.wow_depth[1];
+            self.cross[0] = self.cross[1];
             self.filters = [StereoSvf::new(self.high), StereoSvf::new(self.low)];
         }
     }
@@ -112,7 +121,6 @@ impl Delay {
 
     pub fn process(&mut self, wet: f32, audio: &mut Stereo) {
         let tape = self.mode == KLANG_DELAY_MODE_TAPE;
-        let ping_pong = self.mode == KLANG_DELAY_MODE_PING_PONG;
         if !tape && self.blend >= 1.0 && self.time != self.wanted {
             self.old_time = self.time;
             self.time = self.wanted;
@@ -126,17 +134,16 @@ impl Delay {
         let [left, right] = audio;
         for (index, (l, r)) in left.iter_mut().zip(right).enumerate() {
             let t = (index + 1) as f32 * (1.0 / QUANTUM as f32);
-            let mut wow = 0.0;
             if tape {
                 for (time, wanted) in self.time.iter_mut().zip(self.wanted) {
                     // At most one sample per sample: a long way goes an octave up or stands still
                     // instead of scrubbing at many times the speed.
                     *time += limit((wanted - *time) * glide, -1.0, 1.0);
                 }
-                self.wow_phase += self.wow_step;
-                self.wow_phase -= self.wow_phase.floor();
-                wow = (0.5 + 0.5 * parabolic_sine(self.wow_phase)) * ramp(self.wow_depth, t);
             }
+            self.wow_phase += self.wow_step;
+            self.wow_phase -= self.wow_phase.floor();
+            let wow = (0.5 + 0.5 * parabolic_sine(self.wow_phase)) * ramp(self.wow_depth, t);
             let mut heard = [0f32; 2];
             for ch in 0..2 {
                 // The read happens before this sample's push, so tap(d - 1) is d samples old.
@@ -157,14 +164,12 @@ impl Delay {
             let feedback = ramp(self.feedback, t);
             let back = back.map(|x| soft_clip(x * drive) / drive * feedback + ANTI_DENORMAL);
             let dry = [*l, *r];
-            let fed = if ping_pong {
-                // The input enters on the left and the echoes cross over.
-                [0.5 * (dry[0] + dry[1]) + back[1], back[0]]
-            } else {
-                [dry[0] + back[0], dry[1] + back[1]]
-            };
+            // In ping-pong the input enters on the left and the echoes cross over.
+            let cross = ramp(self.cross, t);
+            let straight = [dry[0] + back[0], dry[1] + back[1]];
+            let crossed = [0.5 * (dry[0] + dry[1]) + back[1], back[0]];
             for ch in 0..2 {
-                self.lines[ch].push(fed[ch]);
+                self.lines[ch].push(straight[ch] + (crossed[ch] - straight[ch]) * cross);
             }
             let mix = from_wet + (wet - from_wet) * t;
             *l = dry[0] + (heard[0] - dry[0]) * mix;
@@ -173,7 +178,12 @@ impl Delay {
         let [high, low] = &mut self.filters;
         high.settle(self.high);
         low.settle(self.low);
-        for pair in [&mut self.feedback, &mut self.drive, &mut self.wow_depth] {
+        for pair in [
+            &mut self.feedback,
+            &mut self.drive,
+            &mut self.wow_depth,
+            &mut self.cross,
+        ] {
             pair[0] = pair[1];
         }
     }

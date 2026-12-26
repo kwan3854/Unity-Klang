@@ -222,47 +222,52 @@ fn impulse(seconds: f64) -> [Vec<f32>; 2] {
     both(x)
 }
 
+fn check_decay(rt60: f32, size: f32, hf_ratio: f32) {
+    let p = params(
+        KLANG_DSP_REVERB,
+        &[
+            (KLANG_REVERB_P_RT60_S, rt60),
+            (KLANG_REVERB_P_ROOM_SIZE, size),
+            (KLANG_REVERB_P_HF_RATIO, hf_ratio),
+            (KLANG_REVERB_P_EARLY_GAIN, 0.0),
+            (KLANG_REVERB_P_LOW_CUT_HZ, 20.0),
+        ],
+    );
+    let mut reverb = Reverb::new(SR, 7);
+    let out = run(&impulse(f64::from(rt60) * 1.2 + 0.5), |block| {
+        reverb.configure(&p, None);
+        reverb.process(1.0, block);
+    });
+    for (hz, target) in [(250.0, rt60), (5000.0, rt60 * hf_ratio)] {
+        if target < 0.2 {
+            continue;
+        }
+        let measured = out.each_ref().map(|x| t30(x, hz));
+        let measured = 0.5 * (measured[0] + measured[1]);
+        let error = measured / f64::from(target) - 1.0;
+        println!(
+            "RT60 {rt60} s, size {size}, {hz} Hz: {measured:.3} s ({:+.1} %)",
+            error * 100.0
+        );
+        assert!(
+            error.abs() < 0.10,
+            "{hz} Hz: {measured} s instead of {target}"
+        );
+    }
+}
+
 #[test]
 fn reverb_decays_in_the_requested_time() {
-    for rt60 in [0.3f32, 0.7, 1.5, 4.0, 12.0] {
-        for (size, hf_ratio) in [(1.0, 0.5), (0.5, 0.8), (1.6, 0.35)] {
-            // A line longer than the decay cannot resolve it.
-            if rt60 < 0.5 && size > 1.0 {
-                continue;
-            }
-            let p = params(
-                KLANG_DSP_REVERB,
-                &[
-                    (KLANG_REVERB_P_RT60_S, rt60),
-                    (KLANG_REVERB_P_ROOM_SIZE, size),
-                    (KLANG_REVERB_P_HF_RATIO, hf_ratio),
-                    (KLANG_REVERB_P_EARLY_GAIN, 0.0),
-                    (KLANG_REVERB_P_LOW_CUT_HZ, 20.0),
-                ],
-            );
-            let mut reverb = Reverb::new(SR, 7);
-            let out = run(&impulse(f64::from(rt60) * 1.2 + 0.5), |block| {
-                reverb.configure(&p, None);
-                reverb.process(1.0, block);
-            });
-            for (hz, target) in [(250.0, rt60), (5000.0, rt60 * hf_ratio)] {
-                if target < 0.2 {
-                    continue;
+    std::thread::scope(|scope| {
+        for rt60 in [0.3f32, 0.7, 1.5, 4.0, 12.0] {
+            for (size, hf_ratio) in [(1.0, 0.5), (0.5, 0.8), (1.6, 0.35)] {
+                // A line longer than the decay cannot resolve it.
+                if rt60 >= 0.5 || size <= 1.0 {
+                    scope.spawn(move || check_decay(rt60, size, hf_ratio));
                 }
-                let measured = out.each_ref().map(|x| t30(x, hz));
-                let measured = 0.5 * (measured[0] + measured[1]);
-                let error = measured / f64::from(target) - 1.0;
-                println!(
-                    "RT60 {rt60} s, size {size}, {hz} Hz: {measured:.3} s ({:+.1} %)",
-                    error * 100.0
-                );
-                assert!(
-                    error.abs() < 0.10,
-                    "{hz} Hz: {measured} s instead of {target}"
-                );
             }
         }
-    }
+    });
 }
 
 #[test]

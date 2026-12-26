@@ -15,10 +15,14 @@ pub mod dsp;
 pub mod dynamics;
 pub mod engine;
 pub mod eq;
+pub mod graph;
+pub mod mixer;
 pub mod music;
 pub mod resample;
 pub mod reverb;
 pub mod rt;
+pub mod snapshots;
+pub mod stream;
 pub mod sync;
 
 #[cfg(test)]
