@@ -29,7 +29,7 @@ namespace Klang.Editor.Studio
             var findings = new List<StudioFinding>();
             foreach (Type type in TypeCache.GetTypesDerivedFrom<MonoBehaviour>())
             {
-                string assembly = type.Assembly.GetName().Name;
+                string assembly = type.Assembly.GetName().Name ?? "";
                 if (type.IsAbstract || assembly.StartsWith("Unity", StringComparison.Ordinal) || type.Assembly == typeof(IKlangEngine).Assembly) continue;
                 if (type.GetMethod(FilterCallback, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) == null) continue;
                 findings.Add(new StudioFinding(true, type.Name + " uses " + FilterCallback + ": GC can interrupt sound",

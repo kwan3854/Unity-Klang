@@ -59,7 +59,7 @@ namespace Klang.Editor.Studio
         {
             if (_disposed) return KlangError.EngineNotRunning;
             if (!request.Event.IsValid) return KlangError.InvalidId;
-            if (!_events.TryGetValue(request.Event.Value, out KlangEventSO asset) || asset == null) return KlangError.UnknownEvent;
+            if (!_events.TryGetValue(request.Event.Value, out KlangEventSO? asset) || asset == null) return KlangError.UnknownEvent;
             return Play(asset, request, asset.rootId);
         }
 
@@ -186,7 +186,7 @@ namespace Klang.Editor.Studio
         {
             int count = node.children.Count;
             var key = (asset.Id.Value, node.id);
-            if (!_history.TryGetValue(key, out List<int> recent)) _history[key] = recent = new List<int>();
+            if (!_history.TryGetValue(key, out List<int>? recent)) _history[key] = recent = new List<int>();
             while (recent.Count > Mathf.Min(node.avoidRepeats, count - 1)) recent.RemoveAt(0);
             float total = 0f;
             for (int i = 0; i < count; i++) if (!recent.Contains(i)) total += Weight(i);

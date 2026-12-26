@@ -157,10 +157,10 @@ namespace Klang.Tests
         public StudioCamera(int width, int height, float scale, bool dark)
         {
             _width = width; _height = height; _scale = scale;
-            Type panel = typeof(VisualElement).Assembly.GetType("UnityEngine.UIElements.Panel"), utility = typeof(EditorWindow).Assembly.GetType("UnityEditor.UIElements.UIElementsEditorUtility");
+            Type panel = typeof(VisualElement).Assembly.GetType("UnityEngine.UIElements.Panel")!, utility = typeof(EditorWindow).Assembly.GetType("UnityEditor.UIElements.UIElementsEditorUtility")!;
             _owner = ScriptableObject.CreateInstance<Owner>();
             _panel = Call(null, panel, "CreateEditorPanel", _owner)!;
-            Root = (VisualElement)Property(_panel.GetType(), "visualTree")!.GetValue(_panel);
+            Root = (VisualElement)Property(_panel.GetType(), "visualTree")!.GetValue(_panel)!;
             Call(null, utility, "AddDefaultEditorStyleSheets", Root);
             Root.styleSheets.Clear();
             Root.styleSheets.Add((StyleSheet)Call(null, utility, dark ? "GetCommonDarkStyleSheet" : "GetCommonLightStyleSheet")!);
@@ -1332,7 +1332,7 @@ namespace Klang.Tests
                 {
                     engine.RenderBlock(block, 0);
                     Assert.That(engine.TryReadPosition(out KlangMusicPosition position), Is.True);
-                    string name = track.segments.Find(s => KlangId.From(s.name) == position.Segment).name;
+                    string name = track.segments.Find(s => KlangId.From(s.name) == position.Segment)!.name;
                     if (heard.Count == 0 || heard[heard.Count - 1] != name) heard.Add(name);
                     if (name == "Bridge") Assert.That(engine.Music.PendingSegment, Is.EqualTo("Boss"), "the target stays announced");
                 }

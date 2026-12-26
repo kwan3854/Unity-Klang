@@ -14,12 +14,12 @@ namespace Klang.Components
 
         internal static bool Finite(Vector3 v) => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
 
-        internal static int BodyId(Transform target)
+        internal static ulong BodyId(Transform target)
         {
             var body = target.GetComponentInParent<Rigidbody>();
-            if (body) return body.GetInstanceID();
+            if (body) return KlangObjectId.Of(body);
             var collider = target.GetComponentInParent<Collider>();
-            return collider ? collider.GetInstanceID() : 0;
+            return collider ? KlangObjectId.Of(collider) : 0UL;
         }
     }
 

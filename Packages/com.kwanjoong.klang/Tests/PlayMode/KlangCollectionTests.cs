@@ -7,7 +7,6 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Debug = UnityEngine.Debug;
-using Object = UnityEngine.Object;
 
 namespace Klang.Tests
 {
@@ -47,7 +46,7 @@ namespace Klang.Tests
         public void TearDown()
         {
             _ballast = null;
-            foreach (KlangStage stage in Object.FindObjectsByType<KlangStage>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Object.DestroyImmediate(stage.gameObject);
+            KlangStage.DestroyAll();
             _engine?.Dispose();
             _engine = null;
             _content?.Destroy();

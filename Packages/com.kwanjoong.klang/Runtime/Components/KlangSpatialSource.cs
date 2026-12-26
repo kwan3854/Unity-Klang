@@ -19,7 +19,7 @@ namespace Klang.Components
         private IKlangEngine? _injected;
         protected IKlangEngine? Engine => _injected ?? KlangComponentServices.Current;
         internal IKlangEngine? Owner { get; private set; }
-        internal int BodyId { get; private set; }
+        internal ulong BodyId { get; private set; }
         internal uint LastScan;
         internal double LastUpdate;
         internal KlangObstruction Filter;

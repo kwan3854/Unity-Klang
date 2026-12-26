@@ -46,7 +46,7 @@ namespace Klang.Editor.Studio
             foreach (KlangSnapshotSO asset in StudioAssets.FindAll<KlangSnapshotSO>())
             {
                 var entry = new Entry { Asset = asset };
-                if (weights.TryGetValue(asset, out Entry old)) { entry.Shown = old.Shown; entry.Target = old.Target; entry.Speed = old.Speed; }
+                if (weights.TryGetValue(asset, out Entry? old)) { entry.Shown = old.Shown; entry.Target = old.Target; entry.Speed = old.Speed; }
                 string title = StudioAssets.Title(asset);
                 int slash = title.LastIndexOf('/');
                 entry.Weight = new ValueBar("", 0f, 1f, 0f, Units.Percent, compact: true) { tooltip = "Drag to set the weight by hand", name = "weight" };

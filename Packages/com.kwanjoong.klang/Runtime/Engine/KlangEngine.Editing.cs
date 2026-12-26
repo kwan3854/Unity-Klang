@@ -41,7 +41,7 @@ namespace Klang
             UploadPatches();
             Bind(data);
             _clips.Pump(_api, _engine, _config.highQualityResampling);
-            if (_events.TryGetValue(data.Id.Value, out KlangEventData old))
+            if (_events.TryGetValue(data.Id.Value, out KlangEventData? old))
             {
                 bool same = old.SameShape(data);
                 if (same) (data.Active, data.FirstInstance, data.LastInstance, data.LastPlay) = (old.Active, old.FirstInstance, old.LastInstance, old.LastPlay);

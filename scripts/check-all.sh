@@ -132,14 +132,31 @@ run_unity_tests() {
   local output="$PWD/$project/Logs/$1.xml"
   mkdir -p "$project/Logs"
   rm -f "$output"
-  unity test "$PWD/$project" --mode "$1" --output "$output" --timeout 600 -- -nographics
+  # With a graphics device, so that the window tests run too. On a machine without one:
+  # KLANG_UNITY_ARGS=-nographics
+  local extra=()
+  if [[ -n "${KLANG_UNITY_ARGS:-}" ]]; then read -ra extra <<< "$KLANG_UNITY_ARGS"; fi
+  unity test "$PWD/$project" --mode "$1" --output "$output" --timeout 900 ${extra[@]+-- "${extra[@]}"}
   "${PYTHON:-python3}" - "$output" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 result = ET.parse(sys.argv[1]).getroot()
-if result.get("result") != "Passed" or int(result.get("passed", "0")) == 0:
-    sys.exit(f"No passing Unity suite in {sys.argv[1]}")
+# Unity calls the whole run "Skipped" as soon as one test ignores itself, so count the cases.
+cases = list(result.iter("test-case"))
+passed = sum(case.get("result") == "Passed" for case in cases)
+failed = [case for case in cases if case.get("result") not in ("Passed", "Skipped")]
+skipped = [case for case in cases if case.get("result") == "Skipped"]
+reasons = {case.get("fullname"): (case.findtext("reason/message") or "").strip() for case in skipped}
+for name, reason in reasons.items():
+    print(f"Skipped {name}: {reason}")
+if failed or passed == 0:
+    sys.exit(f"{len(failed)} of {len(cases)} tests failed in {sys.argv[1]}: " + ", ".join(c.get("fullname") for c in failed))
+# A gate that could not load the engine has not been run.
+silent = [name for name, reason in reasons.items() if "audioplugin_klang" in reason]
+if silent:
+    sys.exit(f"{len(silent)} tests skipped because the native library is missing: " + ", ".join(silent))
+print(f"{passed} passed, {len(skipped)} skipped, 0 failed")
 PY
 }
 if $edit; then run_unity_tests EditMode; fi

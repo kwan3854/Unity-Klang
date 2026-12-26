@@ -11,7 +11,7 @@ namespace Klang.Acoustics
         public KlangMaterialKind Material;
         public KlangSurfaceModifier Modifier;
         public float Wetness, Absorption1k, Absorption4k, Loss1k, Loss4k, Scattering, ReferenceMass;
-        internal int BodyId;
+        internal ulong BodyId;
 
         private AcousticSurfaceData(KlangMaterialKind kind, float low, float high, float tl, float th, float scatter, float mass)
         {

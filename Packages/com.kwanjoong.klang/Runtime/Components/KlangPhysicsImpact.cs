@@ -27,7 +27,7 @@ namespace Klang.Components
 
         private struct Scrape
         {
-            internal int Own, Other;
+            internal ulong Own, Other;
             internal KlangHandle Handle;
             internal IKlangEngine? Owner;
             internal float Quiet, Speed, Force;
@@ -49,7 +49,7 @@ namespace Klang.Components
             if (!isActiveAndEnabled || drivenByFootstep) return false;
             if (!other.TryGetComponent(out KlangPhysicsImpact peer) && other.attachedRigidbody)
                 other.attachedRigidbody.TryGetComponent(out peer);
-            return !peer || !peer.isActiveAndEnabled || (!peer.drivenByFootstep && GetInstanceID() < peer.GetInstanceID());
+            return !peer || !peer.isActiveAndEnabled || (!peer.drivenByFootstep && KlangObjectId.Of(this) < KlangObjectId.Of(peer));
         }
 
         // The lower ID decides who dispatches. A static support or a worn helmet remains the
@@ -127,7 +127,7 @@ namespace Klang.Components
             var engine = Engine;
             var service = _foley ?? engine as IKlangFoley;
             if (service == null || engine == null) return KlangError.EngineNotRunning;
-            int a = own.GetInstanceID(), b = other.GetInstanceID();
+            ulong a = KlangObjectId.Of(own), b = KlangObjectId.Of(other);
             int index = Find(a, b, out int free);
             if (index < 0)
             {
@@ -151,7 +151,7 @@ namespace Klang.Components
             return result;
         }
 
-        private int Find(int a, int b, out int free)
+        private int Find(ulong a, ulong b, out int free)
         {
             free = -1;
             for (int i = 0; i < _contacts.Length; i++)
@@ -173,7 +173,7 @@ namespace Klang.Components
         public void Separate(Collider own, Collider other)
         {
             if (!own || !other) return;
-            int slot = Find(own.GetInstanceID(), other.GetInstanceID(), out _);
+            int slot = Find(KlangObjectId.Of(own), KlangObjectId.Of(other), out _);
             if (slot >= 0) End(ref _contacts[slot]);
         }
 
@@ -182,7 +182,7 @@ namespace Klang.Components
 #if UNITY_6000_3_OR_NEWER
             Separate(collision.thisCollider, collision.collider);
 #else
-            int other = collision.collider.GetInstanceID();
+            ulong other = KlangObjectId.Of(collision.collider);
             for (int i = 0; i < _contacts.Length; i++)
                 if (_contacts[i].Other == other) End(ref _contacts[i]);
 #endif

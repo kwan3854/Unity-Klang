@@ -5,6 +5,8 @@ using System.Threading;
 using UnityEngine.LowLevel;
 using UnityEngine.Profiling;
 
+#pragma warning disable CS0618 // Unity 7 prefers ProfilerRecorder, which has no count of samples for a stretch of code
+
 namespace Klang.Tests
 {
     /// <summary>

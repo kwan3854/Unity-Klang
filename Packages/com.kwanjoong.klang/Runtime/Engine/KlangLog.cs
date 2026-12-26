@@ -10,9 +10,14 @@ namespace Klang
     /// </summary>
     internal static class KlangLog
     {
+#if UNITY_6000_7_OR_NEWER
+        private const string Development = "UNITY_ENABLE_CHECKS"; // Unity 7 has no DEVELOPMENT_BUILD any more
+#else
+        private const string Development = "DEVELOPMENT_BUILD";
+#endif
         private static readonly long[] LastLogged = new long[128];
 
-        [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+        [Conditional("UNITY_EDITOR"), Conditional(Development)]
         internal static void Failure(KlangError error, string call)
         {
             // Everyday outcomes of a busy scene.
@@ -24,7 +29,7 @@ namespace Klang
             Debug.LogWarning("Klang: " + call + " returned " + error + ".");
         }
 
-        [Conditional("UNITY_EDITOR"), Conditional("DEVELOPMENT_BUILD")]
+        [Conditional("UNITY_EDITOR"), Conditional(Development)]
         internal static void Content(string message, UnityEngine.Object? context = null) => Debug.LogWarning("Klang: " + message, context);
     }
 }

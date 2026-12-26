@@ -61,7 +61,7 @@ namespace Klang.Editor.Studio
 
         public void Scan(IReadOnlyList<(string Label, Vector3 Position)> voices)
         {
-            AudioListener? ears = UnityEngine.Object.FindFirstObjectByType<AudioListener>();
+            AudioListener? ears = UnityEngine.Object.FindAnyObjectByType<AudioListener>();
             Vector3 listener = ears != null ? ears.transform.position : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.position : Vector3.zero;
             _emitters.Clear();
             foreach ((string label, Vector3 position) in voices) if (_emitters.Count < AcousticProbe.MaxEmitters) _emitters.Add((label, position, null));

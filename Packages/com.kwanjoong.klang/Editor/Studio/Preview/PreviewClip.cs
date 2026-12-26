@@ -28,7 +28,7 @@ namespace Klang.Editor.Studio
 
         public static PreviewClip Of(AudioClip clip)
         {
-            if (Cache.TryGetValue(clip, out PreviewClip cached) && cached.IsCurrent(clip)) return cached;
+            if (Cache.TryGetValue(clip, out PreviewClip? cached) && cached.IsCurrent(clip)) return cached;
             return Cache[clip] = Decode(clip);
         }
 

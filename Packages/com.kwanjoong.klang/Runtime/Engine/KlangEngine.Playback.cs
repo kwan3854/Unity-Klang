@@ -25,7 +25,7 @@ namespace Klang
             if (!request.Event.IsValid) return KlangError.InvalidId;
             if (!KlangMath.IsFinite(request.Position) || !KlangMath.IsFinite(request.Velocity) || !float.IsFinite(request.GainDb) || !float.IsFinite(request.PitchSemitones)) return KlangError.NotFinite;
             if ((uint)request.Quantize > (uint)KlangQuantize.NextMarker) return KlangError.InvalidArgument;
-            if (!_events.TryGetValue(request.Event.Value, out KlangEventData data)) return _events.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent;
+            if (!_events.TryGetValue(request.Event.Value, out KlangEventData? data)) return _events.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent;
             if (data.Root < 0) return KlangError.AssetNotBaked;
             double now = _clock / (double)_sampleRate;
             if (data.Cooldown > 0f && now - data.LastPlay < data.Cooldown && (request.Flags & (KlangPlayFlags.IgnoreCooldown | KlangPlayFlags.Preview)) == 0) return KlangError.CooldownActive;

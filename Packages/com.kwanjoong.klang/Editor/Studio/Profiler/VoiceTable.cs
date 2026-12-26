@@ -85,7 +85,12 @@ namespace Klang.Editor.Studio
         {
             GameObject? best = null;
             float closest = radius * radius;
-            foreach (Transform t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+#if UNITY_6000_7_OR_NEWER
+            Transform[] all = UnityEngine.Object.FindObjectsByType<Transform>();
+#else
+            Transform[] all = UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None);
+#endif
+            foreach (Transform t in all)
             {
                 float d = (t.position - position).sqrMagnitude;
                 // Of two objects at the same place the deeper one is the emitter, the other its parent.

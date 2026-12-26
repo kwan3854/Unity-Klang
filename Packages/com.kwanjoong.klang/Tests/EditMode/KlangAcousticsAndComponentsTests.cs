@@ -460,7 +460,7 @@ namespace Klang.Tests
             Parity(scanner.Rays[6].Loss1k, 20);
             Parity(scanner.Obstructions[0].Occlusion, .28936648f);
             Assert.IsFalse(scanner.Rays[7].Blocked);
-            Assert.AreEqual(wall.GetInstanceID(), scanner.Rays[6].ColliderId);
+            Assert.AreEqual(KlangObjectId.Of(wall), scanner.Rays[6].ColliderId);
             Assert.AreEqual(6, scanner.EmitterTaps(0).Length);
             scanner.Tick(Origin, Vector3.right, 5);
             emitter.Stop();

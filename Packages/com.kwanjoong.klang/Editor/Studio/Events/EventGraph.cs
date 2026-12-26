@@ -105,7 +105,7 @@ namespace Klang.Editor.Studio
         /// <summary>Adds a node under a parent. Without a graph it becomes the root; under a leaf it becomes its sibling.</summary>
         public static KlangNode Add(KlangEventSO asset, int parentId, Type type, Action<KlangNode>? setup = null)
         {
-            var node = (KlangNode)Activator.CreateInstance(type);
+            var node = (KlangNode)Activator.CreateInstance(type)!;
             Edit(asset, "Add " + KindName(type), () =>
             {
                 node.id = NextId(asset);

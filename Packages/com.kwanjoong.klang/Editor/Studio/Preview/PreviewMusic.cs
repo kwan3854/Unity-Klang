@@ -77,7 +77,7 @@ namespace Klang.Editor.Studio
 
         public KlangResult<KlangHandle> Play(KlangId track, KlangQuantize at, ushort token)
         {
-            if (!_tracks.TryGetValue(track.Value, out KlangMusicTrackSO asset) || asset == null) return KlangError.UnknownEvent;
+            if (!_tracks.TryGetValue(track.Value, out KlangMusicTrackSO? asset) || asset == null) return KlangError.UnknownEvent;
             if (asset.segments.Count == 0) return KlangError.AssetNotBaked;
             if (!IsPlaying || at == KlangQuantize.Immediate) { _decks.Clear(); _pending = null; _track = asset; Enter(asset.segments[0], 0f, 0.0); }
             else { _pending = new Pending { Segment = asset.segments[0], At = Line(at), Fade = 0.02f }; _track = asset; }
@@ -242,7 +242,7 @@ namespace Klang.Editor.Studio
 
         // One lookup per sample would be too slow through the shared cache, so the last clips are kept here.
         private readonly Dictionary<AudioClip, PreviewClip> _decoded = new Dictionary<AudioClip, PreviewClip>();
-        private PreviewClip Decoded(AudioClip clip) => _decoded.TryGetValue(clip, out PreviewClip found) ? found : _decoded[clip] = PreviewClip.Of(clip);
+        private PreviewClip Decoded(AudioClip clip) => _decoded.TryGetValue(clip, out PreviewClip? found) ? found : _decoded[clip] = PreviewClip.Of(clip);
 
         private float Click(Deck deck)
         {

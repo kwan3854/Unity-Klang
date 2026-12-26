@@ -26,7 +26,7 @@ namespace Klang.Acoustics
         private readonly KlangObstruction[] _paths = new KlangObstruction[MaxSources];
         private IKlangEngine? _engine;
         private Transform? _lastHead;
-        private int _headBodyId;
+        private ulong _headBodyId;
         private int _next;
         private uint _sequence;
         private double _due, _published;
@@ -92,7 +92,7 @@ namespace Klang.Acoustics
         }
 
         /// <summary>Nonblocking scan pump. When both batches are busy the previous snapshot remains valid.</summary>
-        public bool Tick(Vector3 position, Vector3 right, double time, int listenerId = 0)
+        public bool Tick(Vector3 position, Vector3 right, double time, ulong listenerId = 0UL)
         {
             using var scope = Marker.Auto();
             if (_batches[0] == null || !double.IsFinite(time)) return false;

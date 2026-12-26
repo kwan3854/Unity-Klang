@@ -33,7 +33,7 @@ namespace Klang
         public KlangResult<KlangHandle> PlayTrack(KlangId track, KlangQuantize at = KlangQuantize.Immediate)
         {
             if (_engine == 0UL) return Refused(KlangError.EngineNotRunning, "PlayTrack");
-            if (!_tracks.TryGetValue(track.Value, out KlangMusicData music)) return Refused(_tracks.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent, "PlayTrack");
+            if (!_tracks.TryGetValue(track.Value, out KlangMusicData? music)) return Refused(_tracks.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent, "PlayTrack");
             int index = Allocate(KlangInstanceKind.Track);
             if (index < 0) return Refused(KlangError.CapacityExceeded, "PlayTrack");
             KlangError error = SendTransition(music, 0, at, _music != null ? DefaultMusicFade : 0f, false);

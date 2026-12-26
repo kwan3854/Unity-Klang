@@ -156,7 +156,7 @@ namespace Klang.Editor.Studio
         {
             asset = null;
             PhysicsMaterial? physics = collider.sharedMaterial;
-            if (physics != null && _byPhysicsMaterial.TryGetValue(physics, out KlangAcousticMaterialSO found)) asset = found;
+            if (physics != null && _byPhysicsMaterial.TryGetValue(physics, out KlangAcousticMaterialSO? found)) asset = found;
             asset ??= _byLayer[collider.gameObject.layer];
             return asset != null ? asset.material : KlangMaterialKind.StoneConcrete;
         }

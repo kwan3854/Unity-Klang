@@ -50,7 +50,7 @@ namespace Klang.Editor.Studio
             {
                 if (!_running) { if (_engine.IsAudible || _engine.HasWork) Start(); return; }
                 if (!_engine.IsAudible && !_engine.HasWork) { Stop(); return; }
-                if (!(bool)IsPlaying!.Invoke(null, null)) { _running = false; return; } // Another tool took the preview channel.
+                if (!(bool)IsPlaying!.Invoke(null, null)!) { _running = false; return; } // Another tool took the preview channel.
                 Fill();
             }
             catch (TargetInvocationException e)
@@ -83,7 +83,7 @@ namespace Klang.Editor.Studio
 
         private void Fill()
         {
-            int play = (int)PositionOf!.Invoke(null, null), ahead = (_write - play + RingFrames) % RingFrames;
+            int play = (int)PositionOf!.Invoke(null, null)!, ahead = (_write - play + RingFrames) % RingFrames;
             if (ahead > RingFrames / 2)
             {
                 // The Editor stalled for longer than the lead, and the device has been playing silence.
@@ -112,7 +112,7 @@ namespace Klang.Editor.Studio
 
         private void Stop()
         {
-            if (_running && IsPlaying != null && (bool)IsPlaying.Invoke(null, null)) StopClips!.Invoke(null, null);
+            if (_running && IsPlaying != null && (bool)IsPlaying.Invoke(null, null)!) StopClips!.Invoke(null, null);
             _running = false;
         }
 

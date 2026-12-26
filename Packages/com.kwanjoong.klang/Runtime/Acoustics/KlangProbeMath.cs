@@ -9,7 +9,9 @@ namespace Klang.Acoustics
     public struct KlangScanRay
     {
         public Vector3 Origin, End, HitPoint, Normal;
-        public int ColliderId, HitCount;
+        /// <summary>The nearest collider: its EntityId, or its instance id before Unity 6000.3, as a number. 0: nothing was hit.</summary>
+        public ulong ColliderId;
+        public int HitCount;
         public float Distance, Absorption1k, Absorption4k, Scattering, Loss1k, Loss4k;
         public bool Blocked => ColliderId != 0;
         public float Occlusion => 1f - math.pow(10f, -.05f * Loss1k);

@@ -26,7 +26,7 @@ namespace Klang.Tests
         [TearDown]
         public void TearDown()
         {
-            foreach (KlangStage stage in Object.FindObjectsByType<KlangStage>(FindObjectsInactive.Include, FindObjectsSortMode.None)) Object.DestroyImmediate(stage.gameObject);
+            KlangStage.DestroyAll();
             _engine?.Dispose();
             _engine = null;
             _content?.Destroy();

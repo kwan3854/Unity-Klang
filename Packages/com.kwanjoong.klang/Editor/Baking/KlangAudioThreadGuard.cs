@@ -185,7 +185,11 @@ namespace Klang.Editor.Baking
         {
             path = "";
             if (type.Assembly.IsDynamic) return false;
+#if UNITY_6000_7_OR_NEWER
+            string location = type.Assembly.GetLoadedAssemblyPath() ?? ""; // Location is empty there
+#else
             string location = type.Assembly.Location;
+#endif
             if (location.Length == 0 || !dlls.Contains(Path.GetFullPath(location))) return false;
             path = FileUtil.GetLogicalPath(location).Replace('\\', '/');
             string project = Path.GetFullPath(".").Replace('\\', '/') + "/";

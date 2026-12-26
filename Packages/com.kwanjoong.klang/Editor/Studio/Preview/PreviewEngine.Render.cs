@@ -227,7 +227,7 @@ namespace Klang.Editor.Studio
 
         public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = 0.5f)
         {
-            if (!_snapshots.TryGetValue(snapshot.Value, out KlangSnapshotSO asset) || asset == null) return KlangError.UnknownSnapshot;
+            if (!_snapshots.TryGetValue(snapshot.Value, out KlangSnapshotSO? asset) || asset == null) return KlangError.UnknownSnapshot;
             int index = _blends.FindIndex(b => b.Asset == asset);
             SnapshotBlend blend = index >= 0 ? _blends[index] : new SnapshotBlend { Asset = asset };
             blend.Target = Mathf.Clamp01(weight);

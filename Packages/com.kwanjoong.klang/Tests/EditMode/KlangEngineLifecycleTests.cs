@@ -401,7 +401,7 @@ namespace Klang.Tests
             KlangEngine preview = KlangEngine.Create(config).Value;
             _engines.Add(preview);
             Assert.That(KlangRuntimeHost.Engine, Is.SameAs(preview));
-            Assert.That(Object.FindObjectsByType<KlangOutputDriver>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length + Resources.FindObjectsOfTypeAll<KlangOutputDriver>().Length, Is.GreaterThan(0));
+            Assert.That(Resources.FindObjectsOfTypeAll<KlangOutputDriver>().Length, Is.GreaterThan(0));
             config.preview = false;
             KlangEngine game = KlangEngine.Create(config).Value;
             _engines.Add(game);

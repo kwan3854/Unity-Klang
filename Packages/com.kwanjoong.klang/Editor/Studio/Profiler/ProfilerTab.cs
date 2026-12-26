@@ -86,7 +86,7 @@ namespace Klang.Editor.Studio
             foreach (KlangMaterialMatrixSO asset in StudioAssets.FindAll<KlangMaterialMatrixSO>()) if (asset.Id.IsValid) _names[asset.Id.Value] = asset.Key + " (impact)";
         }
 
-        private string NameOf(KlangId id) => !id.IsValid ? "Impact" : _names.TryGetValue(id.Value, out string name) ? name : id.ToString();
+        private string NameOf(KlangId id) => !id.IsValid ? "Impact" : _names.TryGetValue(id.Value, out string? name) ? name : id.ToString();
 
         /// <summary>Space plays the open event, or a strike when none is open.</summary>
         public override bool Audition()

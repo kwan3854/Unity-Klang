@@ -13,10 +13,11 @@ namespace Klang.Acoustics
     internal sealed class KlangScanBatch : IDisposable
     {
         private NativeArray<float3> _positions;
-        private NativeArray<int> _bodies, _missing;
+        private NativeArray<ulong> _bodies;
+        private NativeArray<int> _missing;
         private NativeArray<RaycastCommand> _commands;
         private NativeArray<RaycastHit> _hits;
-        private NativeHashMap<int, AcousticSurfaceData> _materials;
+        private NativeHashMap<ulong, AcousticSurfaceData> _materials;
         private readonly AcousticSurfaceData[] _layers = new AcousticSurfaceData[32];
         private int _revision = -1;
         private KlangBankSO? _bank;
@@ -66,7 +67,7 @@ namespace Klang.Acoustics
                 for (int j = 0; j < asset.physicsMaterials.Count; j++)
                 {
                     var material = asset.physicsMaterials[j];
-                    if (material && _materials.Count < _materials.Capacity) _materials[material.GetInstanceID()] = data;
+                    if (material && _materials.Count < _materials.Capacity) _materials[KlangObjectId.Of(material)] = data;
                 }
                 for (int j = 0; j < 32; j++)
                     if ((asset.layers.value & (1 << j)) != 0) _layers[j] = data;
@@ -85,11 +86,11 @@ namespace Klang.Acoustics
                 var physical = collider.sharedMaterial;
                 AcousticSurfaceData data;
                 if (asset) data = AcousticSurfaceData.From(asset!);
-                else if (!physical || !_materials.TryGetValue(physical.GetInstanceID(), out data))
+                else if (!physical || !_materials.TryGetValue(KlangObjectId.Of(physical), out data))
                     data = _layers[collider.gameObject.layer];
                 var body = collider.attachedRigidbody;
-                data.BodyId = body ? body.GetInstanceID() : 0;
-                _materials.TryAdd(collider.GetInstanceID(), data);
+                data.BodyId = body ? KlangObjectId.Of(body) : 0UL;
+                _materials.TryAdd(KlangObjectId.Of(collider), data);
             }
         }
 
@@ -129,7 +130,7 @@ namespace Klang.Acoustics
         }
 
         internal void Schedule(KlangAcousticScanner scanner, IKlangEngine? engine, Vector3 listener, Vector3 right,
-            int listenerId, uint sequence, int budget)
+            ulong listenerId, uint sequence, int budget)
         {
             Sequence = sequence;
             if (_revision != KlangSurface.Revision || !ReferenceEquals(_bank, scanner.bank)) LoadMaterials(scanner.bank);

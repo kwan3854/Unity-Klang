@@ -66,6 +66,11 @@ namespace Klang.Tests
             return stage;
         }
 
+        internal static void DestroyAll()
+        {
+            foreach (KlangStage stage in Resources.FindObjectsOfTypeAll<KlangStage>()) DestroyImmediate(stage.gameObject);
+        }
+
         private GameObject Child(string label, Vector3 position)
         {
             var child = new GameObject(label);
