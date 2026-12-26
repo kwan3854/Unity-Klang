@@ -1,0 +1,23 @@
+[package]
+name = "klang-unity-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Unity Native Audio Plugin SDK bridge: renders Klang on Unity's native mixer thread"
+publish = false
+
+# Unity only scans native libraries whose file name starts with "audioplugin" (an optional "lib" is
+# ignored), so the library name is part of the contract. Do not rename it.
+[lib]
+name = "audioplugin_klang"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+# Standalone until Phase 2. When this crate joins native/Cargo.toml, delete this table and move
+# [profile.release] to the workspace root, where Cargo reads it.
+[workspace]
