@@ -3,6 +3,14 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod engine;
+#[cfg(test)]
+mod fuzz;
+#[cfg(test)]
+mod gates;
+mod processor;
+pub mod scene;
+
 use klang_core::dsp::{LoudnessMeter, TruePeakDetector, gain_to_db};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -127,39 +135,41 @@ pub struct BlockTimes {
     pub max: f64,
 }
 
+impl BlockTimes {
+    pub fn of(mut times: Vec<f64>) -> Self {
+        times.sort_by(f64::total_cmp);
+        let at = |q: f64| {
+            times
+                .get((times.len() as f64 * q) as usize)
+                .or(times.last())
+                .copied()
+                .unwrap_or(0.0)
+        };
+        Self {
+            p50: at(0.50),
+            p95: at(0.95),
+            p99: at(0.99),
+            max: at(1.0),
+        }
+    }
+}
+
 /// Times `blocks` calls of `render`.
 pub fn time_blocks(blocks: usize, mut render: impl FnMut()) -> BlockTimes {
-    let mut times: Vec<f64> = (0..blocks)
-        .map(|_| {
-            let start = Instant::now();
-            render();
-            start.elapsed().as_secs_f64() * 1e6
-        })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    let at = |q: f64| {
-        times
-            .get((times.len() as f64 * q) as usize)
-            .or(times.last())
-            .copied()
-            .unwrap_or(0.0)
-    };
-    BlockTimes {
-        p50: at(0.50),
-        p95: at(0.95),
-        p99: at(0.99),
-        max: at(1.0),
-    }
+    let times = (0..blocks).map(|_| {
+        let start = Instant::now();
+        render();
+        start.elapsed().as_secs_f64() * 1e6
+    });
+    BlockTimes::of(times.collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gates::turn;
     use klang_core::abi::*;
     use klang_ffi::*;
-
-    #[global_allocator]
-    static ALLOCATOR: CountingAllocator = CountingAllocator;
 
     struct Engine(KlangEngineHandle);
 
@@ -198,6 +208,7 @@ mod tests {
 
     #[test]
     fn render_never_allocates_in_ten_thousand_callbacks() {
+        let _turn = turn();
         let before = heap_operations();
         drop(std::hint::black_box(vec![0u8; 16]));
         assert_eq!(heap_operations() - before, 2, "the counter works");
@@ -238,6 +249,7 @@ mod tests {
 
     #[test]
     fn test_tone_is_calibrated_end_to_end() {
+        let _turn = turn();
         let engine = Engine::new(KLANG_ENGINE_FLAG_TEST_TONE);
         let mut audio = vec![0f32; 48_000 * 2 * 5];
         audio
@@ -293,6 +305,7 @@ mod tests {
     /// Prints the cost of the master stage; run with `--release -- --nocapture`.
     #[test]
     fn master_stage_block_time() {
+        let _turn = turn();
         let engine = Engine::new(KLANG_ENGINE_FLAG_TEST_TONE);
         let mut block = [0f32; 512];
         let times = time_blocks(4_000, || engine.render(&mut block));
