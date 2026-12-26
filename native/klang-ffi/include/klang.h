@@ -900,7 +900,7 @@ typedef struct KlangStreamingConfig { /* start from klang_streaming_config_defau
     uint32_t struct_size;
     uint32_t flags;         /* must be 0 */
     uint32_t max_streams;   /* 0..32 playing at once, default 16 */
-    uint32_t ring_frames;   /* power of two, 2^13..2^18, default 2^15 */
+    uint32_t ring_frames;   /* power of two, 2^13..2^18, default 2^14 */
     uint32_t refill_frames; /* 256..ring/4, default 4096 */
     float head_ms;          /* 50..1000 decoded start kept in memory, default 200 */
     uint32_t reserved[2];

@@ -155,7 +155,7 @@ pub fn streaming() -> KlangStreamingConfig {
     KlangStreamingConfig {
         struct_size: size_of::<KlangStreamingConfig>() as u32,
         max_streams: 16,
-        ring_frames: 1 << 15,
+        ring_frames: 1 << 14,
         refill_frames: 4096,
         head_ms: 200.0,
         ..Default::default()

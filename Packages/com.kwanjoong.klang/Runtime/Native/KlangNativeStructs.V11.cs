@@ -159,7 +159,7 @@ namespace Klang.Native
         public uint struct_size;
         public uint flags; // must be 0
         public uint max_streams; // 0..32 playing at once, default 16
-        public uint ring_frames; // power of two, 2^13..2^18, default 2^15
+        public uint ring_frames; // power of two, 2^13..2^18, default 2^14
         public uint refill_frames; // 256..ring/4, default 4096
         public float head_ms; // 50..1000 decoded start kept in memory, default 200
         public fixed uint reserved[2];

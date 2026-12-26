@@ -175,6 +175,7 @@ impl Parts {
     pub fn finish(&mut self, now: u64, outbox: &mut Outbox) {
         if let Some(media) = self.media.get_mut() {
             media.finish(now, outbox);
+            self.stats.rings = media.ring_stats();
         }
     }
 
