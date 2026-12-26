@@ -140,7 +140,7 @@ namespace Klang.Tests
             {
                 settings.Order = order;
                 Assert.That(engine.SetSoundfield(settings).Error, Is.EqualTo(KlangError.None), "order " + order);
-                Render(engine, 1);
+                Render(engine, 2); // a field that is off gives its memory back in the second block
             }
 
             Assert.That(engine.SetHead(Table(44100, 1)).Error, Is.EqualTo(KlangError.UnsupportedFormat));

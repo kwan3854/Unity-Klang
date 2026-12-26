@@ -48,8 +48,9 @@ namespace Klang
 
         /// <summary>
         /// Switches the sound field on, off or over, without a gap in sounds that play. Takes memory on first use. Fails with
-        /// <see cref="KlangError.NotImplemented"/> if the native library is too old; everything then sounds as before. After
-        /// <see cref="KlangError.CommandQueueFull"/>, which takes several changes in one audio block, the same call works later.
+        /// <see cref="KlangError.NotImplemented"/> if the native library is too old; everything then sounds as before.
+        /// <see cref="KlangError.CommandQueueFull"/> says that the memory of earlier changes is still in use; the same call works
+        /// a few audio blocks later.
         /// </summary>
         public KlangResult SetSoundfield(in KlangSoundfieldSettings settings)
         {

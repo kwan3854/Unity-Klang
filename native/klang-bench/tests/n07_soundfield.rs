@@ -904,6 +904,58 @@ fn a_single_change_of_head_does_not_have_to_wait() {
     }
 }
 
+/// What `KlangV02SoundfieldTests` does from C#: 512 frames per block, an update after each, and
+/// nothing that plays. A field that was switched off gives its memory back within two of them. Until
+/// then there is no room for another one.
+#[test]
+fn a_field_comes_back_once_its_memory_is_free() {
+    let mut rig = Rig::new();
+    let base = rig.bytes();
+    let render = |rig: &mut Rig| {
+        rig.renderer.render_interleaved(&mut [0.0; 1024], 2);
+        rig.update();
+        assert!(rig.bytes() - base <= BUDGET);
+    };
+    let head = |rig: &mut Rig, order: u32, taps: u32| {
+        let desc = KlangHrtfTableDesc {
+            struct_size: size_of::<KlangHrtfTableDesc>() as u32,
+            sample_rate: RATE as u32,
+            order,
+            taps,
+            flags: 0,
+            latency_frames: 40.0,
+            head_radius_m: 0.093,
+            reserved: 0,
+        };
+        let count = 2 * (order + 1).pow(2) * taps;
+        let sent = rig.head(Some((&desc, &vec![0.0; count as usize])));
+        assert!(rig.bytes() - base <= BUDGET);
+        sent
+    };
+    let set = |rig: &mut Rig, order: u32| {
+        let sent = rig.try_soundfield(|config| config.order = order);
+        assert!(rig.bytes() - base <= BUDGET);
+        sent
+    };
+    for order in [2, 1, 0, 1] {
+        assert_eq!(set(&mut rig, order), Ok(()), "order {order}");
+        if order > 0 {
+            assert_eq!(head(&mut rig, order, 64 * order), Ok(()), "order {order}");
+        }
+        render(&mut rig);
+        render(&mut rig);
+    }
+    // The first block after switching off finds that nobody needs the memory, and the next one gives
+    // it back.
+    assert_eq!(set(&mut rig, 0), Ok(()));
+    render(&mut rig);
+    assert_eq!(set(&mut rig, 1), Err(KlangStatus::CommandRingFull));
+    render(&mut rig);
+    assert_eq!(set(&mut rig, 1), Ok(()));
+    assert_eq!(head(&mut rig, 1, 64), Ok(()));
+    render(&mut rig);
+}
+
 /// Rendering never reaches the allocator, whatever a host does to the field.
 #[test]
 fn the_audio_thread_does_not_allocate() {
