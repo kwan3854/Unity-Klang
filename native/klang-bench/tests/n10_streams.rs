@@ -1,0 +1,605 @@
+//! SPEC 04 N10. Run the real-time gate in release, alone on the machine.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use klang_bake::encode::Audio;
+use klang_bench::{AudioReport, CountingAllocator, heap_operations};
+use klang_codec::{Decoder, Format, adpcm};
+use klang_core::{
+    abi::*,
+    clip::ClipData,
+    defaults,
+    engine::{self, Controller, Renderer},
+    worker::{Bytes, Provider, Reader},
+};
+use std::{
+    io::{self, Cursor, Read, Seek, SeekFrom},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+#[global_allocator]
+static ALLOC: CountingAllocator = CountingAllocator;
+const RATE: usize = 48000;
+fn audio(frames: usize) -> Audio {
+    let pcm = (0..frames)
+        .flat_map(|i| {
+            let t = i as f64 / RATE as f64;
+            let wave = |f: f64| (0.17 * (std::f64::consts::TAU * f * t).sin()) as f32;
+            [wave(311.) + wave(817.), wave(223.) + wave(2401.)]
+        })
+        .collect();
+    Audio {
+        pcm,
+        rate: RATE as u32,
+        channels: 2,
+    }
+}
+fn setup(max_streams: u32) -> (Controller, Renderer) {
+    let (mut c, r) = engine::create(&engine::default_config()).unwrap();
+    let off = c.info().memory_bytes;
+    let config = KlangStreamingConfig {
+        max_streams,
+        ring_frames: 1 << 14,
+        ..defaults::streaming()
+    };
+    c.feature(|f, d| f.media.configure(&config, d)).unwrap();
+    let memory = c.info().memory_bytes - off;
+    let base = memory - u64::from(max_streams) * 131072;
+    println!(
+        "unused engine {off} B, worker {base} B, {max_streams} rings {} B",
+        memory - base
+    );
+    assert!(base <= 131072);
+    (c, r)
+}
+fn desc(storage: u32, frames: usize, i: u64) -> KlangEncodedClipDesc {
+    KlangEncodedClipDesc {
+        struct_size: size_of::<KlangEncodedClipDesc>() as u32,
+        storage,
+        frame_count: frames as u64,
+        channels: 2,
+        sample_rate: 48000,
+        rms_db: -18.,
+        user_data: i,
+        ..Default::default()
+    }
+}
+fn wait(c: &mut Controller, kind: u32, mut n: usize) {
+    let t = Instant::now();
+    while n > 0 {
+        c.update();
+        let mut events = [KlangEvent::default(); 128];
+        {
+            let count = c.poll_events(&mut events);
+            for e in &events[..count] {
+                if e.kind == kind {
+                    assert_eq!(e.detail, 0, "{e:?}");
+                    n -= 1;
+                }
+            }
+        }
+        assert!(t.elapsed().as_secs() < 30, "{n} outstanding");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+#[test]
+#[cfg_attr(debug_assertions, ignore = "full corpus quality is a release gate")]
+fn n10_1_playground() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio");
+    let mut scores = Vec::new();
+    for entry in folder.read_dir().unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|x| x != "wav") {
+            continue;
+        }
+        let x = Audio::wav(&std::fs::read(path).unwrap()).unwrap();
+        let left = Audio {
+            channels: 1,
+            rate: x.rate,
+            pcm: x
+                .pcm
+                .into_iter()
+                .step_by(x.channels)
+                .take(3 * x.rate as usize)
+                .collect(),
+        };
+        scores.push(left.adpcm().unwrap().1);
+    }
+    scores.sort_by(f64::total_cmp);
+    assert_eq!(scores.len(), 57);
+    println!(
+        "N10.1 SNR 57 files min {:.3}, median {:.3}, max {:.3} dB",
+        scores[0], scores[28], scores[56]
+    );
+    println!(
+        "N10.1 clips needing Auto PCM fallback at 25 dB: {}",
+        scores.iter().filter(|&&score| score < 25.).count()
+    );
+    assert!(scores[0] >= 25. && scores[28] >= 30.);
+}
+fn render(c: &mut Controller, r: &mut Renderer, quantum: &mut [f32]) {
+    let before = heap_operations();
+    r.render_interleaved(quantum, 2);
+    assert_eq!(heap_operations(), before);
+    c.update();
+}
+#[test]
+fn n10_3_loops() {
+    let frames = 48000;
+    let x = audio(frames);
+    for storage in 1..=3 {
+        let mut d = desc(storage, frames, 987);
+        d.loop_start_frame = 12637;
+        d.loop_end_frame = 12774;
+        let mut reference = vec![0.; frames * 2];
+        let bytes = if storage == KLANG_STORAGE_ADPCM_RAM {
+            let bytes = x.adpcm().unwrap().0;
+            for (i, block) in bytes.as_chunks::<256>().0.iter().enumerate() {
+                let mut decoded = [0; 505];
+                assert!(adpcm::decode(block, &mut decoded));
+                for (v, s) in reference[i / 2 * 1010 + i % 2..]
+                    .iter_mut()
+                    .step_by(2)
+                    .zip(decoded)
+                {
+                    *v = f32::from(s) / 32768.;
+                }
+            }
+            bytes
+        } else {
+            let format = if storage == 2 {
+                Format::Vorbis
+            } else {
+                Format::Opus
+            };
+            let bytes = x.encode(format, 128, 456).unwrap();
+            let mut decoder = Decoder::open(Cursor::new(&bytes)).unwrap();
+            assert_eq!(decoder.read(&mut reference).unwrap(), frames);
+            bytes
+        };
+        let (mut c, mut r) = setup(1);
+        let id = c
+            .feature(|f, desk| f.media.create(&d, Bytes::Memory(&bytes), desk))
+            .unwrap();
+        if storage != 1 {
+            wait(&mut c, KLANG_EVENT_CLIP_READY, 1);
+        }
+        let (mut original, mut renderer) = engine::create(&engine::default_config()).unwrap();
+        let pcm = KlangClipDesc {
+            struct_size: size_of::<KlangClipDesc>() as u32,
+            format: KLANG_FORMAT_F32,
+            channels: 2,
+            sample_rate: 48000,
+            frame_count: d.frame_count,
+            loop_start_frame: d.loop_start_frame,
+            loop_end_frame: d.loop_end_frame,
+            ..Default::default()
+        };
+        // SAFETY: complete stereo slice, copied in build.
+        let clip = unsafe { ClipData::build(&pcm, reference.as_ptr().cast()) }.unwrap();
+        let source = original.add_clip(Box::new(clip)).unwrap();
+        let cmd = KlangVoiceCommand {
+            source,
+            loop_count: 1000,
+            ..defaults::voice_command()
+        };
+        original.play(&cmd, None).unwrap();
+        c.play(&KlangVoiceCommand { source: id, ..cmd }, None)
+            .unwrap();
+        let mut error = 0f32;
+        let mut audible = 0f32;
+        for i in 0..740 {
+            let mut a = [0.; 512];
+            let mut b = [0.; 512];
+            render(&mut c, &mut r, &mut a);
+            render(&mut original, &mut renderer, &mut b);
+            for (actual, want) in a.into_iter().zip(b) {
+                error = error.max((actual - want).abs());
+                audible = audible.max(actual.abs());
+            }
+            if i % 8 == 0 && storage != 1 {
+                thread::sleep(Duration::from_millis(4));
+            }
+        }
+        println!("N10.3 storage {storage} 1000 passes peak error {error}, signal {audible}");
+        assert!(audible > 0.01 && error <= if storage == 3 { 0.001 } else { 0. });
+    }
+}
+#[test]
+fn failure_is_local_and_a_live_loan_survives_retirement() {
+    let (mut c, mut r) = setup(1);
+    let d = desc(3, 25000, 1234);
+    let path = "/klang/no/such/file";
+    let bad = c
+        .feature(|f, desk| {
+            f.media.create(
+                &d,
+                Bytes::File {
+                    path,
+                    offset: 0,
+                    length: 0,
+                },
+                desk,
+            )
+        })
+        .unwrap();
+    let mut ev = [KlangEvent::default(); 8];
+    let start = Instant::now();
+    loop {
+        c.update();
+        let n = c.poll_events(&mut ev);
+        if ev[..n]
+            .iter()
+            .any(|e| e.kind == KLANG_EVENT_CLIP_READY && e.detail > 0)
+        {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 3);
+    }
+    c.destroy_clip(bad).unwrap();
+    let data = audio(25000).encode(Format::Opus, 128, 12).unwrap();
+    // SAFETY: data is retained until CLIP_RELEASED below.
+    let loan = unsafe { klang_core::worker::Borrow::new(&data) };
+    let id = c
+        .feature(|f, desk| f.media.create(&d, Bytes::Borrowed(loan), desk))
+        .unwrap();
+    c.destroy_clip(id).unwrap();
+    for _ in 0..8 {
+        render(&mut c, &mut r, &mut [0.; 512]);
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_RELEASED, 2);
+    drop(data);
+}
+
+struct Fixture {
+    path: String,
+    frames: usize,
+}
+impl Fixture {
+    fn new(format: Format, frames: usize, label: &str) -> Self {
+        let bytes = audio(frames).encode(format, 128, 12).unwrap();
+        let path = std::env::temp_dir()
+            .join(format!("n10-{label}-{}-{format:?}.ogg", std::process::id()))
+            .to_str()
+            .unwrap()
+            .to_owned();
+        std::fs::write(&path, bytes).unwrap();
+        Self { path, frames }
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "real file size and performance are release gates"
+)]
+fn n10_5_three_minute_files() {
+    let file = Fixture::new(Format::Vorbis, 180 * RATE, "memory");
+    let (mut c, _r) = setup(10);
+    for i in 0..10 {
+        let d = desc(2, file.frames, i);
+        c.feature(|f, desk| {
+            f.media.create(
+                &d,
+                Bytes::File {
+                    path: &file.path,
+                    offset: 0,
+                    length: 0,
+                },
+                desk,
+            )
+        })
+        .unwrap();
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 10);
+    let stats = c.feature(|_, desk| desk.stats.media);
+    println!("N10.5 ten 180 s stereo files {stats:?}");
+    assert!(stats.media_bytes <= 5_000_000 && stats.bytes_read > 0);
+}
+#[derive(Debug)]
+struct Delayed {
+    path: String,
+    reads: Arc<AtomicUsize>,
+}
+impl Provider for Delayed {
+    fn open(&self) -> io::Result<Box<dyn Reader>> {
+        let file = std::fs::File::open(&self.path)?;
+        Ok(Box::new(io::BufReader::with_capacity(
+            65536,
+            SlowFile(file, self.reads.clone()),
+        )))
+    }
+}
+struct SlowFile(std::fs::File, Arc<AtomicUsize>);
+impl Read for SlowFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.1.fetch_add(1, Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(((read * 19 + 7) % 51) as u64));
+        self.0.read(buf)
+    }
+}
+impl Seek for SlowFile {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        self.0.seek(from)
+    }
+}
+#[test]
+#[cfg_attr(debug_assertions, ignore = "60 second wall-clock release gate")]
+fn n10_2_and_4_realtime() {
+    let (mut c, mut r) = setup(16);
+    let a = Fixture::new(Format::Vorbis, 126 * RATE, "stream");
+    let b = Fixture::new(Format::Opus, 126 * RATE, "stream");
+    let reads = Arc::new(AtomicUsize::default());
+    let mut ids = [0; 16];
+    for (i, id) in ids.iter_mut().enumerate() {
+        let file = if i % 2 == 0 { &a } else { &b };
+        let p: Arc<dyn Provider> = Arc::new(Delayed {
+            path: file.path.clone(),
+            reads: reads.clone(),
+        });
+        let d = desc(2 + (i % 2) as u32, file.frames, i as u64);
+        *id = c
+            .feature(|f, desk| f.media.create(&d, Bytes::Provider(&p), desk))
+            .unwrap();
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 16);
+    let mut events = [KlangEvent::default(); 128];
+    let mut underruns = 0;
+    let start = Instant::now();
+    let mut cpu = 0;
+    let mut recording = vec![0.; RATE * 2];
+    let mut times = Vec::new();
+    let warm = 320;
+    for block in 0..warm + 60 * RATE / 256 {
+        if block < warm && block % 20 == 0 {
+            let i = block / 20;
+            c.play(
+                &KlangVoiceCommand {
+                    source: ids[i],
+                    pitch: 0.5 + 0.1 * i as f32,
+                    gain: 0.1,
+                    ..defaults::voice_command()
+                },
+                None,
+            )
+            .unwrap();
+        }
+        if block == warm {
+            cpu = c.feature(|f, _| f.media.worker_cpu_ns());
+        }
+        let mut out = [0.; 512];
+        let t = Instant::now();
+        let before = heap_operations();
+        r.render_interleaved(&mut out, 2);
+        assert_eq!(heap_operations(), before);
+        times.push(t.elapsed().as_secs_f64() * 1e6);
+        c.update();
+        if let Some(dst) = recording
+            .get_mut(block * 512..)
+            .and_then(|x| x.get_mut(..512))
+        {
+            dst.copy_from_slice(&out);
+        }
+        assert!(out.iter().all(|x| x.is_finite()));
+        let n = c.poll_events(&mut events);
+        for e in &events[..n] {
+            if e.kind == KLANG_EVENT_STREAM_UNDERRUN {
+                underruns += 1;
+            }
+            assert_ne!(e.kind, KLANG_EVENT_CLIP_READY, "decode failure {e:?}");
+            assert_ne!(e.kind, KLANG_EVENT_VOICE_ENDED, "premature stop {e:?}");
+        }
+        let due = Duration::from_secs_f64((block + 1) as f64 * 256. / RATE as f64);
+        thread::sleep(due.saturating_sub(start.elapsed()));
+    }
+    let elapsed = c
+        .feature(|f, _| f.media.worker_cpu_ns())
+        .saturating_sub(cpu);
+    let percent = elapsed as f64 / 6e8;
+    let report = AudioReport::measure(&recording, 48000);
+    println!(
+        "N10.2/4 8+8 streams for 60s reads={} underruns={underruns} worker CPU {percent:.3}% heap operations 0 render us {:?} {report:?}",
+        reads.load(Ordering::Relaxed),
+        klang_bench::BlockTimes::of(times)
+    );
+    assert!(report.rms_db > -65. && report.non_finite == 0 && report.true_peak_db <= -0.3);
+    assert_eq!(underruns, 0);
+    #[cfg(target_os = "macos")]
+    assert!(percent > 0. && percent <= 10.);
+}
+
+/// The Unity gate uses 8 short and 6 long copies of the two independently
+/// encoded lengths: exactly 115,200,000 stereo frames (40 minutes).
+#[test]
+#[ignore = "set KLANG_U9_FIXTURES to prepare the development player inputs"]
+fn prepare_u9() {
+    let dir = std::path::PathBuf::from(std::env::var_os("KLANG_U9_FIXTURES").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    for frames in [8_228_571, 8_228_572] {
+        let data = audio(frames)
+            .encode(Format::Opus, 128, frames as u32)
+            .unwrap();
+        std::fs::write(dir.join(format!("{frames}.ogg")), data).unwrap();
+    }
+}
+
+/// On a G3-only branch klang_engine_get_stats is still gated on G6.
+/// Read the same MediaStats field directly on the Unity test assets.
+#[test]
+#[ignore = "run after prepare_u9 with KLANG_U9_FIXTURES set"]
+fn u9_media() {
+    let dir = std::path::PathBuf::from(std::env::var_os("KLANG_U9_FIXTURES").unwrap());
+    let (mut c, mut renderer) = setup(16);
+    let mut ids = Vec::new();
+    for i in 0..14 {
+        let frames = 8_228_571 + usize::from(i >= 8);
+        let path = dir.join(format!("{frames}.ogg"));
+        let d = desc(3, frames, i);
+        ids.push(
+            c.feature(|f, desk| {
+                f.media.create(
+                    &d,
+                    Bytes::File {
+                        path: path.to_str().unwrap(),
+                        offset: 0,
+                        length: 0,
+                    },
+                    desk,
+                )
+            })
+            .unwrap(),
+        );
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 14);
+    let media = c.feature(|_, d| d.stats.media);
+    println!("U9.1 {media:?} for 40 min plus short clips accounted separately");
+    assert!(media.media_bytes <= 8_000_000);
+    for id in ids {
+        c.destroy_clip(id).unwrap();
+    }
+    for _ in 0..8 {
+        render(&mut c, &mut renderer, &mut [0.; 512]);
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_RELEASED, 14);
+    assert_eq!(c.feature(|_, d| d.stats.media.media_bytes), 16 * 131072);
+}
+
+/// Debugger boundary for the syscall trace, outside the render interval.
+#[inline(never)]
+#[unsafe(no_mangle)]
+pub extern "C" fn klang_n10_marker(index: u32) {
+    std::hint::black_box(index);
+}
+
+/// Dedicated thread for Instruments or perf. After the barrier this thread
+/// does nothing except render and wait on a shared counter. The controller
+/// supplies wall-clock pacing on the test thread.
+#[test]
+#[ignore = "N10.4 run alone under the platform syscall tracer"]
+fn n10_trace() {
+    let (mut c, mut r) = setup(16);
+    let x = audio(RATE * 5);
+    let v = x.encode(Format::Vorbis, 128, 99).unwrap();
+    let o = x.encode(Format::Opus, 128, 100).unwrap();
+    let mut ids = Vec::new();
+    for i in 0..16 {
+        let bytes = if i % 2 == 0 { &v } else { &o };
+        let d = desc(2 + (i % 2) as u32, 5 * RATE, i);
+        ids.push(
+            c.feature(|f, desk| f.media.create(&d, Bytes::Memory(bytes), desk))
+                .unwrap(),
+        );
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 16);
+    for id in ids {
+        c.play(
+            &KlangVoiceCommand {
+                source: id,
+                gain: 0.02,
+                ..defaults::voice_command()
+            },
+            None,
+        )
+        .unwrap();
+    }
+    let step = Arc::new(AtomicUsize::new(0));
+    let timer = step.clone();
+    let render = thread::Builder::new()
+        .name("KlangN10Render".into())
+        .spawn(move || {
+            let mut block = [0.; 512];
+            klang_n10_marker(0);
+            let before = heap_operations();
+            for i in 0..750 {
+                while timer.load(Ordering::Acquire) <= i {
+                    std::hint::spin_loop();
+                }
+                r.render_interleaved(&mut block, 2);
+            }
+            klang_n10_marker(1);
+            (heap_operations() - before, r)
+        })
+        .unwrap();
+    for i in 1..=750 {
+        step.store(i, Ordering::Release);
+        thread::sleep(Duration::from_millis(5));
+        c.update();
+    }
+    let (ops, _r) = render.join().unwrap();
+    println!("KlangN10Render heap operations {ops}");
+    assert_eq!(ops, 0);
+}
+
+/// On Darwin count *all* system calls made by the process across each render.
+/// The worker is parked, control does not call update during this interval,
+/// and the render reads the 16 heads. The observer itself costs one Mach call.
+/// Run under --test-threads=1, since these counters are process-wide.
+#[cfg(target_os = "macos")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "requires serialized release execution")]
+fn n10_4_darwin_syscalls() {
+    fn counters() -> [i32; 2] {
+        unsafe extern "C" {
+            static mach_task_self_: u32;
+            fn task_info(task: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
+        }
+        let mut words = [0; 8];
+        let mut count = 8;
+        // SAFETY: TASK_EVENTS_INFO = 2, eight integer_t fields on macOS,
+        // including syscalls_mach and syscalls_unix at indices 5 and 6.
+        let status = unsafe { task_info(mach_task_self_, 2, words.as_mut_ptr(), &mut count) };
+        assert_eq!((status, count), (0, 8));
+        [words[5], words[6]]
+    }
+    let (mut c, mut r) = setup(16);
+    let x = audio(RATE);
+    let v = x.encode(Format::Vorbis, 128, 99).unwrap();
+    let o = x.encode(Format::Opus, 128, 100).unwrap();
+    for i in 0..16 {
+        let bytes = if i % 2 == 0 { &v } else { &o };
+        let d = desc(2 + (i % 2) as u32, RATE, i);
+        let id = c
+            .feature(|f, desk| f.media.create(&d, Bytes::Memory(bytes), desk))
+            .unwrap();
+        c.play(
+            &KlangVoiceCommand {
+                source: id,
+                gain: 0.02,
+                ..defaults::voice_command()
+            },
+            None,
+        )
+        .unwrap();
+    }
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 16);
+    thread::sleep(Duration::from_millis(10));
+    let mut block = [0.; 512];
+    let mut trace = [[0i32; 2]; 33];
+    let operations = heap_operations();
+    let baseline = counters();
+    trace[0] = counters();
+    for point in trace.iter_mut().skip(1) {
+        r.render_interleaved(&mut block, 2);
+        *point = counters();
+    }
+    assert_eq!(heap_operations(), operations);
+    assert!(block.iter().any(|x| x.abs() > 0.001));
+    println!("N10.4 Darwin 16 streams, 32 renders, process-wide Mach/Unix counters {trace:?}");
+    assert_eq!(
+        [trace[0][0] - baseline[0], trace[0][1] - baseline[1]],
+        [1, 0]
+    );
+    for pair in trace.windows(2) {
+        assert_eq!(
+            [pair[1][0] - pair[0][0] - 1, pair[1][1] - pair[0][1]],
+            [0, 0]
+        );
+    }
+}

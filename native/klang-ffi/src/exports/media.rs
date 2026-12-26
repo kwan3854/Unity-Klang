@@ -10,8 +10,15 @@ pub unsafe extern "C" fn klang_streaming_config_default(
     out_config: *mut KlangStreamingConfig,
 ) -> KlangStatus {
     // SAFETY: forwarded contract.
-    let zeroed = unsafe { put(out_config, KlangStreamingConfig::default()) };
-    status(zeroed.and(Err(KlangStatus::NotImplemented)))
+    status(unsafe {
+        put(
+            out_config,
+            KlangStreamingConfig {
+                ring_frames: 1 << 14,
+                ..klang_core::defaults::streaming()
+            },
+        )
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -41,7 +48,13 @@ pub unsafe extern "C" fn klang_clip_create_encoded(
         // SAFETY: forwarded contract.
         let desc = unsafe { read(desc) }?;
         // SAFETY: forwarded contract.
-        let bytes = Bytes::Memory(unsafe { memory(data, bytes) }?);
+        let data = unsafe { memory(data, bytes) }?;
+        let bytes = if desc.flags & KLANG_ENCODED_FLAG_BORROW != 0 {
+            // SAFETY: with BORROW the ABI keeps the loan until CLIP_RELEASED.
+            Bytes::Borrowed(unsafe { klang_core::worker::Borrow::new(data) })
+        } else {
+            Bytes::Memory(data)
+        };
         let id = control.feature(|features, desk| features.media.create(desc, bytes, desk))?;
         // SAFETY: forwarded contract.
         unsafe { put(out_clip, id) }

@@ -23,7 +23,19 @@ namespace Klang.Editor.Baking
             if (Directory.Exists(PlayerFolder)) Directory.Delete(PlayerFolder, true);
             if (KlangBankBaker.BakeAll(baked, PlayerFolder, report).IsError) throw new BuildFailedException(Describe(report));
             foreach (KlangBakeResult bank in baked)
+            {
                 context.AddAdditionalPathToStreamingAssets(bank.BinaryPath, KlangBankFiles.Folder + "/" + Path.GetFileName(bank.BinaryPath));
+                string media = Path.ChangeExtension(bank.BinaryPath, KlangBankFiles.MediaExtension);
+                if (!File.Exists(media)) continue;
+                context.AddAdditionalPathToStreamingAssets(media, KlangBankFiles.Folder + "/" + Path.GetFileName(media));
+#if UNITY_ANDROID
+                using var hash = System.Security.Cryptography.SHA256.Create();
+                using var stream = File.OpenRead(media);
+                string digest = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+                File.WriteAllText(media + ".sha256", digest);
+                context.AddAdditionalPathToStreamingAssets(media + ".sha256", KlangBankFiles.Folder + "/" + Path.GetFileName(media) + ".sha256");
+#endif
+            }
         }
 
         internal static string Describe(KlangReport report)
