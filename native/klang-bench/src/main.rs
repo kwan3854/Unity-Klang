@@ -350,6 +350,10 @@ fn effects() -> Outcome<Vec<f32>> {
         let kind = kinds.get(next).copied().unwrap_or(KLANG_DSP_NONE);
         next += 1;
         engine.rack(KLANG_BUS_SFX, 0, kind, |params| {
+            // Their defaults are for a send bus, without the dry signal.
+            if matches!(kind, KLANG_DSP_DELAY | KLANG_DSP_REVERB) {
+                params.wet = 0.35;
+            }
             if kind == KLANG_DSP_EQ4 {
                 // A sweepable low-pass instead of the neutral default.
                 params.mode = KLANG_EQ_BAND_LOWPASS;

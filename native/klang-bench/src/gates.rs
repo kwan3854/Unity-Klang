@@ -9,6 +9,7 @@ use klang_core::abi::*;
 use klang_core::rt::Rng;
 use klang_ffi::*;
 use std::f64::consts::TAU;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[global_allocator]
@@ -115,6 +116,51 @@ fn n1_render_never_allocates_with_everything_running() {
     ] {
         assert!(scene.seen[kind as usize] > 0, "event {kind} never came");
     }
+}
+
+/// The same with an audio thread that waits for nobody, as in a game. Worth running with the thread
+/// sanitizer.
+#[test]
+fn n1_audio_thread_never_allocates_beside_a_busy_control_thread() {
+    let _turn = turn();
+    let mut scene = Scene::new(Options::EVERYTHING).unwrap();
+    let handle = scene.engine.handle();
+    let (done, blocks) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        let audio = scope.spawn(|| {
+            let mut block = [0f32; 512];
+            let mut worst = 0f32;
+            let before = heap_operations();
+            while !done.load(Ordering::Relaxed) {
+                assert!(render_by_handle(handle, &mut block, 256, 2));
+                worst = block.iter().fold(worst, |worst, x| worst.max(x.abs()));
+                assert!(block.iter().all(|x| x.is_finite()));
+                blocks.fetch_add(1, Ordering::Relaxed);
+            }
+            (worst, heap_operations() - before)
+        });
+        let mut frame = 0;
+        while !audio.is_finished() && blocks.load(Ordering::Relaxed) < scaled(3_000) {
+            scene.step(FRAME).unwrap();
+            if frame % 50 == 0 {
+                let clip = scene.engine.clip(clip_desc(1, 0), &[0.1; 4_800]).unwrap();
+                scene.engine.play(&play(KLANG_SOURCE_CLIP, clip), None).ok();
+                klang_clip_destroy(handle, clip);
+            }
+            frame += 1;
+            // Leaves room in the command ring, which a game does by waiting for the next frame.
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        done.store(true, Ordering::Relaxed);
+        let (worst, operations) = audio.join().unwrap();
+        let blocks = blocks.load(Ordering::Relaxed);
+        println!("N1: {operations} heap operations in {blocks} callbacks on their own thread");
+        assert_eq!(operations, 0);
+        assert!(
+            blocks > 100 && worst > 0.01 && worst <= 0.967,
+            "{blocks} {worst}"
+        );
+    });
 }
 
 // ---- N2 ----------------------------------------------------------------------------------------
