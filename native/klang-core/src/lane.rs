@@ -281,23 +281,38 @@ pub(crate) fn render_lane(
     // Filters. Each one glides in from and out to its own all-pass setting.
     let low = voice.lowpass.value < LOWPASS_OFF.log2() - 1e-3;
     let high = voice.highpass.value > HIGHPASS_OFF.log2() + 1e-3;
-    let filters = [
-        (low, SvfKind::LowPass, &voice.lowpass, &mut lane.low),
-        (high, SvfKind::HighPass, &voice.highpass, &mut lane.high),
-    ];
     let first = lane.levels.is_none();
-    for ((on, kind, ramp, filter), was) in filters.into_iter().zip(&mut lane.filtering) {
+    let aim = |on: bool, kind, octave: f32, filter: &mut StereoSvf, was: &mut bool| {
         if !on && !*was {
-            continue;
+            return None;
         }
-        let setting =
-            SvfCoefficients::new(kind, ramp.value.exp2(), 0.0, FRAC_1_SQRT_2, sample_rate);
+        let setting = SvfCoefficients::new(kind, octave.exp2(), 0.0, FRAC_1_SQRT_2, sample_rate);
         if !*was {
             filter.reset(if first { setting } else { setting.through() });
         }
-        let target = if on { setting } else { setting.through() };
-        filter.process(target, &mut audio);
         *was = on;
+        Some(if on { setting } else { setting.through() })
+    };
+    let [low_was, high_was] = &mut lane.filtering;
+    let low = aim(
+        low,
+        SvfKind::LowPass,
+        voice.lowpass.value,
+        &mut lane.low,
+        low_was,
+    );
+    let high = aim(
+        high,
+        SvfKind::HighPass,
+        voice.highpass.value,
+        &mut lane.high,
+        high_was,
+    );
+    let filters = [(&mut lane.low, low), (&mut lane.high, high)];
+    if channels == 2 {
+        filter(filters, &mut audio);
+    } else if let Some(mono) = audio.first_chunk_mut::<1>() {
+        filter(filters, mono);
     }
     let used = audio.get_mut(..channels).unwrap_or_default();
 
@@ -377,6 +392,20 @@ pub(crate) fn render_lane(
         if let Some(input) = cx.mixer.input(bus) {
             mix(input, &out, gains);
         }
+    }
+}
+
+/// Runs the filters that have a target.
+fn filter<const C: usize>(
+    filters: [(&mut StereoSvf, Option<SvfCoefficients>); 2],
+    audio: &mut [Block; C],
+) {
+    match filters {
+        [(low, Some(a)), (high, Some(b))] => StereoSvf::chain([(low, a), (high, b)], audio),
+        [(one, Some(target)), _] | [_, (one, Some(target))] => {
+            StereoSvf::chain([(one, target)], audio);
+        }
+        _ => {}
     }
 }
 

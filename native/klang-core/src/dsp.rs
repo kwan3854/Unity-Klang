@@ -319,52 +319,80 @@ impl StereoSvf {
     #[inline(always)]
     pub fn tick(&mut self, target: SvfCoefficients, t: f32, x: &mut [f32; 2]) {
         let c = self.current.lerp(target, t);
-        let a = c.feedback();
-        for ch in 0..2 {
-            let v3 = x[ch] - self.s2[ch];
-            let v1 = a[0] * self.s1[ch] + a[1] * v3;
-            let v2 = self.s2[ch] + a[1] * self.s1[ch] + a[2] * v3;
-            self.s1[ch] = 2.0 * v1 - self.s1[ch];
-            self.s2[ch] = 2.0 * v2 - self.s2[ch];
-            x[ch] = c.m0 * x[ch] + c.m1 * v1 + c.m2 * v2;
-        }
+        *x = self.advance(&c, &c.feedback(), *x);
     }
 
     pub fn settle(&mut self, target: SvfCoefficients) {
         self.current = target;
     }
 
+    /// One frame of the first `C` channels.
+    #[inline(always)]
+    fn advance<const C: usize>(
+        &mut self,
+        c: &SvfCoefficients,
+        a: &[f32; 3],
+        x: [f32; C],
+    ) -> [f32; C] {
+        let mut y = [0f32; C];
+        for (((y, x), s1), s2) in y.iter_mut().zip(x).zip(&mut self.s1).zip(&mut self.s2) {
+            let v3 = x - *s2;
+            let v1 = a[0] * *s1 + a[1] * v3;
+            let v2 = *s2 + a[1] * *s1 + a[2] * v3;
+            *s1 = 2.0 * v1 - *s1;
+            *s2 = 2.0 * v2 - *s2;
+            *y = c.m0 * x + c.m1 * v1 + c.m2 * v2;
+        }
+        y
+    }
+
     /// Filters both channels in place while gliding to `target`.
     #[inline]
-    pub fn process(&mut self, target: SvfCoefficients, [left, right]: &mut Stereo) {
-        let from = self.current;
-        let (mut s1, mut s2) = (self.s1, self.s2);
-        let mut run = |c: SvfCoefficients, a: [f32; 3], l: &mut f32, r: &mut f32| {
-            let x = [*l, *r];
-            let mut y = [0f32; 2];
-            for ch in 0..2 {
-                let v3 = x[ch] - s2[ch];
-                let v1 = a[0] * s1[ch] + a[1] * v3;
-                let v2 = s2[ch] + a[1] * s1[ch] + a[2] * v3;
-                s1[ch] = 2.0 * v1 - s1[ch];
-                s2[ch] = 2.0 * v2 - s2[ch];
-                y[ch] = c.m0 * x[ch] + c.m1 * v1 + c.m2 * v2;
+    pub fn process(&mut self, target: SvfCoefficients, audio: &mut Stereo) {
+        Self::chain([(self, target)], audio);
+    }
+
+    /// Runs `N` filters one after the other on `C` channels. The result is the same as running
+    /// them block by block, but the processor can work on all of them at once: a filter spends
+    /// most of its time waiting for its own previous sample.
+    #[inline]
+    pub fn chain<const N: usize, const C: usize>(
+        filters: [(&mut Self, SvfCoefficients); N],
+        audio: &mut [Block; C],
+    ) {
+        let mut lanes = filters.each_ref().map(|(filter, _)| **filter);
+        let targets = filters.each_ref().map(|(_, target)| *target);
+        let still = lanes
+            .iter()
+            .zip(&targets)
+            .all(|(lane, to)| lane.current == *to);
+        let fixed = targets.map(|to| to.feedback());
+        for index in 0..QUANTUM {
+            let mut x = [0f32; C];
+            for (x, channel) in x.iter_mut().zip(&*audio) {
+                *x = channel[index];
             }
-            [*l, *r] = y;
-        };
-        if from == target {
-            let a = target.feedback();
-            for (l, r) in left.iter_mut().zip(right) {
-                run(target, a, l, r);
+            if still {
+                for ((lane, c), a) in lanes.iter_mut().zip(&targets).zip(&fixed) {
+                    x = lane.advance(c, a, x);
+                }
+            } else {
+                let t = (index + 1) as f32 * (1.0 / QUANTUM as f32);
+                for (lane, to) in lanes.iter_mut().zip(&targets) {
+                    let c = lane.current.lerp(*to, t);
+                    x = lane.advance(&c, &c.feedback(), x);
+                }
             }
-        } else {
-            for (index, (l, r)) in left.iter_mut().zip(right).enumerate() {
-                let c = from.lerp(target, (index + 1) as f32 * (1.0 / QUANTUM as f32));
-                run(c, c.feedback(), l, r);
+            for (x, channel) in x.iter().zip(&mut *audio) {
+                channel[index] = *x;
             }
-            self.current = target;
         }
-        (self.s1, self.s2) = (s1, s2);
+        for ((filter, to), lane) in filters.into_iter().zip(lanes) {
+            *filter = Self {
+                current: to,
+                ..lane
+            };
+        }
     }
 }
 
