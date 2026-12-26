@@ -49,6 +49,8 @@ jobs:
         run: |
           test "$RUNNER_ARCH" = "${{ matrix.arch }}"
           rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          # The macOS library is universal.
+          if [[ "$RUNNER_OS" == macOS ]]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
           rustc -vV
       - name: Clippy, workspace tests and real-time zero-allocation tests
         run: bash scripts/check-all.sh --fast

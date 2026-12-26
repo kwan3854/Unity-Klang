@@ -17,6 +17,8 @@
 /unity-test-project/[Bb]uild*/
 /unity-test-project/[Ll]ogs/
 /unity-test-project/[Uu]ser[Ss]ettings/
+# The Editor writes this one per computer.
+/unity-test-project/ProjectSettings/PackageManager.policy
 *.csproj
 *.unityproj
 *.sln

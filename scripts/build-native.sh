@@ -5,14 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 check=false
-universal=false
+universal=auto
 for arg in "$@"; do
   case "$arg" in
     --check) check=true ;;
     --universal) universal=true ;;
     -h|--help)
       echo "Usage: scripts/build-native.sh [--check] [--universal]"
-      echo "Run Clippy and tests first with --check. --universal requires both macOS Rust targets."
+      echo "Run Clippy and tests first with --check. A Mac with both Rust targets builds a universal"
+      echo "library; --universal makes a missing target an error."
       exit 0 ;;
     *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
@@ -22,18 +23,25 @@ done
 [[ -f Packages/com.kwanjoong.klang/package.json ]] || { echo "Missing Klang UPM package" >&2; exit 1; }
 host=$(rustc -vV | tr -d '\r' | awk '/^host:/ {print $2}')
 targets=("$host")
-if $universal; then
-  [[ "$host" == *-apple-darwin ]] || { echo "--universal requires macOS" >&2; exit 2; }
-  targets=(aarch64-apple-darwin x86_64-apple-darwin)
-  for target in "${targets[@]}"; do
-    if [[ ! -d "$(rustc --target "$target" --print target-libdir)" ]]; then
-      echo "Missing macOS Rust target. Run: rustup target add $target" >&2
-      exit 1
-    fi
+if [[ "$host" == *-apple-darwin ]]; then
+  both=(aarch64-apple-darwin x86_64-apple-darwin)
+  missing=()
+  for target in "${both[@]}"; do
+    [[ -d "$(rustc --target "$target" --print target-libdir)" ]] || missing+=("$target")
   done
+  if [[ ${#missing[@]} == 0 ]]; then
+    targets=("${both[@]}")
+  elif [[ $universal == true ]]; then
+    echo "Missing macOS Rust target. Run: rustup target add ${missing[*]}" >&2
+    exit 1
+  fi
+elif [[ $universal == true ]]; then
+  echo "--universal requires macOS" >&2
+  exit 2
 fi
 
-# Cargo reports actual cdylib paths, including custom [lib] names and CARGO_TARGET_DIR.
+# One library holds the Unity effects and the whole C ABI. Two copies would mean two engine tables.
+# Cargo reports its actual path, including CARGO_TARGET_DIR.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (
@@ -43,20 +51,28 @@ trap 'rm -rf "$work"' EXIT
     cargo test --workspace
   fi
   export CARGO_PROFILE_RELEASE_STRIP=symbols
+  # Panic messages name source files. Do not ship the folders of this machine with them. The encoded
+  # variable allows spaces in a path.
+  sources=$PWD
+  registry=${CARGO_HOME:-$HOME/.cargo}
+  if command -v cygpath > /dev/null; then
+    sources=$(cygpath -w "$sources")
+    registry=$(cygpath -w "$registry")
+  fi
+  read -ra flags <<< "${RUSTFLAGS:-}"
+  flags+=("--remap-path-prefix=$sources=klang" "--remap-path-prefix=$registry=cargo")
+  CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\037'; echo "${flags[*]}")
+  export CARGO_ENCODED_RUSTFLAGS
   for target in "${targets[@]}"; do
-    flags=(--release --target "$target" --message-format=json-render-diagnostics)
-    cargo build --workspace "${flags[@]}" > "$work/$target.jsonl"
-    # The bridge can be an independent workspace during bring-up.
-    if [[ -f klang-unity-plugin/Cargo.toml ]] && ! grep -Eq 'klang-unity-plugin[/\\]+Cargo\.toml' "$work/$target.jsonl"; then
-      cargo build --manifest-path klang-unity-plugin/Cargo.toml "${flags[@]}" >> "$work/$target.jsonl"
-    fi
+    cargo build --release -p klang-unity-plugin --target "$target" \
+      --message-format=json-render-diagnostics > "$work/$target.jsonl"
   done
 )
 
 "${PYTHON:-python3}" - "$work" "${targets[@]}" <<'PY'
 import json
+import os
 from pathlib import Path
-import plistlib
 import re
 import shutil
 import subprocess
@@ -81,22 +97,17 @@ if len(targets) == 2:
 
 runtime = Path("Packages/com.kwanjoong.klang/Runtime")
 plugins = runtime / "Plugins" / platform
-libraries = {"klang-ffi": "klang_ffi"}
-if Path("native/klang-unity-plugin/Cargo.toml").exists():
-    libraries["klang-unity-plugin"] = "audioplugin_klang"
-
-artifacts = {crate: [] for crate in libraries}
+name = "audioplugin_klang"
+artifacts = []
 for target in targets:
     for line in (work / f"{target}.jsonl").read_text(encoding="utf-8").splitlines():
         item = json.loads(line)
         if item["reason"] != "compiler-artifact" or "cdylib" not in item["target"]["crate_types"]:
             continue
-        crate = Path(item["manifest_path"]).parent.name
-        if crate in libraries:
-            artifacts[crate].extend(f for f in item["filenames"] if f.endswith(ext))
-for crate, paths in artifacts.items():
-    if len(paths) != len(targets):
-        sys.exit(f"Expected one {ext} per target from native/{crate}, got {paths}")
+        if Path(item["manifest_path"]).parent.name == "klang-unity-plugin":
+            artifacts.extend(f for f in item["filenames"] if f.endswith(ext))
+if len(artifacts) != len(targets):
+    sys.exit(f"Expected one {ext} per target from native/klang-unity-plugin, got {artifacts}")
 
 def write_meta(path, body):
     meta = Path(str(path) + ".meta")
@@ -109,14 +120,15 @@ def write_meta(path, body):
         guid = uuid.uuid5(uuid.NAMESPACE_URL, path.as_posix()).hex
     meta.write_bytes(f"fileFormatVersion: 2\nguid: {guid}\n{body}".encode("utf-8"))
 
-def plugin_meta(path, preload=False, enabled=True):
+def plugin_meta(path):
+    # Unity finds audio effects only in plugins that load on startup.
     write_meta(path, f"""PluginImporter:
   externalObjects: {{}}
   serializedVersion: 2
   iconMap: {{}}
   executionOrder: {{}}
   defineConstraints: []
-  isPreloaded: {int(preload)}
+  isPreloaded: 1
   isOverridable: 0
   isExplicitlyReferenced: 0
   validateReferences: 1
@@ -129,7 +141,7 @@ def plugin_meta(path, preload=False, enabled=True):
   - first:
       Editor: Editor
     second:
-      enabled: {int(enabled)}
+      enabled: 1
       settings:
         CPU: {cpu}
         DefaultValueInitialized: true
@@ -137,7 +149,7 @@ def plugin_meta(path, preload=False, enabled=True):
   - first:
       Standalone: {player}
     second:
-      enabled: {int(enabled)}
+      enabled: 1
       settings:
         CPU: {cpu}
 """)
@@ -147,32 +159,26 @@ for directory in (runtime, plugins.parent, plugins):
     if not directory.with_suffix(".meta").exists():
         write_meta(directory, "folderAsset: yes\nDefaultImporter: {}\n")
 
-def sign(path):
-    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", path], check=True)
+dest = plugins / f"{prefix}{name}{ext}"
+staged = work / dest.name
+if len(targets) == 2:
+    subprocess.run(["lipo", "-create", *artifacts, "-output", staged], check=True)
+else:
+    shutil.copy2(artifacts[0], staged)
+if platform == "macOS":
+    # The linker writes the build folder into the library's own name.
+    subprocess.run(["install_name_tool", "-id", f"@rpath/{dest.name}", staged], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", staged], check=True)
 
-for crate, name in libraries.items():
-    dest = plugins / f"{prefix}{name}{ext}"
-    sources = artifacts[crate]
-    if len(targets) == 2:
-        subprocess.run(["lipo", "-create", *sources, "-output", dest], check=True)
-    else:
-        shutil.copy2(sources[0], dest)
-    if platform == "macOS":
-        sign(dest)
-    # Unity scans audioplugin_* at startup. Only the SDK bridge needs preload=true.
-    bridge = crate == "klang-unity-plugin"
-    plugin_meta(dest, preload=bridge)
-    print(f"Staged {dest} ({cpu})")
-    if bridge and platform == "macOS":
-        # Alternate packaging for bundle consumers. Never register the same effects twice.
-        bundle = plugins / "AudioPluginKlang.bundle"
-        contents = bundle / "Contents"
-        (contents / "MacOS").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(dest, contents / "MacOS/AudioPluginKlang")
-        with (contents / "Info.plist").open("wb") as plist:
-            plistlib.dump(dict(CFBundleExecutable="AudioPluginKlang", CFBundlePackageType="BNDL",
-                               CFBundleIdentifier="com.kwanjoong.klang.AudioPluginKlang"), plist)
-        sign(bundle)
-        plugin_meta(bundle, enabled=False)
-        print(f"Staged {bundle} (alternate, disabled)")
+contents = staged.read_bytes()
+for folder in {str(Path.home()), os.getcwd()}:
+    if folder.encode() in contents:
+        sys.exit(f"{dest.name} contains the local path {folder}")
+
+# A rename, so an Editor that has the old library loaded keeps running with it.
+partial = plugins / f".{dest.name}"
+shutil.copy2(staged, partial)
+partial.replace(dest)
+plugin_meta(dest)
+print(f"Staged {dest} ({cpu}, {len(contents):,} bytes)")
 PY
