@@ -37,10 +37,20 @@ namespace Klang
 
         private static KlangEngine? StartEngine(KlangSettings? settings)
         {
-            KlangResult<KlangEngine> created = settings != null ? KlangEngine.Create(settings.engine, settings.bank) : KlangEngine.Create(KlangEngineConfig.Default);
+            KlangResult<KlangEngine> created = Create(settings);
             _owned = created.Value;
             _refused = created.IsError;
             return created.IsOk ? created.Value : null;
+        }
+
+        private static KlangResult<KlangEngine> Create(KlangSettings? settings)
+        {
+            if (settings == null) return KlangEngine.Create(KlangEngineConfig.Default);
+#if !UNITY_EDITOR
+            // The build baked the bank. Where its file cannot be read, the engine compiles the assets, as in the Editor.
+            if (settings.bank != null && KlangBankFiles.Load(settings.bank).TryGetValue(out Klang.Authoring.KlangCompiledBank baked)) return KlangEngine.Create(settings.engine, baked);
+#endif
+            return KlangEngine.Create(settings.engine, settings.bank);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

@@ -64,8 +64,7 @@ namespace Klang
             if (_music == null) return KlangError.InvalidState;
             int to = _music.FindSegment(segment);
             if (to < 0) return KlangError.InvalidId;
-            KlangId from = _segment >= 0 ? _music.Segments[_segment].Id : default;
-            int rule = _music.FindRule(from, segment), target = to;
+            int rule = _music.FindRule(_segment, to), target = to;
             float fade = DefaultMusicFade;
             bool keep = false;
             _bridgeTarget = -1;
@@ -210,7 +209,22 @@ namespace Klang
             _segment = started;
             if (_nextSegment == started) _nextSegment = -1;
             KlangSegmentData segment = _music.Segments[started];
-            _musicEnd = segment.Loop || _bridgeTarget >= 0 || _music.FindFollower(started) >= 0 ? 0UL : e.sample_time + (ulong)(segment.Seconds * _sampleRate);
+            _musicEnd = segment.Loop || _bridgeTarget >= 0 || _music.FindFollower(started) >= 0 ? 0UL : EndOf(_music, segment, e);
+        }
+
+        /// <summary>A transition may have entered in the middle, so what is left counts from the position.</summary>
+        private ulong EndOf(KlangMusicData music, KlangSegmentData segment, in NativeEvent e)
+        {
+            double played = 0.0;
+            ulong since = e.sample_time;
+            NativeMusicPosition at;
+            if (_api.MusicPosition(_engine, &at) == KlangAbi.KLANG_STATUS_OK && at.running != 0 && at.track == e.track)
+            {
+                played = (at.bar + (at.beat + (double)at.beat_phase) / music.BeatsPerBar) * music.SecondsPerBar;
+                since = at.sample_time;
+            }
+
+            return since + (ulong)(Math.Max(0.0, segment.Seconds - played) * _sampleRate);
         }
 
         /// <summary>In the last bar of a bridge, or of a segment that does not loop, queues what comes after it.</summary>
@@ -270,57 +284,6 @@ namespace Klang
                 music.SentGain[stem] = -1f;
                 _stemsDirty = true;
             }
-        }
-
-        /// <summary>Creates the native tracks whose clips have arrived.</summary>
-        private void UploadTracks()
-        {
-            _tracksWaiting = false;
-            foreach (KlangMusicData music in _tracks.Values)
-            {
-                foreach (KlangSegmentData segment in music.Segments)
-                {
-                    if (segment.Track != 0UL || segment.Error != KlangError.BankNotLoaded) continue;
-                    UploadSegment(music, segment);
-                    _tracksWaiting |= segment.Error == KlangError.BankNotLoaded;
-                }
-            }
-        }
-
-        private void UploadSegment(KlangMusicData music, KlangSegmentData segment)
-        {
-            var desc = new NativeMusicTrackDesc
-            {
-                struct_size = (uint)sizeof(NativeMusicTrackDesc), bus = KlangAbi.KLANG_BUS_MUSIC, bpm = music.Bpm, beats_per_bar = (uint)music.BeatsPerBar,
-                beat_unit = (uint)music.BeatUnit, subdivisions = 1, user_data = segment.Id.Value,
-            };
-            int rate = 0;
-            long frames = 0;
-            for (int i = 0; i < segment.Clips.Length; i++)
-            {
-                if (segment.Clips[i] < 0) continue;
-                ref KlangClipStore.Entry clip = ref _clips.Entries[segment.Clips[i]];
-                if (clip.Id == 0UL) { segment.Error = clip.Error; return; }
-                desc.stems[(int)desc.stem_count] = clip.Id;
-                desc.stem_gain[(int)desc.stem_count++] = KlangMath.DbToGain(music.StemGainDb[i]);
-                rate = clip.Rate;
-                frames = Math.Max(frames, clip.Frames);
-            }
-
-            if (desc.stem_count == 0) { segment.Error = KlangError.AssetNotBaked; return; }
-            segment.Seconds = frames / (float)rate;
-            double bar = music.SecondsPerBar * rate;
-            if (segment.Loop) desc.loop_end_frame = (ulong)Math.Min(frames, Math.Round(segment.Bars * bar));
-            NativeMusicMarker* markers = stackalloc NativeMusicMarker[Math.Max(1, Math.Min(segment.ExitBars.Length, 256))];
-            for (; desc.marker_count < Math.Min(segment.ExitBars.Length, 256); desc.marker_count++)
-            {
-                int exit = segment.ExitBars[desc.marker_count];
-                markers[desc.marker_count] = new NativeMusicMarker { frame = (ulong)Math.Round(exit * bar), marker_id = (uint)exit };
-            }
-
-            int status = _api.TrackCreate(_engine, &desc, markers, out segment.Track);
-            segment.Error = status == KlangAbi.KLANG_STATUS_OK ? KlangError.None : KlangResult.MapNative(status);
-            if (!Accept(status, "music segment '" + segment.Name + "'")) segment.Track = 0UL;
         }
     }
 }

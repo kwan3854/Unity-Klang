@@ -474,9 +474,9 @@ namespace Klang.Tests
         [Test]
         public void Graph_TimelineSequenceSwitchAndPauseKeepTheirPromises()
         {
-            var timeline = new KlangTimelineNode { id = 1 };
-            timeline.clips.Add(new KlangTimelineNode.Clip { nodeId = 2 });
-            timeline.clips.Add(new KlangTimelineNode.Clip { nodeId = 2, startSeconds = 0.6f });
+            var timeline = new KlangTimelineNode { id = 1, children = { 2 } };
+            timeline.clips.Add(new KlangTimelineNode.Clip { nodeId = 2, durationSeconds = 0.2f });
+            timeline.clips.Add(new KlangTimelineNode.Clip { nodeId = 2, startSeconds = 0.6f, durationSeconds = 0.2f });
             KlangEventSO scene = Event("Timeline", timeline, Sample(2, 0.2f));
             KlangEventSO chain = Event("Chain", new KlangSequenceNode { id = 1, advance = KlangSequenceNode.Advance.Continuous, children = { 2, 3 } }, Sample(2, 0.3f), Sample(3, 0.3f));
             KlangEventSO surface = Event("Surface", new KlangSwitchNode { id = 1, group = "Surface", values = { "Wood", "Stone" }, children = { 2, 3 } }, Sample(2, 0.5f, true), Sample(3, 0.5f, true));
@@ -671,7 +671,7 @@ namespace Klang.Tests
             Assert.That(KlangEditorAuditionBridge.Refresh(tone).IsOk);
             Assert.That(KlangEditorAuditionBridge.Engine.IsPlaying(handle), "a new gain must not stop the sound");
             tone.nodes.Add(new KlangModalSynthNode { id = 2 });
-            tone.nodes.Insert(0, new KlangBlendNode { id = 3, children = { 1, 2 } });
+            tone.nodes.Insert(0, new KlangBlendNode { id = 3, children = { 1, 2 }, positions = { 0f, 1f } });
             tone.rootId = 3;
             Assert.That(KlangEditorAuditionBridge.Refresh(tone).IsOk);
             Assert.That(KlangEditorAuditionBridge.Engine.IsPlaying(handle), Is.False, "another graph cannot continue");

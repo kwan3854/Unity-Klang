@@ -19,28 +19,78 @@ namespace Klang.Authoring
             if (bank == null) return KlangError.BankNotLoaded;
             report ??= new KlangReport();
             bank.Validate(report);
+            return Compile(new Content(bank), report);
+        }
 
+        /// <summary>What an engine without a bank plays: every contact of two materials, and the built-in buses.</summary>
+        internal static KlangCompiledBank Procedural() => Compile(new Content(null), new KlangReport());
+
+        /// <summary>
+        /// One asset as if a bank held nothing else, for live editing. Its table is empty when the asset has a structural
+        /// error. The 1,536 contacts are only there for a material matrix.
+        /// </summary>
+        internal static KlangCompiledBank Compile(KlangAssetSO asset, KlangReport report)
+        {
+            var content = new Content(null) { SkipMatrix = !(asset is KlangMaterialMatrixSO) };
+            switch (asset)
+            {
+                case KlangEventSO item: content.Events.Add(item); break;
+                case KlangMusicTrackSO item: content.Music.Add(item); break;
+                case KlangSnapshotSO item: content.Snapshots.Add(item); break;
+                case KlangMaterialMatrixSO item: content.Materials = item; break;
+                case KlangMixerSO item: content.Mixer = item; break;
+            }
+
+            return Compile(content, report);
+        }
+
+        private sealed class Content
+        {
+            internal readonly KlangId Id;
+            internal KlangMixerSO? Mixer;
+            internal KlangMaterialMatrixSO? Materials;
+            internal readonly List<KlangEventSO> Events;
+            internal readonly List<KlangMusicTrackSO> Music;
+            internal readonly List<KlangSnapshotSO> Snapshots;
+            internal readonly List<KlangAcousticMaterialSO> Surfaces;
+            internal bool SkipMatrix;
+
+            internal Content(KlangBankSO? bank)
+            {
+                Events = bank != null ? bank.events : new List<KlangEventSO>();
+                Music = bank != null ? bank.music : new List<KlangMusicTrackSO>();
+                Snapshots = bank != null ? bank.snapshots : new List<KlangSnapshotSO>();
+                Surfaces = bank != null ? bank.acousticMaterials : new List<KlangAcousticMaterialSO>();
+                if (bank == null) return;
+                Id = bank.Id;
+                Mixer = bank.mixer;
+                Materials = bank.materials;
+            }
+        }
+
+        private static KlangCompiledBank Compile(Content content, KlangReport report)
+        {
             var tables = new KlangTableBuilder();
             var result = new KlangCompiledBank();
-            KlangMaterialMatrixSO? materials = Usable(bank.materials, report) ? bank.materials : null;
-            KlangMixerSO? mixer = Usable(bank.mixer, report) ? bank.mixer : null;
+            KlangMaterialMatrixSO? materials = Usable(content.Materials, report) ? content.Materials : null;
+            KlangMixerSO? mixer = Usable(content.Mixer, report) ? content.Mixer : null;
 
             result._info[0] = new KlangBankInfo
             {
-                Id = bank.Id,
+                Id = content.Id,
                 FoleyBus = (int)(materials == null ? KlangBusKind.Foley : materials.bus),
                 FoleyMaxInstances = materials == null ? 16 : Mathf.Clamp(materials.maxInstances, 1, 64),
             };
 
-            List<KlangEventSO> events = Pick(bank.events, report);
+            List<KlangEventSO> events = Pick(content.Events, report);
             Dictionary<KlangAttenuationSO, int> attenuations = Attenuations(events, result, tables, report);
             new KlangEventFlattener(tables, attenuations).Compile(events, result);
-            result._matrix = KlangMatrixTable.Compile(materials, tables);
+            if (!content.SkipMatrix) result._matrix = KlangMatrixTable.Compile(materials, tables);
             KlangMixerCompiler.Compile(mixer, result);
-            KlangMixerCompiler.Compile(Pick(bank.snapshots, report), result);
+            KlangMixerCompiler.Compile(Pick(content.Snapshots, report), result);
             var ints = new List<int>();
-            KlangMusicCompiler.Compile(Pick(bank.music, report), result, tables, ints);
-            Surfaces(Pick(bank.acousticMaterials, report), result);
+            KlangMusicCompiler.Compile(Pick(content.Music, report), result, tables, ints);
+            Surfaces(Pick(content.Surfaces, report), result);
 
             result._links = tables.Links.ToArray();
             result._ints = ints.ToArray();

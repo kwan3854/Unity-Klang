@@ -23,7 +23,7 @@ namespace Klang.Editor.Baking
             if (Directory.Exists(PlayerFolder)) Directory.Delete(PlayerFolder, true);
             if (KlangBankBaker.BakeAll(baked, PlayerFolder, report).IsError) throw new BuildFailedException(Describe(report));
             foreach (KlangBakeResult bank in baked)
-                context.AddAdditionalPathToStreamingAssets(bank.BinaryPath, "Klang/" + Path.GetFileName(bank.BinaryPath));
+                context.AddAdditionalPathToStreamingAssets(bank.BinaryPath, KlangBankFiles.Folder + "/" + Path.GetFileName(bank.BinaryPath));
         }
 
         internal static string Describe(KlangReport report)

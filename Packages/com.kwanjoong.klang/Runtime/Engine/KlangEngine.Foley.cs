@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Klang.Authoring;
 using Klang.Components;
 using Klang.Native;
 using UnityEngine;
@@ -8,7 +9,6 @@ namespace Klang
 {
     public sealed unsafe partial class KlangEngine
     {
-        private const float WetThreshold = 0.2f;
         private static readonly float[] SurfaceWeight = { 0f, 0.32f, 0.26f, 0.21f, 0.17f, 0.11f }; // SPEC_02, in modifier order
         private const float ThudHz = 180f; // SPEC_02: load strengthens a shoe below this frequency
         private int _strikes;
@@ -25,8 +25,7 @@ namespace Klang
         /// </summary>
         public KlangResult<KlangHandle> Strike(in KlangImpact impact)
         {
-            float hardness = KlangSynthTemplates.Hardness[(int)impact.Striker & 15];
-            return Contact(impact, new StrikerShape { Hardness = hardness, Position = 0.37f, Pitch = 1f, Thud = 1f }, "Strike");
+            return Contact(impact, new StrikerShape { Hardness = KlangMaterialPresets.Get(impact.Striker).Hardness, Position = 0.37f, Pitch = 1f, Thud = 1f }, "Strike");
         }
 
         /// <summary>
@@ -47,41 +46,41 @@ namespace Klang
         {
             KlangError error = CheckContact(impact, out KlangSurfaceModifier modifier);
             if (error != KlangError.None) return Refused(error, call);
-            ref readonly KlangFoleyCell cell = ref _foley.Resolve(impact.Striker, impact.Target, modifier);
+            ref readonly KlangMatrixEntry cell = ref _foley.Resolve(impact.Striker, impact.Target, modifier, out ulong patch);
             if (impact.NormalSpeed < cell.MinSpeed) return KlangHandle.None;
             int index = StartContact(KlangInstanceKind.Strike, impact);
             if (index < 0) return Refused(KlangError.CapacityExceeded, call);
             ref KlangInstance instance = ref _instances[index];
 
             float velocity = Mathf.Clamp01(impact.NormalSpeed / KlangSynthTemplates.FullSpeed), root = Mathf.Sqrt(velocity);
-            float hardness = striker.Hardness, reference = KlangSynthTemplates.ReferenceMass[(int)impact.Target];
+            float hardness = striker.Hardness, reference = cell.ReferenceMassKg;
             // The target's mass sets the pitch. How hard the contact is depends on what both sides bring along.
             float weight = Mathf.Clamp(Mathf.Pow(Mathf.Max(impact.EffectiveMass, 0.001f) / (reference * 0.5f), 0.2f), 0.5f, 1.5f);
             var trigger = new NativeModalTrigger
             {
                 striker_material = (uint)impact.Striker, target_material = (uint)impact.Target,
                 // The recorded surface replaces the synthetic one.
-                surface_modifier = cell.SurfaceCount > 0 ? (uint)KlangSurfaceModifier.Dry : (uint)modifier,
+                surface_modifier = cell.Surface.Count > 0 ? (uint)KlangSurfaceModifier.Dry : (uint)modifier,
                 velocity_mps = impact.NormalSpeed, mass_kg = reference, hardness = hardness, strike_position = striker.Position,
                 size_scale = cell.SizeScale * KlangMath.NextRange(ref instance.Rng, 0.985f, 1.015f), damping_scale = cell.DampingScale, brightness = cell.Brightness,
-                wetness = Mathf.Clamp01(impact.Wetness), gain = weight * KlangMath.DbToGain(cell.LayerGainDb.y), seed = KlangMath.Next(ref instance.Rng),
+                wetness = Mathf.Clamp01(impact.Wetness), gain = weight * cell.BodyGain, seed = KlangMath.Next(ref instance.Rng),
             };
             KlangVoiceMix mix = ContactMix(ref instance);
             NativeVoiceCommand command = Command(ref instance, index, mix);
             command.source_kind = KlangAbi.KLANG_SOURCE_MODAL;
-            command.source = cell.Patch != 0UL ? cell.Patch : KlangSynthTemplates.BuiltInPatch(impact.Target);
+            command.source = patch;
             command.flags |= KlangAbi.KLANG_VOICE_FLAG_SPATIAL | KlangAbi.KLANG_VOICE_FLAG_END_WHEN_INAUDIBLE;
             NativeSpatialParams spatial;
             Place(ref instance, _spatial, &spatial);
             error = AddContactVoice(index, _api.PlayModal(_engine, &command, &spatial, &trigger, out ulong voice), voice, mix);
             // One command per layer, but the same frame and the same handle.
             command.source_kind = KlangAbi.KLANG_SOURCE_CLIP;
-            KlangError layers = PlayLayer(index, command, &spatial, cell.FirstTransient, cell.TransientCount, root * (0.2f + 0.13f * hardness) * weight, cell.LayerGainDb.x, striker.Pitch, striker.Thud);
-            if (layers == KlangError.None) layers = PlayLayer(index, command, &spatial, cell.FirstTail, cell.TailCount, root * 0.35f * weight, cell.LayerGainDb.y);
+            KlangError layers = PlayLayer(index, command, &spatial, cell.Transients, root * (0.2f + 0.13f * hardness) * weight * cell.TransientGain, striker.Pitch, striker.Thud);
+            if (layers == KlangError.None) layers = PlayLayer(index, command, &spatial, cell.Tails, root * 0.35f * weight * cell.BodyGain);
             float surface = SurfaceWeight[(int)modifier] * (modifier == KlangSurfaceModifier.Wet ? Mathf.Clamp01(impact.Wetness > 0f ? impact.Wetness : 1f) : 1f);
             // An authored overlay on a dry cell has no weight of its own; it takes its gain from the asset.
             if (surface == 0f) surface = 0.26f;
-            if (layers == KlangError.None) layers = PlayLayer(index, command, &spatial, cell.FirstSurface, cell.SurfaceCount, root * surface, cell.LayerGainDb.z);
+            if (layers == KlangError.None) layers = PlayLayer(index, command, &spatial, cell.Surface, root * surface * cell.SurfaceGain);
             if (instance.FirstVoice < 0)
             {
                 Release(index);
@@ -96,7 +95,7 @@ namespace Klang
         {
             KlangError error = CheckContact(contact, out KlangSurfaceModifier modifier);
             if (error != KlangError.None) return Refused(error, "BeginScrape");
-            ref readonly KlangFoleyCell cell = ref _foley.Resolve(contact.Striker, contact.Target, modifier);
+            ref readonly KlangMatrixEntry cell = ref _foley.Resolve(contact.Striker, contact.Target, modifier, out _);
             int index = StartContact(KlangInstanceKind.Scrape, contact);
             if (index < 0) return Refused(KlangError.CapacityExceeded, "BeginScrape");
             ref KlangInstance instance = ref _instances[index];
@@ -150,10 +149,10 @@ namespace Klang
 
         private KlangError CheckContact(in KlangImpact impact, out KlangSurfaceModifier modifier)
         {
-            modifier = impact.Wetness >= WetThreshold ? KlangSurfaceModifier.Wet : impact.Modifier;
+            modifier = impact.Wetness >= KlangMatrixTable.WetThreshold ? KlangSurfaceModifier.Wet : impact.Modifier;
             if (_engine == 0UL) return KlangError.EngineNotRunning;
             if (!KlangMath.IsFinite(impact.Position) || !float.IsFinite(impact.NormalSpeed) || !float.IsFinite(impact.EffectiveMass) || !float.IsFinite(impact.Wetness)) return KlangError.NotFinite;
-            return KlangFoleyTable.IsValid(impact.Striker, impact.Target, modifier) ? KlangError.None : KlangError.InvalidArgument;
+            return KlangMatrixTable.IsValid(impact.Striker, impact.Target, modifier) ? KlangError.None : KlangError.InvalidArgument;
         }
 
         /// <summary>Contacts share one limit. The oldest strike gives way; a scrape never does, because it would not come back.</summary>
@@ -204,14 +203,14 @@ namespace Klang
             return KlangError.None;
         }
 
-        private KlangError PlayLayer(int index, NativeVoiceCommand command, NativeSpatialParams* spatial, int first, int count, float gain, float gainDb, float pitch = 1f, float thud = 1f)
+        private KlangError PlayLayer(int index, NativeVoiceCommand command, NativeSpatialParams* spatial, in KlangSlice layer, float gain, float pitch = 1f, float thud = 1f)
         {
-            if (count == 0) return KlangError.None;
+            if (layer.Count == 0) return KlangError.None;
             ref KlangInstance instance = ref _instances[index];
-            ref KlangClipStore.Entry clip = ref _clips.Entries[_foley.Clips[first + KlangMath.NextIndex(ref instance.Rng, count)]];
+            ref KlangClipStore.Entry clip = ref _clips.Entries[_foley.Clip(layer, KlangMath.NextIndex(ref instance.Rng, layer.Count))];
             if (clip.Id == 0UL) return clip.Error;
             var mix = ContactMix(ref instance);
-            float level = mix.Gain * gain * KlangMath.DbToGain(gainDb);
+            float level = mix.Gain * gain;
             mix.Gain = command.gain = Mathf.Min(4f, level);
             mix.Pitch = command.pitch = pitch * KlangMath.NextRange(ref instance.Rng, 0.97f, 1.03f);
             command.source = clip.Id;

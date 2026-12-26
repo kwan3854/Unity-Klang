@@ -7,8 +7,10 @@ namespace Klang.Authoring
     /// <summary>What makes an event playable. Errors stop a bake; warnings are likely mistakes that still play.</summary>
     internal static class KlangEventRules
     {
-        /// <summary>Deeper graphs are refused, so walking one can recurse safely.</summary>
-        internal const int MaxDepth = 64;
+        /// <summary>What the engine follows from the root to a sound, both included.</summary>
+        internal const int MaxDepth = KlangVoicePath.MaxDepth;
+        /// <summary>Walking stops here, long after the graph was too deep, so any asset can be checked safely.</summary>
+        private const int MaxRecursion = 64;
 
         internal static void Check(KlangEventSO asset, KlangReport report)
         {
@@ -178,15 +180,18 @@ namespace Klang.Authoring
         {
             if (!byId.TryGetValue(asset.rootId, out KlangNode? root)) return;
             var parents = new Dictionary<int, int>();
-            var done = new HashSet<int>();
+            var heights = new Dictionary<int, int>(); // nodes on the longest way down, for every node that was visited
             var path = new HashSet<int>();
-            Walk(root);
+            int depth = Walk(root);
+            if (depth > MaxDepth) report.Error(KlangIssueCode.CapacityExceeded, "nodes", "the longest way from the root to a sound has " + (depth >= MaxRecursion ? "too many" : depth.ToString()) + " nodes; the engine follows " + MaxDepth);
             foreach (KlangNode node in byId.Values)
-                if (!done.Contains(node.id)) report.Warn(KlangIssueCode.UnreachableNode, At(node, ""), "no path leads here from the root, so it never plays");
+                if (!heights.ContainsKey(node.id)) report.Warn(KlangIssueCode.UnreachableNode, At(node, ""), "no path leads here from the root, so it never plays");
+            Inputs(asset, byId, heights, report);
 
-            void Walk(KlangNode node)
+            int Walk(KlangNode node)
             {
-                if (path.Count >= MaxDepth) { report.Error(KlangIssueCode.CapacityExceeded, At(node, ""), "the graph is deeper than " + MaxDepth); return; }
+                if (path.Count >= MaxRecursion) return MaxRecursion;
+                int below = 0;
                 path.Add(node.id);
                 foreach (int id in node.children)
                 {
@@ -194,12 +199,35 @@ namespace Klang.Authoring
                     if (path.Contains(id)) { report.Error(KlangIssueCode.GraphCycle, At(node, "children"), "node " + id + " contains itself"); continue; }
                     if (parents.TryGetValue(id, out int other)) report.Warn(KlangIssueCode.SharedNode, At(child, ""), "used by nodes " + other + " and " + node.id + ", which share its play state");
                     else parents.Add(id, node.id);
-                    if (!done.Contains(id)) Walk(child);
+                    below = System.Math.Max(below, heights.TryGetValue(id, out int known) ? known : Walk(child));
                 }
 
                 path.Remove(node.id);
-                done.Add(node.id);
+                return heights[node.id] = below + 1;
             }
+        }
+
+        /// <summary>An instance has a fixed number of parameters and switch groups, so a frame of the game never allocates.</summary>
+        private static void Inputs(KlangEventSO asset, Dictionary<int, KlangNode> byId, Dictionary<int, int> reachable, KlangReport report)
+        {
+            var parameters = new HashSet<ulong>();
+            var groups = new HashSet<ulong>();
+            foreach (KlangRtpcCurve? curve in asset.parameters)
+                if (curve != null && !string.IsNullOrEmpty(curve.parameter)) parameters.Add(KlangRtpcId.From(curve.parameter).Value);
+            foreach (KlangNode node in byId.Values)
+            {
+                if (!reachable.ContainsKey(node.id)) continue;
+                if (node is KlangBlendNode blend && !string.IsNullOrEmpty(blend.parameter)) parameters.Add(KlangRtpcId.From(blend.parameter).Value);
+                if (node is KlangSwitchNode change && !string.IsNullOrEmpty(change.group)) groups.Add(KlangId.From(change.group).Value);
+                if (!(node is KlangModalSynthNode) && !(node is KlangContinuousSynthNode)) continue;
+                parameters.Add(KlangRtpcId.Velocity.Value);
+                parameters.Add(KlangRtpcId.Mass.Value);
+                parameters.Add(KlangRtpcId.Wetness.Value);
+                parameters.Add(KlangRtpcId.Tension.Value);
+            }
+
+            if (parameters.Count > KlangEventData.MaxParameters) report.Error(KlangIssueCode.CapacityExceeded, "parameters", parameters.Count + " parameters, those of its synths included; an event has room for " + KlangEventData.MaxParameters);
+            if (groups.Count > KlangEventData.MaxGroups) report.Error(KlangIssueCode.CapacityExceeded, "nodes", groups.Count + " switch groups; an event has room for " + KlangEventData.MaxGroups);
         }
 
         private static void Curve(KlangEventSO asset, int index, Dictionary<int, KlangNode> byId, KlangReport report)

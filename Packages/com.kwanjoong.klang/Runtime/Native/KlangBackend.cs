@@ -51,6 +51,7 @@ namespace Klang.Native
         internal abstract int SnapshotApply(ulong engine, uint snapshot, NativeSnapshotTransition* transition);
 
         internal abstract int TrackCreate(ulong engine, NativeMusicTrackDesc* desc, NativeMusicMarker* markers, out ulong track);
+        internal abstract int TrackDestroy(ulong engine, ulong track);
         internal abstract int Transition(ulong engine, NativeMusicTransition* transition);
         internal abstract int StemGain(ulong engine, ulong track, uint stem, float gain, float rampMs, uint quantize);
         internal abstract int MusicPosition(ulong engine, NativeMusicPosition* position);

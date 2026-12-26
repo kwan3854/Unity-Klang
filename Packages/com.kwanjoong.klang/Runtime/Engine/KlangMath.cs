@@ -15,6 +15,9 @@ namespace Klang
 
         internal static float GainToDb(float gain) => gain > 1e-7f ? 20f * MathF.Log10(gain) : -144f;
 
+        /// <summary>The position of a fader with this gain. Silence is the end of its travel, -80 dB.</summary>
+        internal static float GainToFaderDb(float gain) => MathF.Max(SilenceDb, GainToDb(gain));
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static bool IsFinite(in Vector3 v) => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
 

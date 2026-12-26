@@ -43,7 +43,7 @@ namespace Klang
 
     internal struct KlangCurveData
     {
-        internal const int Points = 64;
+        internal const int Points = KlangCurveTable.RtpcPoints;
         internal int Parameter; // index into KlangEventData.Parameters
         internal KlangRtpcCurve.Target Target;
         internal int Node;      // -1 is the whole event
@@ -60,19 +60,23 @@ namespace Klang
 
     internal struct KlangModalData { internal ulong Patch; internal int CustomPatch; internal NativeModalTrigger Trigger; }
 
-    /// <summary>A <c>KlangEventSO</c> flattened for playback, plus the little state an event carries between plays.</summary>
+    /// <summary>One event of a compiled bank, ready to play, plus the little state an event carries between plays.</summary>
     internal sealed class KlangEventData
     {
         internal const int MaxParameters = 16, MaxGroups = 4;
 
         internal KlangId Id;
-        internal string Key = "";
         internal KlangBusKind Bus;
         internal KlangSpatialMode Spatial;
         internal NativeSpatialParams SpatialTemplate;
-        internal KlangAttenuationSO? Attenuation;
+        /// <summary>Null for the falloff of the library.</summary>
+        internal KlangCompiledAttenuation? Attenuation;
+        /// <summary>The points of its own distance curve, or empty.</summary>
+        internal float[] Rolloff = Array.Empty<float>();
         internal float ReverbSendDb, GainMinDb, GainMaxDb, PitchMin, PitchMax, Cooldown;
-        internal int MaxInstances, Priority, Root;
+        internal int MaxInstances, Priority;
+        /// <summary>-1 for an event that cannot play: it has a structural error, or no nodes.</summary>
+        internal int Root = -1;
         internal KlangEventSO.Steal Steal;
         internal bool Virtualize;
 

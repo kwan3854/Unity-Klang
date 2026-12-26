@@ -138,9 +138,11 @@ namespace Klang.Authoring
             return true;
         }
 
+        /// <summary>The 64 points of a parameter curve, evenly spaced from its Min to its Max.</summary>
+        public ReadOnlySpan<float> CurvePoints(in KlangCompiledRtpc rtpc) => new ReadOnlySpan<float>(_curvePoints, rtpc.Table * KlangCurveTable.RtpcPoints, KlangCurveTable.RtpcPoints);
+
         /// <summary>The value of a parameter curve, by linear interpolation in its 64 points.</summary>
-        public float Evaluate(in KlangCompiledRtpc rtpc, float value)
-            => KlangCurveTable.Sample(new ReadOnlySpan<float>(_curvePoints, rtpc.Table * KlangCurveTable.RtpcPoints, KlangCurveTable.RtpcPoints), rtpc.Min, rtpc.Max, value);
+        public float Evaluate(in KlangCompiledRtpc rtpc, float value) => KlangCurveTable.Sample(CurvePoints(rtpc), rtpc.Min, rtpc.Max, value);
 
         /// <summary>The 32 gains for <c>klang_engine_set_rolloff_curve</c>. Empty when the model has no curve.</summary>
         public ReadOnlySpan<float> RolloffCurve(in KlangCompiledAttenuation attenuation)

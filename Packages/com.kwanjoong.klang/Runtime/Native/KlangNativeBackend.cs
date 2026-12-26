@@ -110,6 +110,7 @@ namespace Klang.Native
         internal override int SnapshotApply(ulong engine, uint snapshot, NativeSnapshotTransition* transition) => KlangNative.klang_snapshot_apply(engine, snapshot, transition);
 
         internal override int TrackCreate(ulong engine, NativeMusicTrackDesc* desc, NativeMusicMarker* markers, out ulong track) => KlangNative.klang_music_track_create(engine, desc, markers, out track);
+        internal override int TrackDestroy(ulong engine, ulong track) => KlangNative.klang_music_track_destroy(engine, track);
         internal override int Transition(ulong engine, NativeMusicTransition* transition) => KlangNative.klang_music_transition(engine, transition);
         internal override int StemGain(ulong engine, ulong track, uint stem, float gain, float rampMs, uint quantize) => KlangNative.klang_music_set_stem_gain(engine, track, stem, gain, rampMs, quantize);
         internal override int MusicPosition(ulong engine, NativeMusicPosition* position) => KlangNative.klang_music_get_position(engine, position);

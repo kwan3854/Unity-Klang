@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
+using Klang.Authoring;
 using Klang.Native;
 
 namespace Klang
@@ -10,6 +12,8 @@ namespace Klang
         private struct BusShadow { internal bool HasGain, Muted, Dirty; internal float GainDb, FadeMs; }
 
         private readonly BusShadow[] _busShadow = new BusShadow[KlangAbi.KLANG_MAX_BUSES];
+        private readonly List<KlangSnapshotRow> _snapshotRows = new List<KlangSnapshotRow>();
+        private KlangCompiledBank _mixerTables = null!; // where the buses come from
         private KlangMixerData _mixer = null!;
 
         /// <summary>Moves the fader of a bus: the value replaces the one of the mixer asset. -80 dB and below is silence.</summary>
@@ -53,7 +57,7 @@ namespace Klang
             ref BusShadow shadow = ref _busShadow[bus];
             var values = new NativeBusParams
             {
-                gain = KlangMath.DbToGain(shadow.HasGain ? shadow.GainDb : _mixer.GainDb[bus]), width = 1f, ramp_ms = fadeMs,
+                gain = Math.Min(4f, KlangMath.DbToGain(shadow.HasGain ? shadow.GainDb : _mixer.GainDb[bus]) * _mixer.ReturnGain[bus]), width = 1f, ramp_ms = fadeMs,
                 flags = shadow.Muted ? KlangAbi.KLANG_BUS_FLAG_MUTE : 0u,
             };
             int status = _api.BusParams(_engine, bus, &values);
@@ -102,34 +106,64 @@ namespace Klang
             for (int i = 0; i < _mixer.Snapshots.Count; i++) if (_mixer.Snapshots[i].Dirty) SendSnapshot((uint)i);
         }
 
-        private void UploadMixer()
+        /// <summary>
+        /// Sends the whole mixer. With <paramref name="old"/>, which the engine is playing, it moves there smoothly. What is
+        /// gone is taken out first, because the native mixer refuses even a passing loop between buses.
+        /// </summary>
+        private void UploadMixer(KlangMixerData? old)
         {
+            float fadeMs = old != null ? 20f : 0f;
+            if (old != null)
+            {
+                foreach (KlangDspSlot slot in old.Racks) if (!Continues(slot)) ClearSlot(slot);
+                for (uint bus = 0; bus < KlangAbi.KLANG_MAX_BUSES; bus++) if (old.ReverbSend[bus] > 0f && _mixer.ReverbSend[bus] <= 0f) SendReverb(bus, fadeMs);
+                for (uint bus = 1; bus < KlangAbi.KLANG_MAX_BUSES; bus++) if (old.Parents[bus] != _mixer.Parents[bus]) Accept(_api.BusParent(_engine, bus, KlangAbi.KLANG_BUS_MASTER), "the bus tree");
+            }
+
             for (uint bus = 0; bus < KlangAbi.KLANG_MAX_BUSES; bus++)
             {
                 if ((_mixer.Known & (1u << (int)bus)) == 0) continue;
                 if (bus != KlangAbi.KLANG_BUS_MASTER) Accept(_api.BusParent(_engine, bus, _mixer.Parents[bus]), "the bus tree");
-                KlangResult sent = SendBus(bus, 0f);
-                if (sent.IsError && sent.Error != KlangError.NotImplemented) KlangLog.Content("bus " + bus + " was refused by the engine (" + sent.Error + ").");
-                float send = KlangMath.DbToGain(_mixer.ReverbSendDb[bus]);
-                if (send <= 0f) continue;
-                var values = new NativeSendParams { gain = send };
-                Accept(_api.BusSend(_engine, bus, KlangAbi.KLANG_BUS_REVERB_SEND, &values), "a reverb send");
+                KlangResult sent = SendBus(bus, fadeMs);
+                if (sent.IsError && sent.Error != KlangError.NotImplemented) KlangLog.Content("bus " + (KlangBusKind)bus + " was refused by the engine (" + sent.Error + ").");
+                if (_mixer.ReverbSend[bus] > 0f) SendReverb(bus, fadeMs);
             }
 
             foreach (KlangDspSlot slot in _mixer.Racks)
             {
                 NativeDspParams values = slot.Values;
-                Accept(_api.BusDsp(_engine, slot.Bus, slot.Slot, &values), "an effect on bus " + slot.Bus);
+                Accept(_api.BusDsp(_engine, slot.Bus, slot.Slot, &values), "an effect on bus " + (KlangBusKind)slot.Bus);
             }
 
             for (int i = 0; i < _mixer.Snapshots.Count; i++)
             {
                 KlangSnapshotData snapshot = _mixer.Snapshots[i];
-                snapshot.Applied = 0f;
-                fixed (NativeParamValue* values = snapshot.Values) if (values != null) Accept(_api.SnapshotDefine(_engine, (uint)i, values, (uint)snapshot.Values.Length), "a snapshot");
+                snapshot.Applied = old != null ? float.NaN : 0f; // send the weight again to an engine that knew the old one
+                fixed (NativeParamValue* values = snapshot.Values) Accept(_api.SnapshotDefine(_engine, (uint)i, values, (uint)snapshot.Values.Length), "a snapshot");
             }
 
-            ApplySnapshots(0f);
+            ApplySnapshots(fadeMs);
+        }
+
+        private void SendReverb(uint bus, float rampMs)
+        {
+            var values = new NativeSendParams { gain = _mixer.ReverbSend[bus], ramp_ms = rampMs };
+            Accept(_api.BusSend(_engine, bus, KlangAbi.KLANG_BUS_REVERB_SEND, &values), "a reverb send");
+        }
+
+        /// <summary>The new mixer has the same effect in the slot, listening to the same bus: it only gets other values.</summary>
+        private bool Continues(in KlangDspSlot slot)
+        {
+            foreach (KlangDspSlot other in _mixer.Racks)
+                if (other.Bus == slot.Bus && other.Slot == slot.Slot) return other.Values.kind == slot.Values.kind && other.Values.key_bus == slot.Values.key_bus;
+            return false;
+        }
+
+        private void ClearSlot(in KlangDspSlot slot)
+        {
+            NativeDspParams none;
+            _api.DspDefault(KlangAbi.KLANG_DSP_NONE, &none);
+            Accept(_api.BusDsp(_engine, slot.Bus, slot.Slot, &none), "an empty rack slot");
         }
     }
 }

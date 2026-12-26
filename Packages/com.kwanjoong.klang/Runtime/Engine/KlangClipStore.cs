@@ -26,6 +26,14 @@ namespace Klang
         internal int Waiting { get; private set; }
         internal long Bytes { get; private set; }
 
+        /// <summary>Every clip of a bank. Returns the index of each clip row, -1 for a clip that is missing.</summary>
+        internal int[] AddAll(Authoring.KlangCompiledBank bank)
+        {
+            var indices = new int[bank.Clips.Length];
+            for (int row = 0; row < indices.Length; row++) indices[row] = bank.Clips[row] is { } clip && clip != null ? Add(clip) : -1;
+            return indices;
+        }
+
         internal int Add(AudioClip clip)
         {
             if (_index.TryGetValue(clip, out int index)) return index;

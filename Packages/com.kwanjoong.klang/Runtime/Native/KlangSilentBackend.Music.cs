@@ -34,7 +34,7 @@ namespace Klang.Native
             Clip stem = e.Clips[track.stems[0] - 1];
             double scale = e.Config.sample_rate / (double)stem.Rate, pass = (track.loop_end_frame != 0 ? track.loop_end_frame : stem.Frames) * scale;
             double start = Math.Floor(elapsed / pass) * pass, first = double.PositiveInfinity;
-            foreach (ulong marker in e.Markers[e.Music.Track - 1])
+            foreach (ulong marker in e.Markers[e.Music.Track - 1]!)
             {
                 double at = start + marker * scale;
                 first = Math.Min(first, at < elapsed ? at + pass : at);
@@ -49,8 +49,11 @@ namespace Klang.Native
             EmitTicks(e, music.Pending ? Math.Min(now, music.PendingAt) : now);
             if (!music.Pending || now <= music.PendingAt) return; // the frame at PendingAt has not been rendered yet
             NativeMusicTransition request = music.Request;
-            music = new Music { Track = request.track, Origin = music.PendingAt };
-            Push(e, new NativeEvent { kind = KLANG_EVENT_MUSIC_TRANSITION, sample_time = music.Origin, track = request.track });
+            ulong at = music.PendingAt;
+            // The same bar and beat of another track: the grid goes on.
+            music = request.sync_position != 0 && music.Track != 0 && request.track != 0
+                ? new Music { Track = request.track, Origin = music.Origin, NextTick = music.NextTick } : new Music { Track = request.track, Origin = at };
+            Push(e, new NativeEvent { kind = KLANG_EVENT_MUSIC_TRANSITION, sample_time = at, track = request.track });
             EmitTicks(e, now);
         }
 
@@ -85,20 +88,34 @@ namespace Klang.Native
             track = 0;
             Engine? e = Find(engine);
             if (e == null) return KLANG_STATUS_INVALID_ENGINE;
-            if (e.TrackCount >= e.Tracks.Length) return KLANG_STATUS_CAPACITY_EXCEEDED;
-            e.Tracks[e.TrackCount] = *desc;
+            int free = Array.IndexOf(e.Markers, null);
+            if (free < 0) return KLANG_STATUS_CAPACITY_EXCEEDED;
+            e.Tracks[free] = *desc;
             var frames = new ulong[desc->marker_count];
             for (int i = 0; i < frames.Length; i++) frames[i] = markers[i].frame;
-            e.Markers[e.TrackCount] = frames;
-            track = (ulong)++e.TrackCount;
+            e.Markers[free] = frames;
+            track = (ulong)free + 1UL;
             return KLANG_STATUS_OK;
         }
+
+        internal override int TrackDestroy(ulong engine, ulong track)
+        {
+            Engine? e = Find(engine);
+            if (e == null) return KLANG_STATUS_INVALID_ENGINE;
+            if (!IsTrack(e, track)) return KLANG_STATUS_INVALID_HANDLE;
+            e.Markers[track - 1UL] = null;
+            if (e.Music.Pending && e.Music.Request.track == track) e.Music.Pending = false;
+            if (e.Music.Track == track) e.Music.Track = 0;
+            return KLANG_STATUS_OK;
+        }
+
+        private static bool IsTrack(Engine e, ulong track) => track - 1UL < (ulong)e.Markers.Length && e.Markers[track - 1UL] != null;
 
         internal override int Transition(ulong engine, NativeMusicTransition* transition)
         {
             Engine? e = Find(engine);
             if (e == null) return KLANG_STATUS_INVALID_ENGINE;
-            if (transition->track > (ulong)e.TrackCount) return KLANG_STATUS_INVALID_HANDLE;
+            if (transition->track != 0 && !IsTrack(e, transition->track)) return KLANG_STATUS_INVALID_HANDLE;
             e.Music.Pending = true;
             e.Music.PendingAt = Quantize(e, Now(e), transition->quantize);
             e.Music.Request = *transition;

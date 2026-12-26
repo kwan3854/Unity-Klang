@@ -34,7 +34,7 @@ namespace Klang.Editor.Baking
     public static class KlangBankBaker
     {
         public const string DefaultFolder = "Library/Klang/Banks";
-        public const string BinaryExtension = ".klangbank", ManifestExtension = ".manifest.json";
+        public const string BinaryExtension = KlangBankFiles.Extension, ManifestExtension = ".manifest.json";
         public const int ManifestVersion = 1;
 
         /// <summary>The file name of a bank: its id, so any key is safe on any file system and the runtime can compute it.</summary>
@@ -81,12 +81,8 @@ namespace Klang.Editor.Baking
             return report.HasErrors ? KlangResult.Fail(KlangError.AssetNotBaked) : KlangResult.Ok;
         }
 
-        /// <summary>Reads a baked file back as the runtime does, with the clips of its bank.</summary>
-        public static KlangResult<KlangCompiledBank> Load(string binaryPath, KlangBankSO bank)
-        {
-            if (bank == null || !File.Exists(binaryPath)) return KlangError.AssetNotBaked;
-            return KlangCompiledBank.FromBytes(File.ReadAllBytes(binaryPath), KlangBankCompiler.CollectClips(bank));
-        }
+        /// <summary>Reads a baked file back as the player does, with the clips of its bank.</summary>
+        public static KlangResult<KlangCompiledBank> Load(string binaryPath, KlangBankSO bank) => KlangBankFiles.Read(binaryPath, bank);
 
         private static bool WriteIfDifferent(string path, byte[] content)
         {

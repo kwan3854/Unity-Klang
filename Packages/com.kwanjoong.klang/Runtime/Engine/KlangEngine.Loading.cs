@@ -11,92 +11,86 @@ namespace Klang
     {
         private readonly KlangParameterTable _parameters;
         private readonly Dictionary<ulong, KlangEventData> _events = new Dictionary<ulong, KlangEventData>();
-        private readonly Dictionary<KlangAttenuationSO, uint> _curves = new Dictionary<KlangAttenuationSO, uint>();
+        /// <summary>The distance curves in the slots of the native engine: whose they are, and their points.</summary>
+        private readonly List<(ulong Id, float[] Points)> _curves = new List<(ulong, float[])>();
         private KlangBankSO? _bank;
+        private KlangCompiledBank _tables = null!;
         private KlangClipStore _clips = null!;
         private KlangEventCompiler _compiler = null!;
         private KlangFoleyTable _foley = null!;
         private ulong[] _patches = Array.Empty<ulong>();
         private bool _tracksWaiting, _reportedMissingFeature;
 
+        /// <summary>The bank the engine was given as assets. Null for a baked bank and without a bank.</summary>
         public KlangBankSO? Bank => _bank;
+        /// <summary>The bank that is loaded, authored or baked.</summary>
+        public KlangId BankId => _tables.Id;
         /// <summary>Clips whose samples Unity is still loading. Events that need them return <see cref="KlangError.BankNotLoaded"/>.</summary>
         public int ClipsLoading => _clips.Waiting;
 
-        /// <summary>Replaces everything that is loaded and stops what plays. Null leaves only procedural Foley and voice chat.</summary>
+        /// <summary>
+        /// Replaces everything that is loaded and stops what plays. The assets are compiled as they are now, unsaved edits
+        /// included. Null leaves only procedural Foley and voice chat.
+        /// </summary>
         public KlangResult LoadBank(KlangBankSO? bank)
         {
             if (_engine == 0UL) return KlangError.EngineNotRunning;
             Compile(bank);
+            return Reload();
+        }
+
+        /// <summary>The same for a baked bank: <c>KlangBankFiles.Load</c> or <see cref="KlangCompiledBank.FromBytes"/>.</summary>
+        public KlangResult LoadBank(KlangCompiledBank bank)
+        {
+            if (_engine == 0UL) return KlangError.EngineNotRunning;
+            if (bank == null) return KlangError.InvalidArgument;
+            _bank = null;
+            Read(bank);
+            return Reload();
+        }
+
+        private KlangResult Reload()
+        {
             KlangError error = Rebuild();
             return error == KlangError.None ? KlangResult.Ok : error;
         }
 
-        /// <summary>
-        /// Adds one event, or replaces it while the engine runs: live editing. Playing instances take over new gains and
-        /// curves; when the graph itself changed, they fade out instead.
-        /// </summary>
-        public KlangResult LoadEvent(KlangEventSO asset)
-        {
-            if (_engine == 0UL) return KlangError.EngineNotRunning;
-            if (asset == null) return KlangError.InvalidArgument;
-            if (!asset.Id.IsValid) return KlangError.InvalidId;
-            KlangEventData data = _compiler.Compile(asset);
-            UploadPatches();
-            Bind(data);
-            _clips.Pump(_api, _engine, _config.highQualityResampling);
-            if (_events.TryGetValue(data.Id.Value, out KlangEventData old))
-            {
-                bool same = old.SameShape(data);
-                if (same) (data.Active, data.FirstInstance, data.LastInstance, data.LastPlay) = (old.Active, old.FirstInstance, old.LastInstance, old.LastPlay);
-                for (int i = _activeCount - 1; i >= 0; i--)
-                {
-                    int index = _active[i];
-                    ref KlangInstance instance = ref _instances[index];
-                    if (instance.Event != old) continue;
-                    if (same)
-                    {
-                        instance.Event = data;
-                        instance.ParametersDirty = instance.MotionDirty = true;
-                    }
-                    else if (!instance.Stopping) StopInstance(index, 20f);
-                }
-            }
-
-            _events[data.Id.Value] = data;
-            DropUnusedPatches();
-            return KlangResult.Ok;
-        }
-
         public bool HasEvent(KlangId id) => _events.ContainsKey(id.Value);
 
-        /// <summary>Assets to plain data. Touches no native state.</summary>
+        /// <summary>Compiles the assets and reads the result. Touches no native state.</summary>
         private void Compile(KlangBankSO? bank)
         {
             _bank = bank;
+            var report = new KlangReport();
+            Read(bank != null ? KlangBankCompiler.Compile(bank, report).Value : KlangBankCompiler.Procedural());
+            LogErrors(report);
+            if (bank == null) return;
+            // Left out by the compiler: known, but not playable.
+            foreach (KlangEventSO? asset in bank.events)
+                if (asset != null && asset.Id.IsValid && !_events.ContainsKey(asset.Id.Value)) _events.Add(asset.Id.Value, new KlangEventData { Id = asset.Id });
+        }
+
+        private static void LogErrors(KlangReport report)
+        {
+            foreach (KlangIssue issue in report.Issues) if (issue.Severity == KlangSeverity.Error) KlangLog.Content(issue.ToString(), issue.Context);
+        }
+
+        /// <summary>A compiled bank to the data the engine plays from. Baked files and assets both end up here.</summary>
+        private void Read(KlangCompiledBank bank)
+        {
+            _tables = bank;
             _clips = new KlangClipStore();
             _compiler = new KlangEventCompiler(_clips, _parameters);
+            _compiler.Open(bank);
             _events.Clear();
-            _curves.Clear();
             _tracks.Clear();
-            _foley = new KlangFoleyTable(bank != null ? bank.materials : null, _clips, _compiler);
-            _mixer = new KlangMixerData(bank != null ? bank.mixer : null, bank != null ? bank.snapshots : null, _api);
-            if (bank == null) return;
-            foreach (KlangEventSO? asset in bank.events)
-            {
-                if (asset == null) continue;
-                KlangEventData data = _compiler.Compile(asset);
-                if (!data.Id.IsValid) KlangLog.Content("event '" + asset.name + "' has no key and cannot be played.", asset);
-                else if (!_events.TryAdd(data.Id.Value, data)) KlangLog.Content("two events use the key '" + data.Key + "'; the first one wins.", asset);
-            }
-
-            foreach (KlangMusicTrackSO? asset in bank.music)
-            {
-                if (asset == null) continue;
-                var track = new KlangMusicData(asset, _clips, _parameters);
-                if (track.Id.IsValid && track.Segments.Length > 0) _tracks[track.Id.Value] = track;
-                else KlangLog.Content("music track '" + asset.name + "' has no key or no segment.", asset);
-            }
+            for (int i = 0; i < bank.Events.Length; i++) _events[bank.Events[i].Id.Value] = _compiler.Read(i);
+            for (int i = 0; i < bank.Tracks.Length; i++) _tracks[bank.Tracks[i].Id.Value] = new KlangMusicData(bank, i, _clips, _parameters);
+            _foley = new KlangFoleyTable(bank, _clips, _compiler);
+            _mixerTables = bank;
+            _snapshotRows.Clear();
+            for (int i = 0; i < bank.Snapshots.Length; i++) _snapshotRows.Add(new KlangSnapshotRow(bank, i));
+            _mixer = new KlangMixerData(_mixerTables, _snapshotRows, _api);
         }
 
         /// <summary>Plain data to native objects. Runs again for every new native engine.</summary>
@@ -105,9 +99,10 @@ namespace Klang
             _patches = Array.Empty<ulong>();
             UploadPatches();
             UploadFoleyPatches();
+            _curves.Clear();
+            _replaced.Clear();
             foreach (KlangEventData data in _events.Values) Bind(data);
-            foreach (KeyValuePair<KlangAttenuationSO, uint> curve in _curves) UploadCurve(curve.Key, curve.Value);
-            UploadMixer();
+            UploadMixer(null);
             foreach (KlangMusicData track in _tracks.Values) foreach (KlangSegmentData segment in track.Segments) segment.Track = 0;
             _tracksWaiting = _tracks.Count > 0;
             FinishLoading();
@@ -163,65 +158,116 @@ namespace Klang
 
         private bool IsPatchUsed(int patch)
         {
-            foreach (KlangFoleyCell cell in _foley.Cells) if (cell.CustomPatch == patch) return true;
+            if (Array.IndexOf(_foley.CustomPatches, patch) >= 0) return true;
             foreach (KlangEventData data in _events.Values) foreach (KlangModalData modal in data.Modals) if (modal.CustomPatch == patch) return true;
             return false;
         }
 
         private void UploadFoleyPatches()
         {
-            for (int i = 0; i < _foley.Cells.Length; i++)
+            for (int i = 0; i < _foley.Patches.Length; i++)
             {
-                ref KlangFoleyCell cell = ref _foley.Cells[i];
-                cell.Patch = cell.CustomPatch >= 0 ? _patches[cell.CustomPatch] : 0UL; // 0: the body of the target
+                int custom = _foley.CustomPatches[i];
+                _foley.Patches[i] = custom >= 0 ? _patches[custom] : KlangSynthTemplates.BuiltInPatch((KlangMaterialKind)(i % KlangMatrixTable.Materials));
             }
         }
 
-        /// <summary>Fills in what depends on the native engine or on other assets.</summary>
+        /// <summary>Creates the native tracks whose clips have arrived.</summary>
+        private void UploadTracks()
+        {
+            _tracksWaiting = false;
+            foreach (KlangMusicData music in _tracks.Values)
+            {
+                foreach (KlangSegmentData segment in music.Segments)
+                {
+                    if (segment.Track != 0UL || segment.Error != KlangError.BankNotLoaded) continue;
+                    UploadSegment(music, segment);
+                    _tracksWaiting |= segment.Error == KlangError.BankNotLoaded;
+                }
+            }
+        }
+
+        private void UploadSegment(KlangMusicData music, KlangSegmentData segment)
+        {
+            var desc = new NativeMusicTrackDesc
+            {
+                struct_size = (uint)sizeof(NativeMusicTrackDesc), bus = KlangAbi.KLANG_BUS_MUSIC, bpm = music.Bpm, beats_per_bar = (uint)music.BeatsPerBar,
+                beat_unit = (uint)music.BeatUnit, subdivisions = 1, user_data = segment.Id.Value,
+            };
+            int rate = 0;
+            long frames = 0;
+            for (int i = 0; i < segment.Clips.Length; i++)
+            {
+                if (segment.Clips[i] < 0) continue;
+                ref KlangClipStore.Entry clip = ref _clips.Entries[segment.Clips[i]];
+                if (clip.Id == 0UL) { segment.Error = clip.Error; return; }
+                desc.stems[(int)desc.stem_count] = clip.Id;
+                desc.stem_gain[(int)desc.stem_count++] = KlangMath.DbToGain(music.StemGainDb[i]);
+                rate = clip.Rate;
+                frames = Math.Max(frames, clip.Frames);
+            }
+
+            if (desc.stem_count == 0) { segment.Error = KlangError.AssetNotBaked; return; }
+            segment.Seconds = frames / (float)rate;
+            double bar = music.SecondsPerBar * rate;
+            if (segment.Loop) desc.loop_end_frame = (ulong)Math.Min(frames, Math.Round(segment.Bars * bar));
+            const int most = 256;
+            NativeMusicMarker* markers = stackalloc NativeMusicMarker[most];
+            foreach (int exit in segment.ExitBars)
+            {
+                double frame = Math.Round(exit * bar);
+                if (desc.marker_count == most || frame > frames) break; // a clip that is too short has no such bar
+                markers[desc.marker_count++] = new NativeMusicMarker { frame = (ulong)frame, marker_id = (uint)exit + 1u }; // 0 is no marker
+            }
+
+            int status = _api.TrackCreate(_engine, &desc, markers, out segment.Track);
+            segment.Error = status == KlangAbi.KLANG_STATUS_OK ? KlangError.None : KlangResult.MapNative(status);
+            if (!Accept(status, "segment " + (Array.IndexOf(music.Segments, segment) + 1) + " of a music track")) segment.Track = 0UL;
+        }
+
+        /// <summary>Fills in what depends on the native engine.</summary>
         private void Bind(KlangEventData data)
         {
             for (int i = 0; i < data.Modals.Length; i++) if (data.Modals[i].CustomPatch >= 0) data.Modals[i].Patch = _patches[data.Modals[i].CustomPatch];
             NativeSpatialParams spatial = _spatial;
             spatial.mode = (uint)data.Spatial;
-            KlangAttenuationSO? shape = data.Attenuation;
-            if (shape != null)
+            if (data.Attenuation is { } shape)
             {
-                spatial.min_distance_m = Mathf.Max(0.01f, shape.minDistance);
-                spatial.max_distance_m = Mathf.Max(spatial.min_distance_m + 0.01f, shape.maxDistance);
-                spatial.cone_inner_deg = Mathf.Clamp(shape.innerCone, 0f, 360f);
-                spatial.cone_outer_deg = Mathf.Clamp(shape.outerCone, spatial.cone_inner_deg, 360f);
-                spatial.cone_outer_gain = Mathf.Min(1f, KlangMath.DbToGain(shape.outerConeGainDb));
-                spatial.air_absorption = shape.airAbsorption;
-                spatial.doppler_factor = shape.doppler;
-                spatial.rolloff = (uint)shape.model;
-                if (shape.model == KlangAttenuationSO.Model.Curve) spatial.rolloff_curve = CurveIndex(shape, ref spatial.rolloff);
+                spatial.min_distance_m = shape.MinDistance;
+                spatial.max_distance_m = shape.MaxDistance;
+                spatial.cone_inner_deg = shape.InnerConeDegrees;
+                spatial.cone_outer_deg = shape.OuterConeDegrees;
+                spatial.cone_outer_gain = Mathf.Min(1f, shape.OuterConeGain);
+                spatial.air_absorption = shape.AirAbsorption;
+                spatial.doppler_factor = shape.Doppler;
+                spatial.rolloff = (uint)shape.Model;
+                if (shape.Model == KlangAttenuationSO.Model.Curve) spatial.rolloff_curve = CurveSlot(shape.Id.Value, data.Rolloff, ref spatial.rolloff);
             }
 
             data.SpatialTemplate = spatial;
         }
 
-        private uint CurveIndex(KlangAttenuationSO shape, ref uint rolloff)
+        private uint CurveSlot(ulong id, float[] points, ref uint rolloff)
         {
-            if (_curves.TryGetValue(shape, out uint index)) return index;
-            if (_curves.Count == KlangAbi.KLANG_ROLLOFF_CURVES)
+            int slot = _curves.FindIndex(curve => curve.Id == id);
+            if (slot >= 0 && points.AsSpan().SequenceEqual(_curves[slot].Points)) return (uint)slot;
+            if (slot < 0)
             {
-                KlangLog.Content("more than " + KlangAbi.KLANG_ROLLOFF_CURVES + " attenuation curves; '" + shape.Key + "' falls off linearly.", shape);
-                rolloff = KlangAbi.KLANG_ROLLOFF_LINEAR;
-                return 0;
+                if (_curves.Count == KlangAbi.KLANG_ROLLOFF_CURVES)
+                {
+                    KlangLog.Content("more than " + KlangAbi.KLANG_ROLLOFF_CURVES + " attenuation curves; the next one falls off linearly.");
+                    rolloff = KlangAbi.KLANG_ROLLOFF_LINEAR;
+                    return 0;
+                }
+
+                slot = _curves.Count;
+                _curves.Add(default);
             }
 
-            index = (uint)_curves.Count;
-            _curves.Add(shape, index);
-            UploadCurve(shape, index);
-            return index;
-        }
-
-        private void UploadCurve(KlangAttenuationSO shape, uint index)
-        {
-            const int points = (int)KlangAbi.KLANG_ROLLOFF_CURVE_POINTS;
-            float* gains = stackalloc float[points];
-            for (int i = 0; i < points; i++) gains[i] = Mathf.Clamp01(shape.gainByDistance.Evaluate(i / (points - 1f)));
-            Accept(_api.SetRolloff(_engine, index, gains, (uint)points), "attenuation '" + shape.Key + "'");
+            // An edited curve keeps its slot, so sounds that already play follow it.
+            _curves[slot] = (id, points);
+            fixed (float* gains = points) Accept(_api.SetRolloff(_engine, (uint)slot, gains, (uint)points.Length), "a distance curve");
+            return (uint)slot;
         }
     }
 }

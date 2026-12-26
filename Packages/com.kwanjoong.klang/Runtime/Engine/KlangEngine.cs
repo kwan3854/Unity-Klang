@@ -30,7 +30,12 @@ namespace Klang
         private NativeSpatialParams _spatial;
 
         /// <summary>Starts an engine. Fails without throwing: read <see cref="KlangResult{T}.Error"/>.</summary>
-        public static KlangResult<KlangEngine> Create(in KlangEngineConfig config, KlangBankSO? bank = null)
+        public static KlangResult<KlangEngine> Create(in KlangEngineConfig config, KlangBankSO? bank = null) => Create(config, bank, null);
+
+        /// <summary>Starts an engine with a baked bank, as a player does: see <c>KlangBankFiles</c>.</summary>
+        public static KlangResult<KlangEngine> Create(in KlangEngineConfig config, KlangCompiledBank bank) => bank != null ? Create(config, null, bank) : Refuse(KlangError.BankNotLoaded);
+
+        private static KlangResult<KlangEngine> Create(in KlangEngineConfig config, KlangBankSO? bank, KlangCompiledBank? baked)
         {
             KlangEngineConfig settings = config.Sanitized();
             KlangError problem = SelectBackend(settings.backend, out KlangBackend api);
@@ -43,7 +48,7 @@ namespace Klang
             }
 
             var engine = new KlangEngine(api, settings);
-            KlangError error = engine.Start(bank);
+            KlangError error = engine.Start(bank, baked);
             if (error != KlangError.None)
             {
                 engine.Dispose();
@@ -101,9 +106,10 @@ namespace Klang
             _listener = new KlangListenerPose { Forward = Vector3.forward, Up = Vector3.up };
         }
 
-        private KlangError Start(KlangBankSO? bank)
+        private KlangError Start(KlangBankSO? bank, KlangCompiledBank? baked)
         {
-            Compile(bank);
+            if (baked != null) Read(baked);
+            else Compile(bank);
             KlangError error = StartNative();
             if (error != KlangError.None) return error;
             KlangEngineRegistry.Add(this);
@@ -215,6 +221,7 @@ namespace Klang
             _frame++;
             _api.SampleClock(_engine, out _clock);
             if (_clips.Waiting > 0 || _tracksWaiting) FinishLoading();
+            if (_replaced.Count > 0) DropReplacedTracks();
             AdvancePrograms();
             Flush();
             PollTelemetry();

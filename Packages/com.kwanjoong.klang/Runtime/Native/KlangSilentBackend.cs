@@ -42,8 +42,8 @@ namespace Klang.Native
             internal Clip[] Clips = Array.Empty<Clip>();
             internal Stream[] Streams = Array.Empty<Stream>();
             internal NativeMusicTrackDesc[] Tracks = Array.Empty<NativeMusicTrackDesc>();
-            internal ulong[][] Markers = Array.Empty<ulong[]>();
-            internal int ClipCount, PatchCount, TrackCount;
+            internal ulong[]?[] Markers = Array.Empty<ulong[]>(); // null is a free track
+            internal int ClipCount, PatchCount;
             internal ulong Dropped, RenderCalls;
             internal Music Music;
         }
@@ -101,7 +101,7 @@ namespace Klang.Native
                 {
                     Generation = _generation, Config = *config, Clips = new Clip[config->max_clips],
                     Streams = new Stream[config->max_pcm_streams], Tracks = new NativeMusicTrackDesc[config->max_music_tracks],
-                    Markers = new ulong[config->max_music_tracks][],
+                    Markers = new ulong[]?[config->max_music_tracks],
                 };
                 engine = ((ulong)_generation << 32) | (SlotBase + i);
                 return KLANG_STATUS_OK;
