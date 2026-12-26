@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Unity-Klang Logo">
+  <defs>
+    <linearGradient id="bgL" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#11151b"/>
+      <stop offset="100%" stop-color="#0b0e12"/>
+    </linearGradient>
+    <radialGradient id="gL" cx="122" cy="122" r="115" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff4d2a" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ff4d2a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mL" x1="0" y1="0" x2="0" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="vL" x1="120" y1="20" x2="240" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff623d"/>
+      <stop offset="100%" stop-color="#e63e1c"/>
+    </linearGradient>
+    <clipPath id="kClipL">
+      <rect x="88" y="0" width="150" height="220"/>
+    </clipPath>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="url(#bgL)"/>
+  <rect width="256" height="256" rx="48" fill="url(#gL)"/>
+  <rect x="2" y="2" width="252" height="252" rx="46" fill="none" stroke="#252e3d" stroke-width="3"/>
+  <g transform="translate(22, 30) scale(0.92)">
+    <path d="M 18 14 V 104 C 18 130 35 146 56 146 C 77 146 94 130 94 104 V 14"
+          fill="none" stroke="url(#mL)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="round"/>
+    <rect x="47.5" y="144" width="17" height="58" fill="url(#mL)"/>
+    <g clip-path="url(#kClipL)">
+      <path d="M 186 16 L 98 102 L 188 194"
+            fill="none" stroke="url(#mL)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="bevel"/>
+    </g>
+    <path d="M 156 67 A 48 48 0 0 1 156 137"
+          fill="none" stroke="url(#vL)" stroke-width="14" stroke-linecap="butt"/>
+    <path d="M 182 46 A 78 78 0 0 1 182 158"
+          fill="none" stroke="url(#mL)" stroke-width="14" stroke-linecap="butt"/>
+    <path d="M 208 25 A 108 108 0 0 1 208 179"
+          fill="none" stroke="url(#vL)" stroke-width="14" stroke-linecap="butt"/>
+  </g>
+</svg>
