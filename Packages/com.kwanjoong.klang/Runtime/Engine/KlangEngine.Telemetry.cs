@@ -1,4 +1,5 @@
 #nullable enable
+#pragma warning disable UAC0009 // Unity 7 has no DEVELOPMENT_BUILD: there UNITY_ENABLE_CHECKS decides
 using System;
 using Klang.Native;
 using UnityEngine;
@@ -28,7 +29,7 @@ namespace Klang
         public void PollTelemetry()
         {
             if (_engine == 0UL) return;
-            _api.Update(_engine);
+            UpdateNative();
             fixed (NativeTelemetrySnapshot* snapshot = &_telemetry) _api.Telemetry(_engine, snapshot);
             if (_telemetry.last_render_frames > 0) _blockFrames = (int)_telemetry.last_render_frames;
             if (_telemetry.render_calls != _renderCalls && _telemetry.cpu_us_last > 0f) _cpu.Add(_telemetry.cpu_us_last);
@@ -39,12 +40,31 @@ namespace Klang
             if (_engine != 0UL) WatchMusicEnd();
         }
 
+        /// <summary>klang_engine_update. In a development build LiveLink may change something first, and the call is timed.</summary>
+        private void UpdateNative()
+        {
+#if DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR
+            LiveTap?.BeforeUpdate(this);
+            if ((_liveSent & KlangAbi.KLANG_LIVE_FLAG_STAGES) != 0)
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                _api.Update(_engine);
+                _updateMicros = (float)((System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1e6 / System.Diagnostics.Stopwatch.Frequency);
+                return;
+            }
+#endif
+            _api.Update(_engine);
+        }
+
         private void PollEvents()
         {
             // The ring holds 2048; more than that per frame can only be new arrivals.
             for (int batch = 0; batch < 8 && _engine != 0UL; batch++)
             {
                 if (_api.PollEvents(_engine, _scratch.Events, KlangScratch.EventCapacity, out uint count) != KlangAbi.KLANG_STATUS_OK) return;
+#if DEVELOPMENT_BUILD || UNITY_ENABLE_CHECKS || UNITY_EDITOR
+                if (count > 0) LiveTap?.OnEvents(this, _scratch.Events, count);
+#endif
                 for (uint i = 0; i < count; i++)
                 {
                     NativeEvent e = _scratch.Events[i];
