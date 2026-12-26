@@ -5,7 +5,7 @@
 //! a power of two, so nothing special happens when they wrap after a day.
 
 use crate::abi::*;
-use crate::dsp::{Playhead, t90_coefficient};
+use crate::dsp::{Playhead, gain_to_db, t90_coefficient};
 use crate::resample::{Feed, Window};
 use crate::rt::{QUANTUM, limit};
 use core::cell::UnsafeCell;
@@ -206,19 +206,18 @@ impl StreamSource {
             .map_or(0.0, |cell| unsafe { *cell.get() })
     }
 
-    /// RMS and peak of `count` frames from `position` on, up to `end`.
-    fn level(&self, position: u32, count: u32, end: u32) -> (f32, f32) {
+    /// RMS of `count` frames from `position` on, up to `end`.
+    fn level(&self, position: u32, count: u32, end: u32) -> f32 {
         let count = count.min(end.wrapping_sub(position)).min(4096);
-        let (mut energy, mut peak) = (0f32, 0f32);
+        let mut energy = 0f32;
         for offset in 0..count {
             for channel in 0..self.channels() {
                 let x = self.sample(position.wrapping_add(offset), channel);
                 energy += x * x;
-                peak = peak.max(x.abs());
             }
         }
         let samples = (count * self.ring.channels).max(1);
-        ((energy / samples as f32).sqrt(), peak)
+        (energy / samples as f32).sqrt()
     }
 }
 
@@ -291,26 +290,22 @@ pub struct StreamState {
     open: bool,
     hold: u32,
     power: f32,
-    /// Peak-holding level for the voice score and for telemetry.
+    /// Peak-holding level for the voice score.
     pub level: f32,
-    pub peak: f32,
 }
 
-impl Default for StreamState {
-    fn default() -> Self {
-        Self {
-            phase: Phase::Filling,
-            since: 0,
-            end: 0,
-            drift: 0.0,
-            gate: 0.0,
-            open: false,
-            hold: 0,
-            power: 0.0,
-            level: 0.0,
-            peak: 0.0,
-        }
-    }
+impl StreamState {
+    pub const NEW: Self = Self {
+        phase: Phase::Filling,
+        since: 0,
+        end: 0,
+        drift: 0.0,
+        gate: 0.0,
+        open: false,
+        hold: 0,
+        power: 0.0,
+        level: 0.0,
+    };
 }
 
 /// What a stream voice does in one quantum.
@@ -324,6 +319,8 @@ pub struct StreamPlan {
     pub finished: bool,
     /// Sound to drop: the playhead continues at this frame.
     pub jump: Option<u32>,
+    /// The jump cuts sound that is playing.
+    pub cut: bool,
     /// Correction of the speed for the next quantum.
     pub ratio: f32,
     /// Voice gate at the end of the quantum.
@@ -358,7 +355,7 @@ impl StreamState {
         };
         if self.phase == Phase::Filling {
             if fill < source.target && !ended {
-                self.settle(source, 0.0, 0.0, sample_rate);
+                self.settle(source, 0.0, sample_rate);
                 plan.gate = self.gate;
                 return plan;
             }
@@ -401,7 +398,7 @@ impl StreamState {
                 let excess = MAX_EXCESS_MS * 0.001 * source.sample_rate as f32;
                 if fill as f32 > target + excess && plan.jump.is_none() {
                     plan.jump = Some(written.wrapping_sub(source.target));
-                    plan.restart = true;
+                    (plan.restart, plan.cut) = (true, true);
                     self.since = now;
                     self.drift = 0.0;
                 }
@@ -412,12 +409,12 @@ impl StreamState {
             }
         }
         let consumed = ((step.saturating_mul(QUANTUM as u64)) >> 32) as u32;
-        let (mut rms, mut peak) = source.level(frame, consumed.max(1), self.end);
+        let mut rms = source.level(frame, consumed.max(1), self.end);
         if let Phase::Dry { since } = self.phase {
             let gone = now as f32 - since as f32;
             plan.fade = Some((1.0 - (gone + 1.0) / edge, -1.0 / edge));
             if gone > 0.0 {
-                (rms, peak) = (0.0, 0.0);
+                rms = 0.0;
             }
             if now + QUANTUM as u64 >= since + edge as u64 {
                 // Silent from here. Continue behind the gap, or stop for good.
@@ -430,7 +427,7 @@ impl StreamState {
                 plan.jump = None;
             }
         }
-        self.settle(source, rms, peak, sample_rate);
+        self.settle(source, rms, sample_rate);
         plan.gate = self.gate;
         plan
     }
@@ -441,7 +438,7 @@ impl StreamState {
     }
 
     /// Follows the level with the voice gate.
-    fn settle(&mut self, source: &StreamSource, rms: f32, peak: f32, sample_rate: f32) {
+    fn settle(&mut self, source: &StreamSource, rms: f32, sample_rate: f32) {
         let rate = sample_rate / QUANTUM as f32;
         let time = |ms: f32| t90_coefficient(ms, rate);
         self.power += (rms * rms - self.power) * time(10.0);
@@ -457,8 +454,16 @@ impl StreamState {
             }
         }
         let release = time(200.0);
-        self.level = rms.max(self.level * (1.0 - release));
-        self.peak = peak.max(self.peak * (1.0 - release));
+        // What was written last is heard one buffer later, so a voice is awake before its onset.
+        let written = source.written();
+        let recent = written.wrapping_sub(source.released()).min(256);
+        let ahead = source.level(written.wrapping_sub(recent), recent, written);
+        let ahead = if source.voice_chat && !self.open && gain_to_db(ahead) < GATE_OPEN_DB {
+            0.0
+        } else {
+            ahead
+        };
+        self.level = rms.max(ahead).max(self.level * (1.0 - release));
         if !source.voice_chat {
             self.gate = 1.0;
             return;
@@ -522,7 +527,7 @@ mod tests {
     #[test]
     fn playback_fills_runs_dry_and_recovers() {
         let (mut writer, source) = stream(0, 4_096, 10.0); // 480 frames
-        let mut state = StreamState::default();
+        let mut state = StreamState::NEW;
         let mut head = Playhead {
             position: 0,
             step: 1 << 32,
@@ -566,7 +571,7 @@ mod tests {
     fn voice_chat_absorbs_clock_drift() {
         // The sender runs 0.3 % fast; 30 ms are buffered.
         let (mut writer, source) = stream(KLANG_PCM_FLAG_VOICE_CHAT, 8_192, 30.0);
-        let mut state = StreamState::default();
+        let mut state = StreamState::NEW;
         let nominal = 1u64 << 32;
         let mut head = Playhead {
             position: 0,

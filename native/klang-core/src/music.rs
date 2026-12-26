@@ -8,7 +8,9 @@ use crate::abi::{
 /// accumulated, so the grid cannot drift.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MusicClock {
-    pub origin: u64,
+    /// Time of tick 0: a sample and a fraction of one. It may lie before the start of the engine.
+    origin: i64,
+    fraction: f64,
     pub bpm: f64,
     pub samples_per_tick: f64,
     pub ticks_per_beat: u32,
@@ -24,7 +26,8 @@ impl MusicClock {
             && (1..=16).contains(&desc.subdivisions)
             && desc.flags == 0;
         valid.then(|| Self {
-            origin: desc.origin_sample,
+            origin: desc.origin_sample.min(i64::MAX as u64) as i64,
+            fraction: 0.0,
             bpm: desc.bpm,
             samples_per_tick: f64::from(sample_rate) * 60.0 / desc.bpm * 4.0
                 / f64::from(desc.beat_unit)
@@ -34,18 +37,31 @@ impl MusicClock {
         })
     }
 
-    /// First sample of a tick.
+    /// The same grid with tick 0 at `origin + fraction`.
+    pub fn anchored(self, origin: i64, fraction: f64) -> Self {
+        Self {
+            origin,
+            fraction,
+            ..self
+        }
+    }
+
+    pub fn origin(&self) -> i64 {
+        self.origin
+    }
+
+    /// First sample of a tick. Ticks before the start of the engine report 0.
     #[inline]
     pub fn sample_of(&self, tick: u64) -> u64 {
-        self.origin
-            .saturating_add((tick as f64 * self.samples_per_tick).round() as u64)
+        let elapsed = (tick as f64 * self.samples_per_tick + self.fraction).round();
+        self.origin.saturating_add(elapsed as i64).max(0) as u64
     }
 
     /// First multiple of `every` ticks that starts at or after `sample`.
     #[inline]
     pub fn next_tick(&self, sample: u64, every: u32) -> u64 {
         let every = u64::from(every.max(1));
-        let elapsed = sample.saturating_sub(self.origin) as f64;
+        let elapsed = (sample as i64).saturating_sub(self.origin).max(0) as f64;
         // The estimate can be one step low or high because ticks are rounded to samples.
         let mut step =
             ((elapsed / (self.samples_per_tick * every as f64)) as u64).saturating_sub(1);
@@ -55,7 +71,7 @@ impl MusicClock {
         step.saturating_mul(every)
     }
 
-    fn ticks_per_bar(&self) -> u32 {
+    pub fn ticks_per_bar(&self) -> u32 {
         self.ticks_per_beat.saturating_mul(self.beats_per_bar)
     }
 

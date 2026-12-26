@@ -2,6 +2,7 @@
 
 use crate::abi::*;
 use crate::dsp::{Limiter, LoudnessMeter, SILENCE_DB, TruePeakDetector, gain_to_db};
+use crate::events::{TELEMETRY, Telemetry};
 use crate::music::MusicClock;
 use crate::rt::{FpGuard, microseconds_per_tick, sanitize, ticks};
 use crate::sync::{Consumer, MailboxReader, MailboxWriter, Producer, mailbox, ring};
@@ -9,7 +10,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 const COMMANDS: usize = KLANG_COMMAND_RING_CAPACITY as usize;
-const TELEMETRY: usize = KLANG_TELEMETRY_RING_CAPACITY as usize;
 const QUANTUM: usize = KLANG_QUANTUM_FRAMES as usize;
 
 /// Bits of `klang_capabilities()` that this build implements.
@@ -25,17 +25,8 @@ pub enum Command {
     SetClock(Option<MusicClock>),
 }
 
-/// Audio-to-control message.
-#[derive(Clone, Copy, Debug)]
-pub enum Telemetry {
-    Event(KlangEvent),
-    Meter(KlangMeterFrame),
-    Envelope(KlangVoiceEnvelope),
-}
-
-// The slab sizes promised in section 2: a whole voice command, or 64 bytes of telemetry, + tag.
+// The slab size promised in section 2: a whole voice command and a tag.
 const _: () = assert!(size_of::<Command>() <= size_of::<KlangVoiceCommand>() + 8);
-const _: () = assert!(size_of::<Telemetry>() == 72);
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Published {
@@ -335,8 +326,8 @@ impl Renderer {
             match self.commands.pop() {
                 Some(Command::SetClock(clock)) => {
                     self.music = clock.map(|mut clock| {
-                        if clock.origin == 0 {
-                            clock.origin = self.now;
+                        if clock.origin() == 0 {
+                            clock = clock.anchored(self.now as i64, 0.0);
                         }
                         clock
                     });

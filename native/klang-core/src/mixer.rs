@@ -852,7 +852,8 @@ fn approach(from: f32, to: f32, step: f32) -> f32 {
     }
 }
 
-fn matrix(width: f32, balance: f32) -> [f32; 4] {
+/// `[l from l, l from r, r from l, r from r]`.
+pub fn matrix(width: f32, balance: f32) -> [f32; 4] {
     if width == 1.0 && balance == 0.0 {
         return IDENTITY;
     }
@@ -861,7 +862,8 @@ fn matrix(width: f32, balance: f32) -> [f32; 4] {
     [same * left, other * left, other * right, same * right]
 }
 
-fn apply_matrix([left, right]: &mut Stereo, from: [f32; 4], to: [f32; 4]) {
+/// Mixes the channels while the gains move from `from` to `to`.
+pub fn apply_matrix([left, right]: &mut Stereo, from: [f32; 4], to: [f32; 4]) {
     let step: [f32; 4] = core::array::from_fn(|i| (at(&to, i) - at(&from, i)) / QUANTUM as f32);
     for (index, (l, r)) in left.iter_mut().zip(right).enumerate() {
         let t = (index + 1) as f32;

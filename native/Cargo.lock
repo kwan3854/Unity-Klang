@@ -13,6 +13,9 @@ dependencies = [
 [[package]]
 name = "klang-core"
 version = "0.1.0"
+dependencies = [
+ "klang-synth",
+]
 
 [[package]]
 name = "klang-ffi"
