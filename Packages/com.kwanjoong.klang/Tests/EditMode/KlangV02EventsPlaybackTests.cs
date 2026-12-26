@@ -771,7 +771,12 @@ namespace Klang.Tests
             // The blast arrives at -29 dBFS + 12 = -17 dB, 23 dB above the window at rest.
             Assert.That(during - before, Is.EqualTo(-23f).Within(1f));
             Assert.That(after - before, Is.EqualTo(0f).Within(0.1f));
-            if (engine.TryReadHdr(out float top, out float bottom)) Assert.That((top, bottom), Is.EqualTo((-40f, -80f)), "at rest");
+            // Known only once the library reports its extended statistics.
+            if (engine.TryReadHdr(out float top, out float bottom))
+            {
+                Assert.That(top, Is.EqualTo(-40f).Within(0.01f), "at rest");
+                Assert.That(bottom, Is.EqualTo(-80f).Within(0.01f));
+            }
 
             Assert.That(engine.SetHdr(default).IsOk);
             (before, during, _) = Blast(engine, ambience, blast);

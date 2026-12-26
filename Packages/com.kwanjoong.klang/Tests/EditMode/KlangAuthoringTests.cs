@@ -1301,17 +1301,19 @@ namespace Klang.Tests
             bank.events.Add(FullEvent("Event"));
             KlangCompiledBank compiled = Compile(bank);
             ref readonly KlangCompiledEvent sound = ref compiled.Events[compiled.FindEvent(KlangId.From("Event"))];
-            Assert.That(sound.Nodes.Count, Is.EqualTo(11));
+            Assert.That(sound.Nodes.Count, Is.EqualTo(15));
             Assert.That(compiled.Nodes[sound.Nodes.First].Kind, Is.EqualTo(KlangCompiledNodeKind.Timeline));
             Assert.That((sound.Priority, sound.MaxInstances, sound.Virtualize, sound.Bus), Is.EqualTo((200, 5, (byte)0, KlangBusKind.Foley)));
             Assert.That(sound.ReverbSend, Is.EqualTo(Mathf.Pow(10f, -9.5f / 20f)).Within(1e-6f));
             foreach (KlangCompiledNode node in compiled.Nodes)
-                for (int i = 0; i < node.Children.Count; i++) Assert.That(compiled.Links[node.Children.First + i], Is.InRange(1, 10));
+                for (int i = 0; i < node.Children.Count; i++) Assert.That(compiled.Links[node.Children.First + i], Is.InRange(1, 14));
 
             KlangCompiledRandom random = compiled.Randoms[0];
             Assert.That(compiled.Values.Slice(random.Weights.First, 2).ToArray(), Is.EqualTo(new[] { 0.25f, 0.75f }), "1 and 3 become shares");
             Assert.That(compiled.Switches[0].Group, Is.EqualTo(KlangId.From("Surface")));
             Assert.That(compiled.Ids[compiled.Switches[0].Values.First], Is.EqualTo(KlangId.From("Tile")));
+            Assert.That(compiled.Shuffles[0].NoRepeat, Is.EqualTo(2));
+            Assert.That(compiled.Shuffles[0].SharedByAllEmitters, Is.Zero);
         }
 
         [Test] public void EffectsUseTheLayoutOfTheHeader()
@@ -1411,7 +1413,7 @@ namespace Klang.Tests
             string manifest = File.ReadAllText(result.ManifestPath);
             var assets = new List<KlangAssetSO> { bank };
             bank.CollectAssets(assets);
-            Assert.That(assets.Count, Is.EqualTo(10), "bank, mixer, matrix, two events, attenuation, track, snapshot, two materials");
+            Assert.That(assets.Count, Is.EqualTo(12), "bank, mixer, matrix, two events, attenuation, modulator, parameters, track, snapshot, two materials");
             foreach (KlangAssetSO asset in assets)
             {
                 Assert.That(manifest, Does.Contain("\"" + asset.Key + "\""));
@@ -1448,8 +1450,12 @@ namespace Klang.Tests
         [Test] public void ABakedBankLoads()
         {
             var bank = (KlangBankSO)Save(Full(typeof(KlangBankSO)), "Bank");
-            KlangResult<KlangCompiledBank> loaded = KlangBankBaker.Load(Bake(bank).BinaryPath, bank);
+            KlangBakeResult baked = Bake(bank);
+            KlangResult<KlangCompiledBank> loaded = KlangBankBaker.Load(baked.BinaryPath, bank);
             Assert.That(loaded.IsOk, Is.True, loaded.ToString());
+            Assert.That(loaded.Value.ToBytes(), Is.EqualTo(File.ReadAllBytes(baked.BinaryPath)));
+            // A bake may add how each clip is stored. Everything else is what was authored.
+            loaded.Value._media = Array.Empty<KlangCompiledMedia>();
             Assert.That(loaded.Value.ToBytes(), Is.EqualTo(Compile(bank).ToBytes()));
             Assert.That(KlangBankBaker.Load(Output + "/none", bank).Error, Is.EqualTo(KlangError.AssetNotBaked));
         }
