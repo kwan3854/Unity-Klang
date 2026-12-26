@@ -195,8 +195,9 @@ fn n9_2_filters_take_a_fifth_of_the_time() {
         core::array::from_fn(|_| core::array::from_fn(|_| 0.3 * rng.bipolar()));
     let kernels = Kernels::of(Simd::Avx2);
     println!("N9.2: {}, {:?}", processor::machine(), kernels.simd());
-    // The engine moves the low-pass with distance, occlusion and air. The high-pass moves only when
-    // the game says so. For both at once the calculation of the filters themselves sets the limit.
+    // A cutoff moves only while the game changes it. When both move at once, the arithmetic of the
+    // filters themselves sets the limit: that case does not reach the five of the gate. Its floor is
+    // there to notice when it gets worse.
     for (name, moves, floor) in [
         ("still", [false, false], 5.0),
         ("low-pass glides", [true, false], 5.0),
@@ -296,10 +297,10 @@ fn n9_3_block_time_with_128_real_voices() {
                 );
                 p99 < LIMIT
             };
-            // As in N2: what other programs take from us may spoil a run, but not every one.
+            // As in N2: the clock counts, and what other programs do may spoil one run of three.
             met |= show("by the clock    ", times.clock);
             if let Some(busy) = times.processor {
-                met |= show("on the processor", busy);
+                show("on the processor", busy);
             }
             if met || real != 128 || !JUDGED {
                 break;
