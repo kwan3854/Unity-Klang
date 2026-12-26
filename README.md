@@ -116,7 +116,7 @@ Attach *even one* managed `OnAudioFilterRead` component anywhere in a Unity proj
   <img src="docs/images/bench-gc-light.svg" alt="Unity GC Immunity Benchmark" width="100%" />
 </picture>
 
-### 2. Rust SIMD Core — 6% of One Core for 512 Voices
+### 2. Rust SIMD Core — 7% of One Core for 512 Voices
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-cpu-dark.svg" />
@@ -128,7 +128,7 @@ Attach *even one* managed `OnAudioFilterRead` component anywhere in a Unity proj
 <summary><b>Verification Gates &amp; Reproducibility (N1–N6, U1–U7)</b></summary>
 
 - **N1 Zero-Alloc**: `0` heap allocations across `10,000` render callbacks with `1,706` voice steals active (`cargo test --release -p klang-bench n1_`).
-- **N2 Latency**: `512` logical / `64` real voices + 8 EQs + FDN-8 reverb + master limiter → **p50 `317 µs`**, **p99 `393 µs` CPU (`415 µs` wall)** (`cargo run --release -p klang-bench`).
+- **N2 Latency**: `512` logical / `64` real voices + 8 EQs + FDN-8 reverb + master limiter → **p50 `371 µs`**, **p99 `451 µs` CPU (`461 µs` wall)** with the live synths and spatial audio (`cargo test --release -p klang-bench n2_ -- --nocapture`).
 - **N3 Quantum Determinism**: Bit-identical output over `4,833,280` frames across block sizes `1, 64, 255, 256, 1024, 4096`.
 - **N4 Hostile Fuzzing**: `331,659` hostile C ABI calls + `792,000` debug-overflow calls → `0` panics, `0` NaNs.
 - **N5 True-Peak Ceiling**: `-0.379 dBTP` worst case (64× full-scale white noise), verified by an independent 32× sinc oversampler.
@@ -144,12 +144,14 @@ Attach *even one* managed `OnAudioFilterRead` component anywhere in a Unity proj
 Klang is designed for **modern Unity today and tomorrow** — not bolted onto deprecated Mono hacks:
 
 - **Pure Blittable C ABI (`klang.h`)**: Every struct across the managed↔native boundary is sequential value-type data (`#[repr(C)]` ↔ `[StructLayout(LayoutKind.Sequential)]`) with zero GC-pinned managed objects, zero Mono internals, and zero managed audio callbacks.
-- **CoreCLR Ready (Unity 7)**: As Unity migrates from Mono/IL2CPP to **CoreCLR (.NET)**, blittable P/Invoke gets *faster* (and opens zero-overhead `[SuppressGCTransition]` / `[LibraryImport]` paths). More importantly, while CoreCLR's GC drastically lowers pause times, Gen2/LOH stop-the-world pauses still exist — so Klang's native mixer thread remains **100% GC-immune on Mono, IL2CPP, and CoreCLR alike**.
+- **CoreCLR Ready (Unity 7)**: As Unity migrates from Mono/IL2CPP to **CoreCLR (.NET)**, blittable P/Invoke gets *faster* (and opens zero-overhead `[SuppressGCTransition]` / `[LibraryImport]` paths). More importantly, while CoreCLR's GC drastically lowers pause times, Gen2/LOH stop-the-world pauses still exist — so Klang's native mixer thread stays out of the collector's reach. Gate U4 measured **`0/10` dropouts on Mono (Editor and player) and on CoreCLR (Unity 7000.0.0b2 Editor)**; IL2CPP uses the same path and has not been measured yet.
 - **Forward-Looking Editor & Jobs Stack**: `Klang Studio` is 100% **UI Toolkit** (zero legacy IMGUI), telemetry uses `ProfilerRecorder` (identical across Mono/IL2CPP/CoreCLR), and output drivers sit behind a clean native render interface (`klang_engine_render_interleaved_f32`) for effortless future Unity Audio backend adoption.
 
 ---
 
 ## Install (OpenUPM & UPM)
+
+> **Tested so far:** macOS on Apple silicon, in the Editor and in a Mono player. Windows, Linux, mobile and IL2CPP have not been run yet.
 
 Unity **6000.0+** (Unity 6 & future Unity 7 CoreCLR). Releases follow strict **Semantic Versioning (`vMAJOR.MINOR.PATCH`)** with signed Git tags and automated GitHub Release tarballs.
 
@@ -193,7 +195,7 @@ https://github.com/kwan3854/Unity-Klang.git?path=/Packages/com.kwanjoong.klang#v
 
 ## Quickstart (Zero-Alloc C#)
 
-Klang uses pre-hashed value-type `KlangId` keys and its own zero-alloc `readonly struct KlangResult<T>` (zero collision with `NOPE` / `Result<T>`) — **zero string lookups, zero exceptions, zero GC allocations** on your gameplay hot path.
+Klang uses pre-hashed value-type `KlangId` keys and its own zero-alloc `readonly struct KlangResult<T>` (zero collision with `NOPE` / `Result<T>`) — **zero string lookups, zero exceptions, zero GC allocations** on your gameplay hot path. `KlangRuntimeHost.Engine` starts the engine and implements all three interfaces below; the [Quickstart](docs/QUICKSTART.md) sets up its bank.
 
 ```csharp
 using Klang;
@@ -212,20 +214,21 @@ public sealed class KitchenAudio
     }
 
     // 2. Or trigger physics-driven material resonance directly (no sample needed!)
-    public void OnMalletBonkPot(IKlangEngine engine, Vector3 hitPos, float speed)
+    public void OnMalletBonkPot(IKlangFoley foley, Vector3 hitPos, float speed)
     {
-        engine.PlayContact(new KlangContactRequest(
+        foley.Strike(new KlangImpact(
             striker: KlangMaterialKind.WoodHard,
             target:  KlangMaterialKind.EnamelPot,
-            surface: KlangSurfaceModifier.Dry,
-            impactSpeedMps: speed,
-            position: hitPos));
+            position: hitPos,
+            normalSpeed: speed,
+            effectiveMass: 0.5f,
+            modifier: KlangSurfaceModifier.Dry));
     }
 
     // 3. Queue a beat-synced interactive music transition (0-sample drift)
-    public void EnterCombat(IKlangEngine engine)
+    public void EnterCombat(IKlangMusic music)
     {
-        engine.Music.QueueSegment(MusicFight, KlangQuantize.NextBar);
+        music.TransitionTo(MusicFight, KlangQuantize.NextBar);
     }
 }
 ```

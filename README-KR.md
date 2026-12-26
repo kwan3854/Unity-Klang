@@ -117,7 +117,7 @@ Unity 프로젝트 어딘가에 `OnAudioFilterRead` 컴포넌트가 **단 하나
   <img src="docs/images/bench-gc-light.svg" alt="Unity GC 면역 벤치마크" width="100%" />
 </picture>
 
-### 2. Rust SIMD 코어 — 512 보이스를 단일 코어 6%로 처리
+### 2. Rust SIMD 코어 — 512 보이스를 단일 코어 7%로 처리
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-cpu-dark.svg" />
@@ -129,7 +129,7 @@ Unity 프로젝트 어딘가에 `OnAudioFilterRead` 컴포넌트가 **단 하나
 <summary><b>자동 검증 게이트 상세 (N1–N6, 링크 증명)</b></summary>
 
 - **N1 제로 할당**: 보이스 스틸링 `1,706`회 포함 `10,000` 콜백 연속 렌더링 동안 오디오 스레드 힙 할당 **`0 B`**.
-- **N2 처리 지연**: 논리 `512` / 실보이스 `64` + 8 EQ + FDN-8 리버브 + 마스터 리미터 → **p50 `317 µs`**, **p99 `393 µs` CPU (`415 µs` wall)**.
+- **N2 처리 지연**: 논리 `512` / 실보이스 `64` + 8 EQ + FDN-8 리버브 + 마스터 리미터 → 실시간 신디사이저와 공간 음향을 모두 켠 상태에서 **p50 `371 µs`**, **p99 `451 µs` CPU (`461 µs` wall)**.
 - **N3 블록 독립 결정론**: 버퍼 크기 `1, 64, 255, 256, 1024, 4096` 전 구간 `4,833,280` 프레임 **비트 단위 100% 동일**.
 - **N4 퍼즈 안정성**: 악의적 C ABI 입력 `33만+` 회 + 디버그 오버플로 검사 `79만+` 회 → **패닉 `0`, NaN `0`**.
 - **N5 트루피크 리미터**: 64개 풀스케일 화이트노이즈 동시 입력 시 독립 32× sinc 실측 **`-0.379 dBTP`** (클리핑 0).
@@ -145,12 +145,14 @@ Unity 프로젝트 어딘가에 `OnAudioFilterRead` 컴포넌트가 **단 하나
 Klang은 특정 Unity 버전에 묶이지 않고 **Unity 6부터 CoreCLR 기반 Unity 7 이후까지** 자연스럽게 이어지도록 설계했습니다.
 
 - **런타임 독립적 Blittable C ABI (`klang.h`)**: C#↔Rust 경계는 순수 순차 값 타입(`#[repr(C)]` ↔ `LayoutKind.Sequential`)만 오갑니다. Mono 내부 API나 관리 힙 피닝, 관리 오디오 콜백 의존성이 **0%**입니다.
-- **Unity 7 CoreCLR 시너지**: CoreCLR(.NET)로 전환되면 Blittable P/Invoke 오버헤드가 더 줄어들고 `[SuppressGCTransition]` / `[LibraryImport]` 최적화 경로까지 바로 열립니다. 또한 CoreCLR의 GC가 Mono보다 훨씬 빨라지더라도 Gen2 압축·LOH 정지는 여전히 존재하므로, 오디오 스레드를 네이티브에 격리하는 Klang의 구조는 **Mono · IL2CPP · CoreCLR 모두에서 동일한 무끊김 안정성**을 보장합니다.
+- **Unity 7 CoreCLR 시너지**: CoreCLR(.NET)로 전환되면 Blittable P/Invoke 오버헤드가 더 줄어들고 `[SuppressGCTransition]` / `[LibraryImport]` 최적화 경로까지 바로 열립니다. 또한 CoreCLR의 GC가 Mono보다 훨씬 빨라지더라도 Gen2 압축·LOH 정지는 여전히 존재하므로, Klang은 오디오 스레드를 네이티브에 격리합니다. U4 게이트로 **Mono(에디터·플레이어)와 CoreCLR(Unity 7000.0.0b2 에디터)에서 끊김 `0/10`**을 확인했습니다. IL2CPP도 같은 경로를 쓰지만 아직 측정하지 않았습니다.
 - **차세대 에디터 &amp; 잡 스택**: `Klang Studio`는 구 IMGUI 없이 100% **UI Toolkit**으로 작성됐고, 성능 측정은 런타임 공통 `ProfilerRecorder`를 쓰며, 네이티브 출력은 순수 버퍼 렌더링 함수(`klang_engine_render_interleaved_f32`) 뒤에 추상화되어 있어 Unity 7 오디오 백엔드 변화에도 사용자 API 변경 없이 대응합니다.
 
 ---
 
 ## 설치 (OpenUPM &amp; UPM)
+
+> **지금까지 검증한 환경:** Apple 실리콘 macOS의 에디터와 Mono 플레이어입니다. Windows, Linux, 모바일, IL2CPP에서는 아직 실행해 보지 않았습니다.
 
 **Unity 6000.0 이상** (Unity 6+ · Unity 7 CoreCLR 대비). 모든 릴리스는 **SemVer (`vMAJOR.MINOR.PATCH`)** 태그와 GitHub Release 자동 빌드로 관리합니다.
 
@@ -194,7 +196,7 @@ https://github.com/kwan3854/Unity-Klang.git?path=/Packages/com.kwanjoong.klang#v
 
 ## 빠른 시작 (제로-할당 C#)
 
-문자열 해시는 `static readonly KlangId`로 한 번만 계산하고, 실패는 예외 대신 자체 `readonly struct KlangResult<T>`로 받습니다(`NOPE`의 `Result<T>`와 이름 충돌 없음). 게임플레이 핫 패스에서 **GC 할당은 `0 B`**입니다.
+문자열 해시는 `static readonly KlangId`로 한 번만 계산하고, 실패는 예외 대신 자체 `readonly struct KlangResult<T>`로 받습니다(`NOPE`의 `Result<T>`와 이름 충돌 없음). 게임플레이 핫 패스에서 **GC 할당은 `0 B`**입니다. `KlangRuntimeHost.Engine`이 엔진을 시작하며 아래 세 인터페이스를 모두 구현합니다. 뱅크 준비는 [빠른 시작](docs/QUICKSTART.md)을 참고하세요.
 
 ```csharp
 using Klang;
@@ -213,20 +215,21 @@ public sealed class KitchenAudio
     }
 
     // 2. WAV 샘플 없이도 재질 충돌만으로 실시간 물리 공명 합성!
-    public void OnMalletBonkPot(IKlangEngine engine, Vector3 hitPos, float speed)
+    public void OnMalletBonkPot(IKlangFoley foley, Vector3 hitPos, float speed)
     {
-        engine.PlayContact(new KlangContactRequest(
+        foley.Strike(new KlangImpact(
             striker: KlangMaterialKind.WoodHard,
             target:  KlangMaterialKind.EnamelPot,
-            surface: KlangSurfaceModifier.Dry,
-            impactSpeedMps: speed,
-            position: hitPos));
+            position: hitPos,
+            normalSpeed: speed,
+            effectiveMass: 0.5f,
+            modifier: KlangSurfaceModifier.Dry));
     }
 
     // 3. 다음 마디 정박에 맞춰 전투 BGM으로 자연 전환 (드리프트 0 샘플)
-    public void EnterCombat(IKlangEngine engine)
+    public void EnterCombat(IKlangMusic music)
     {
-        engine.Music.QueueSegment(MusicFight, KlangQuantize.NextBar);
+        music.TransitionTo(MusicFight, KlangQuantize.NextBar);
     }
 }
 ```
