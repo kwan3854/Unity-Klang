@@ -1,0 +1,70 @@
+name: Klang CI
+
+"on":
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.platform }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, platform: macOS, arch: ARM64 }
+          - { runner: ubuntu-24.04, platform: Linux, arch: X64 }
+          - { runner: windows-2025, platform: Windows, arch: X64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      PYTHON: python
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        # Git Bash needs LF scripts on the Windows runner as well.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check host and install Rust with Clippy
+        run: |
+          test "$RUNNER_ARCH" = "${{ matrix.arch }}"
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustc -vV
+      - name: Clippy, workspace tests and real-time zero-allocation tests
+        run: bash scripts/check-all.sh --fast
+      - name: Build and stage release plugins
+        run: bash scripts/build-native.sh
+      - name: Check UPM JSON, asset metadata and test host
+        run: bash scripts/check-all.sh --package
+      - name: Archive native files with Unity metadata and executable bits
+        if: inputs.release
+        working-directory: Packages/com.kwanjoong.klang
+        run: |
+          COPYFILE_DISABLE=1 tar -cf "../../klang-$PLATFORM.tar" Runtime/Plugins.meta \
+            "Runtime/Plugins/$PLATFORM.meta" "Runtime/Plugins/$PLATFORM"
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: native-${{ matrix.platform }}
+          path: klang-${{ matrix.platform }}.tar
+          if-no-files-found: error

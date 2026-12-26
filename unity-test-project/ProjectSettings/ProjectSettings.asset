@@ -1,0 +1,14 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 24
+  productGUID: f5bb3c8689b143f0b4be980a1a29a9ad
+  companyName: Kwanjoong
+  productName: Klang Test Host
+  applicationIdentifier:
+    Standalone: com.kwanjoong.klang.testhost
+  overrideDefaultApplicationIdentifier: 1
+  microphoneUsageDescription: Klang uses the microphone to test voice capture and spatial voice playback.
+  activeInputHandler: 0
