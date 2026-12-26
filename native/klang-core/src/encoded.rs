@@ -9,8 +9,12 @@ use crate::events::Outbox;
 use crate::resample::{Cursor, Feed, Window};
 use crate::seat::Part;
 
-/// `KLANG_CAP_ENCODED_CLIPS`, and one bit per codec, once they work.
+/// `KLANG_CAP_ENCODED_CLIPS | CODECS` once they work.
 pub const CAPABILITIES: u32 = 0;
+
+/// The codecs that were compiled in. ADPCM always is.
+pub const CODECS: u32 = (klang_codec::VORBIS as u32 * KLANG_CAP_CODEC_VORBIS)
+    | (klang_codec::OPUS as u32 * KLANG_CAP_CODEC_OPUS);
 
 /// What a clip holds instead of samples. See [`ClipData::encoded`].
 #[derive(Debug)]

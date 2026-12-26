@@ -3,11 +3,15 @@ resolver = "3"
 members = [
     "klang-core",
     "klang-ffi",
+    "klang-codec",
+    "klang-bake",
     "klang-bench",
     "klang-synth",
     "klang-spatial",
     "klang-unity-plugin",
 ]
+# Fuzzing needs a nightly compiler and has a lock file of its own.
+exclude = ["klang-codec/fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -18,8 +22,23 @@ repository = "https://github.com/kwan3854/Unity-Klang"
 publish = false
 
 [workspace.dependencies]
-klang-core = { path = "klang-core" }
-klang-ffi = { path = "klang-ffi" }
+klang-core = { path = "klang-core", default-features = false }
+klang-ffi = { path = "klang-ffi", default-features = false }
+klang-codec = { path = "klang-codec", default-features = false }
+klang-bake = { path = "klang-bake" }
+klang-spatial = { path = "klang-spatial" }
+klang-synth = { path = "klang-synth" }
+
+# In the player: decoders for untrusted files (SPEC_04, 4.5).
+lewton = { version = "=0.10.2", default-features = false }
+ogg = "=0.8.0"
+unsafe-libopus = "=0.2.0"
+
+# In the editor tool and in tests only.
+realfft = "=3.5.1"
+sha2 = "=0.11.3"
+sofar = { version = "=0.4.2", default-features = false, features = ["resample"] }
+vorbis_rs = { version = "=0.5.6", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

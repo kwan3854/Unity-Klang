@@ -15,6 +15,9 @@ name = "audioplugin_klang"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+default = ["codec-vorbis", "codec-opus"]
+codec-vorbis = ["klang-ffi/codec-vorbis"]
+codec-opus = ["klang-ffi/codec-opus"]
 # Makes the build fail to link if any panic is reachable from the render call (SPEC_01, 1.3).
 verify-no-panic = ["klang-ffi/verify-no-panic"]
 

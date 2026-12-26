@@ -1,0 +1,25 @@
+[package]
+name = "klang-bake"
+description = "Editor tool of Unity-Klang: imports HRTF sets and encodes clips"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Nothing of this crate reaches a player. `vorbis_rs` compiles C sources, so building the tool needs
+# the C compiler that comes with every Rust linker setup. Without its default features it takes the
+# stream serial from the caller, and equal input gives equal files.
+[dependencies]
+klang-codec = { workspace = true, features = ["codec-vorbis", "codec-opus"] }
+klang-spatial.workspace = true
+ogg.workspace = true
+realfft.workspace = true
+sha2.workspace = true
+sofar.workspace = true
+unsafe-libopus.workspace = true
+vorbis_rs.workspace = true
+
+[lints]
+workspace = true
