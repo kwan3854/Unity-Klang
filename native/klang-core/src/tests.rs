@@ -393,6 +393,10 @@ fn music_clock_does_not_drift_and_quantizes_exactly() {
     assert_eq!(grid.quantize(1_001, KLANG_QUANTIZE_NEXT_BEAT), 25_000);
     assert_eq!(grid.quantize(1_001, KLANG_QUANTIZE_NEXT_BAR), 97_000);
     assert_eq!(grid.quantize(5, KLANG_QUANTIZE_IMMEDIATE), 5);
+    // A request for the end of time must still get an answer.
+    for far in [1 << 53, i64::MAX as u64, 1 << 63, u64::MAX] {
+        assert!(grid.quantize(far, KLANG_QUANTIZE_NEXT_BAR) > far / 4);
+    }
     // 6/8 counts eighths, so a beat at 120 quarter notes per minute is 12 000 samples.
     let compound = MusicClock::new(&clock(120.0, 6, 8, 1), 48_000).unwrap();
     assert_eq!(compound.sample_of(1), 13_000);

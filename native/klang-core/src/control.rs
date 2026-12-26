@@ -34,6 +34,23 @@ fn check(valid: bool) -> Outcome {
     if valid { Ok(()) } else { Err(INVALID) }
 }
 
+/// The command with its times inside the range the audio thread can calculate with.
+fn timely(command: &KlangVoiceCommand) -> KlangVoiceCommand {
+    KlangVoiceCommand {
+        start_sample: command.start_sample.min(valid::LATEST),
+        stop_sample: command.stop_sample.min(valid::LATEST),
+        ..*command
+    }
+}
+
+/// [`timely`] for a hit.
+fn struck(trigger: &KlangModalTrigger) -> KlangModalTrigger {
+    KlangModalTrigger {
+        strike_sample: trigger.strike_sample.min(valid::LATEST),
+        ..*trigger
+    }
+}
+
 /// The voice a slot was last given to.
 #[derive(Clone, Copy, Debug)]
 struct Issued {
@@ -442,9 +459,9 @@ impl Controller {
         }
 
         let before = self.ends.commands.staged();
-        let mut staged = self.stage(Command::Voice(command), RESERVE);
+        let mut staged = self.stage(Command::Voice(timely(&command)), RESERVE);
         if let (Ok(()), Part::Modal(trigger)) = (staged, part) {
-            let trigger = *trigger;
+            let trigger = struck(trigger);
             staged = self.stage(Command::Strike { voice: id, trigger }, RESERVE);
         }
         if let Err(error) = staged {
@@ -528,7 +545,7 @@ impl Controller {
         let slot = self.live(voice)?;
         let modal = self.voices[slot].source_kind == KLANG_SOURCE_MODAL;
         check(modal && valid_trigger(trigger))?;
-        let trigger = *trigger;
+        let trigger = struck(trigger);
         self.send(Command::Strike { voice, trigger }, RESERVE)
     }
 
@@ -588,7 +605,7 @@ impl Controller {
             && valid::quantize(c.quantize);
         if c.kind == KLANG_VOICE_CMD_STOP_BUS {
             check(fade_out && self.ends.graph.is_active(c.bus))?;
-            return self.stage(Command::Voice(*c), 0);
+            return self.stage(Command::Voice(timely(c)), 0);
         }
         let slot = self.slot(c.voice)?;
         let mut reserve = RESERVE;
@@ -614,7 +631,7 @@ impl Controller {
             }
             _ => return Err(INVALID),
         }
-        self.stage(Command::Voice(*c), reserve)
+        self.stage(Command::Voice(timely(c)), reserve)
     }
 
     pub fn voice_state(&self, voice: KlangVoiceId) -> Outcome<KlangVoiceState> {
@@ -840,7 +857,11 @@ impl Controller {
         if self.snapshot_ids[index as usize] == 0 {
             return Err(KlangStatus::InvalidState);
         }
-        let (index, change) = (index as u8, *change);
+        let index = index as u8;
+        let change = KlangSnapshotTransition {
+            start_sample: change.start_sample.min(valid::LATEST),
+            ..*change
+        };
         self.send(Command::SnapshotApply { index, change }, RESERVE)
     }
 

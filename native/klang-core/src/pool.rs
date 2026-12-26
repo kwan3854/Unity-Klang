@@ -249,7 +249,9 @@ impl Pool {
         }
         let fade_in = command.fade_in_ms * 0.001 * rate as f32;
         voice.edge = if fade_in > 0.0 {
-            Some(Edge::new(begins, fade_in.max(self.kit.edge), true, curve))
+            let edge = self.kit.edge;
+            let curve = curve.gentle(fade_in, edge);
+            Some(Edge::new(begins, fade_in.max(edge), true, curve))
         } else if voice.head.position != 0
             && sound == Sound::Clip
             && !voice.has(KLANG_VOICE_FLAG_HARD_CUT)
@@ -264,7 +266,7 @@ impl Pool {
                 command.stop_sample.max(begins),
                 fade,
                 false,
-                curve,
+                curve.gentle(fade, self.kit.edge),
             ));
             voice.reason = KLANG_END_STOPPED;
         }
@@ -364,7 +366,7 @@ impl Pool {
         }
         let frames = self.fade_out(fade_ms, voice.flags);
         let curve = curve.unwrap_or(Fade::EqualPower);
-        let new = Edge::new(at, frames, false, curve);
+        let new = Edge::new(at, frames, false, curve.gentle(frames, self.kit.edge));
         let edge = match voice.stop {
             // Already fading: only a faster fade changes anything.
             Some(old) if old.start <= cx.now as i64 => {

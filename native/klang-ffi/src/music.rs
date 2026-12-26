@@ -2,6 +2,7 @@
 
 use crate::{put, read, read_array, with};
 use klang_core::abi::*;
+use klang_core::music_player::MARKERS;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn klang_music_set_clock(
@@ -34,7 +35,7 @@ pub unsafe extern "C" fn klang_music_track_create(
             if desc.struct_size as usize != size_of::<KlangMusicTrackDesc>() {
                 return Err(KlangStatus::AbiMismatch);
             }
-            let markers = read_array(markers, desc.marker_count)?;
+            let markers = read_array(markers, desc.marker_count, MARKERS)?;
             put(out_track, control.create_track(desc, markers)?)
         }
     })

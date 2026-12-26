@@ -3,6 +3,7 @@
 use crate::{put, read, read_array, status, with};
 use klang_core::abi::*;
 use klang_core::defaults;
+use klang_core::snapshots::PARAMS;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn klang_bus_set_parent(
@@ -72,7 +73,10 @@ pub unsafe extern "C" fn klang_engine_set_params(
 ) -> KlangStatus {
     with(engine, |control| {
         // SAFETY: forwarded contract.
-        control.set_params(unsafe { read_array(values, count) }?, ramp_ms)
+        control.set_params(
+            unsafe { read_array(values, count, PARAMS as u32) }?,
+            ramp_ms,
+        )
     })
 }
 
@@ -85,7 +89,8 @@ pub unsafe extern "C" fn klang_snapshot_define(
 ) -> KlangStatus {
     with(engine, |control| {
         // SAFETY: forwarded contract.
-        control.define_snapshot(snapshot, unsafe { read_array(values, count) }?)
+        let values = unsafe { read_array(values, count, KLANG_MAX_SNAPSHOT_PARAMS) }?;
+        control.define_snapshot(snapshot, values)
     })
 }
 

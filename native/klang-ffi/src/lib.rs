@@ -88,16 +88,20 @@ fn length<T>(count: u32) -> Outcome<usize> {
     }
 }
 
-/// An array argument. Null is fine if it is empty.
+/// An array argument of at most `most` items. Null is fine if it is empty.
 ///
 /// # Safety
 /// `pointer` must be null or valid for reading `count` items for the duration of the call.
-unsafe fn read_array<'a, T>(pointer: *const T, count: u32) -> Outcome<&'a [T]> {
+unsafe fn read_array<'a, T>(pointer: *const T, count: u32, most: u32) -> Outcome<&'a [T]> {
     if count == 0 {
         return Ok(&[]);
     }
     if pointer.is_null() {
         return Err(KlangStatus::NullPointer);
+    }
+    // A length nobody can mean is refused before anything is read.
+    if count > most {
+        return Err(KlangStatus::InvalidArgument);
     }
     let count = length::<T>(count)?;
     // SAFETY: checked non-null and not too long; validity is the caller's contract.

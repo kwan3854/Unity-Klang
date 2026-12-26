@@ -10,8 +10,6 @@ publish.workspace = true
 
 [dependencies]
 klang-core.workspace = true
-
-[dev-dependencies]
 klang-ffi.workspace = true
 
 [lints]

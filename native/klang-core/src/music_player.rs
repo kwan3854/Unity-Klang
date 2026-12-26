@@ -21,7 +21,7 @@ const STEMS: usize = KLANG_MAX_MUSIC_STEMS as usize;
 /// Decks that may sound at once, one of them a spare for fast changes.
 const DECKS: usize = 5;
 const STINGERS: usize = 4;
-const MARKERS: u32 = 256;
+pub const MARKERS: u32 = 256;
 /// Shorter loops are a mistake, not music.
 const SHORTEST_LOOP: u64 = 256;
 const EDGE_MS: f32 = 1.0;
@@ -613,13 +613,14 @@ impl Player {
             .take()
             .and_then(|index| self.decks.get_mut(index))
         {
-            old.fall = Some(Edge::new(time, out, false, curve));
+            old.fall = Some(Edge::new(time, out, false, curve.gentle(out, edge)));
             self.clock = None;
         }
         if let Some(track) = track {
             let place = self.free_deck(time);
             let fade_in = self.frames(change.fade_in_ms);
             let rise = if fade_in > 0.0 {
+                let curve = curve.gentle(fade_in, edge);
                 Some(Edge::new(time, fade_in.max(edge), true, curve))
             } else {
                 (entry != 0).then(|| Edge::new(time, edge, true, Fade::Linear))

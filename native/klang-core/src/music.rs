@@ -3,6 +3,7 @@
 use crate::abi::{
     KLANG_QUANTIZE_NEXT_BAR, KLANG_QUANTIZE_NEXT_BEAT, KlangMusicClockDesc, KlangMusicPosition,
 };
+use crate::valid::LATEST;
 
 /// Tempo grid. A tick is one subdivision; positions are computed from the tick index, never
 /// accumulated, so the grid cannot drift.
@@ -26,7 +27,7 @@ impl MusicClock {
             && (1..=16).contains(&desc.subdivisions)
             && desc.flags == 0;
         valid.then(|| Self {
-            origin: desc.origin_sample.min(i64::MAX as u64) as i64,
+            origin: desc.origin_sample.min(LATEST) as i64,
             fraction: 0.0,
             bpm: desc.bpm,
             samples_per_tick: f64::from(sample_rate) * 60.0 / desc.bpm * 4.0
@@ -61,14 +62,16 @@ impl MusicClock {
     #[inline]
     pub fn next_tick(&self, sample: u64, every: u32) -> u64 {
         let every = u64::from(every.max(1));
+        // The last sample that a tick can have.
+        let sample = sample.min(i64::MAX as u64);
         let elapsed = (sample as i64).saturating_sub(self.origin).max(0) as f64;
-        // The estimate can be one step low or high because ticks are rounded to samples.
-        let mut step =
-            ((elapsed / (self.samples_per_tick * every as f64)) as u64).saturating_sub(1);
-        while self.sample_of(step.saturating_mul(every)) < sample {
-            step += 1;
-        }
-        step.saturating_mul(every)
+        // The estimate can be one step low or high because ticks are rounded to samples. Beyond
+        // 2^53 samples, which is 5,900 years, it is less exact, hence a limit to the search.
+        let step = ((elapsed / (self.samples_per_tick * every as f64)) as u64).saturating_sub(1);
+        (0..4)
+            .map(|next| step.saturating_add(next).saturating_mul(every))
+            .find(|tick| self.sample_of(*tick) >= sample)
+            .unwrap_or(step.saturating_mul(every))
     }
 
     pub fn ticks_per_bar(&self) -> u32 {

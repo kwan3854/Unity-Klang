@@ -115,7 +115,12 @@ pub unsafe extern "C" fn klang_voice_set_spatial(
 ) -> KlangStatus {
     with(engine, |control| {
         // SAFETY: forwarded contracts.
-        let (voices, params) = unsafe { (read_array(voices, count)?, read_array(params, count)?) };
+        let (voices, params) = unsafe {
+            (
+                read_array(voices, count, u32::MAX)?,
+                read_array(params, count, u32::MAX)?,
+            )
+        };
         // One bad emitter does not hold up the others.
         let mut result = Ok(());
         for (voice, params) in voices.iter().zip(params) {

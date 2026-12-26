@@ -34,6 +34,16 @@ pub enum Fade {
 }
 
 impl Fade {
+    /// The curve for a fade of `frames` where `edge` frames are 1 ms. The other curves are up to
+    /// pi / 2 times as steep as a line in one place, which can be heard in the shortest fades.
+    pub fn gentle(self, frames: f32, edge: f32) -> Self {
+        if frames < 1.3 * edge {
+            Self::Linear
+        } else {
+            self
+        }
+    }
+
     pub fn from_abi(value: u32) -> Option<Self> {
         match value {
             0 => Some(Self::EqualPower),

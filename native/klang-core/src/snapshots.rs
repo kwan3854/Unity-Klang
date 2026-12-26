@@ -25,6 +25,9 @@ const DSP_BASE: usize = SEND_BASE + BUSES * BUSES;
 const ENGINE_BASE: usize = DSP_BASE + BUSES * SLOTS * DSP_FIELDS;
 /// Entries of the parameter table.
 pub const PARAMS: usize = ENGINE_BASE + 3;
+/// Shortest change of an effect. A filter that rings at the frequency it hears clicks if its
+/// resonance changes faster.
+const SHORTEST_MS: f32 = 5.0;
 
 /// Where one table entry belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,8 +388,8 @@ impl Params {
         }
     }
 
-    /// Moves the base value to `value` over `ramp_ms`, starting with the next quantum. 0 jumps, as
-    /// smoothly as one quantum allows.
+    /// Moves the base value to `value` over `ramp_ms`, starting with the next quantum. 0 jumps as
+    /// fast as it can without a click: one quantum for a gain, [`SHORTEST_MS`] for an effect.
     pub fn set(&mut self, target: Target, value: f32, ramp_ms: f32) {
         let index = target.index();
         let (Some(goal), Some(left)) = (self.target.get_mut(index), self.left.get_mut(index))
@@ -395,7 +398,11 @@ impl Params {
         };
         *goal = value;
         let running = *left > 0;
-        *left = quanta(ramp_ms, self.sample_rate).max(1);
+        let shortest = match target {
+            Target::Dsp { .. } => SHORTEST_MS,
+            _ => 0.0,
+        };
+        *left = quanta(ramp_ms.max(shortest), self.sample_rate).max(1);
         if !running && let Some(entry) = self.active.get_mut(self.ramping) {
             *entry = index as u16;
             self.ramping += 1;
@@ -430,7 +437,7 @@ impl Params {
             from: entry.at(start.max(now)),
             to: limit(change.weight, 0.0, 1.0),
             start: start.max(now),
-            frames: (limit(change.duration_ms, 0.0, 3.6e6) * 0.001 * self.sample_rate)
+            frames: (limit(change.duration_ms, SHORTEST_MS, 3.6e6) * 0.001 * self.sample_rate)
                 .max(QUANTUM as f32),
             curve: Fade::from_abi(change.curve).unwrap_or(Fade::Linear),
         };

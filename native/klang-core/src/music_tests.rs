@@ -204,9 +204,13 @@ fn transitions_wait_for_the_bar_and_can_keep_the_position() {
         for (index, (time, value)) in later.iter().enumerate() {
             assert_eq!(*time, at + (index * BEAT) as u64);
             // An entry inside the recording starts behind a 1 ms ramp, and what was playing takes
-            // 1 ms to leave.
+            // 1 ms to leave, the first of 48 steps with this very sample.
             let ramped = index == 0 && sync == 1;
-            let leaving = if index == 0 { level(1, 8) } else { 0.0 };
+            let leaving = if index == 0 {
+                level(1, 8) * 47.0 / 48.0
+            } else {
+                0.0
+            };
             let expected = level(2, (entry + index) % 16) + leaving;
             assert!(
                 ramped || near(*value, expected),

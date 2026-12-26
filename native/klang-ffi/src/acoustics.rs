@@ -35,6 +35,8 @@ pub unsafe extern "C" fn klang_engine_set_rolloff_curve(
 ) -> KlangStatus {
     with(engine, |control| {
         // SAFETY: forwarded contract.
-        control.set_rolloff_curve(curve, unsafe { read_array(gains, count) }?)
+        control.set_rolloff_curve(curve, unsafe {
+            read_array(gains, count, KLANG_ROLLOFF_CURVE_POINTS)
+        }?)
     })
 }

@@ -6,6 +6,10 @@ use crate::dsp::Fade;
 use crate::snapshots::range;
 
 const COORDINATE: f32 = 1e7;
+
+/// Every requested time is brought down to this one, so that arithmetic with it cannot overflow.
+/// At 48 kHz it is three million years away.
+pub const LATEST: u64 = 1 << 62;
 /// One hour.
 const LONGEST_MS: f32 = 3.6e6;
 
