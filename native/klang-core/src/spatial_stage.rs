@@ -7,12 +7,18 @@
 //! mono ─► air ─► wall ─┬─► head or speakers ─► direct sound
 //!                      └─► history ─► 6 taps ─► reflections
 //! ```
+//!
+//! Beside a soundfield ([`crate::field`]) the sound before the head and the taps go there instead, or
+//! to both places while a voice changes from one to the other.
 
 use crate::abi::*;
+use crate::field::{Way, images};
 use crate::live::Stage;
-use crate::mixer::Mixer;
+use crate::mixer::{Mixer, mix};
 use crate::parts::Parts;
-use crate::rt::{Block, Stereo, at, limit};
+use crate::rt::{Block, SILENCE, Stereo, at, limit};
+use klang_spatial::reflections::Spread;
+use klang_spatial::soundfield::{Gains, encode};
 use klang_spatial::{
     BinauralCues, BinauralPanner, DirectPath, EarlyReflection, EarlyReflectionEngine, OPEN_LPF_HZ,
     Occlusion, OutputMode, PropagationProcessor, SOUND_SPEED_MPS,
@@ -90,6 +96,27 @@ impl Listener {
             speakers: params.output_mode == KLANG_LISTENER_SPEAKERS,
         })
     }
+
+    /// Turns a direction in the frame of the head into world axes.
+    pub fn world(&self, [right, up, forward]: Vec3) -> Vec3 {
+        let axes = self.right.iter().zip(&self.up).zip(&self.forward);
+        let mut world = [0.0; 3];
+        for (world, ((x, y), z)) in world.iter_mut().zip(axes) {
+            *world = x * right + y * up + z * forward;
+        }
+        world
+    }
+
+    /// Tells one attitude of the head from the next.
+    fn attitude(&self) -> u8 {
+        let axes = self.right.iter().chain(&self.forward);
+        let mixed = axes.fold(0u32, |sum, x| {
+            (sum ^ x.to_bits())
+                .wrapping_mul(0x9E37_79B1)
+                .rotate_left(15)
+        });
+        (mixed >> 24) as u8
+    }
 }
 
 /// User-drawn attenuation, evenly spaced from the minimum to the maximum distance.
@@ -116,6 +143,11 @@ pub struct Placement {
     /// Loudness only, no direction.
     pub flat: bool,
     pub speakers: bool,
+    /// Apparent size: half of 1 minus the cosine of the angle between the middle and the edge of the
+    /// source, in 255 steps. 0 is a point.
+    pub width: u8,
+    /// The head has turned if this is another number. A source may turn with it.
+    pub attitude: u8,
     /// `KLANG_SPATIAL_*` as the host asked for it.
     pub mode: u32,
 }
@@ -124,6 +156,24 @@ impl Placement {
     /// Share of the voice that reaches the listener.
     pub fn audible(&self) -> f32 {
         (1.0 - self.blend) + self.blend * self.gain * (1.0 - self.occlusion)
+    }
+
+    /// Cosine of the angle between the middle and the edge of the source.
+    pub fn cos_width(&self) -> f32 {
+        1.0 - f32::from(self.width) * (2.0 / 255.0)
+    }
+
+    /// Unit vector from the listener to the source in world axes.
+    pub fn world(&self, listener: &Listener) -> Vec3 {
+        let [right, up, forward] = self.direction;
+        // A wide source has lost some of its way to the side, but not the side.
+        let whole = (1.0 - up * up - forward * forward).max(0.0).sqrt();
+        let right = if whole - right.abs() < 1e-3 {
+            right
+        } else {
+            whole.copysign(right)
+        };
+        listener.world([right, up, forward])
     }
 }
 
@@ -247,6 +297,16 @@ pub fn place(
     };
     let focus = near * (1.0 - limit(params.spread_deg / 360.0, 0.0, 1.0));
     let local = [listener.right, listener.up, listener.forward].map(|axis| dot(axis, direction));
+    // Half the spread, or the angle that the source fills if that is more.
+    let mut cos_width = 1.0f32;
+    if params.source_radius_m > 0.0 {
+        let filled = limit(params.source_radius_m / distance.max(1e-4), 0.0, 1.0);
+        cos_width = (1.0 - filled * filled).max(0.0).sqrt();
+    }
+    if params.spread_deg > 0.0 {
+        let half = 0.5 * limit(params.spread_deg, 0.0, 360.0);
+        cos_width = cos_width.min(half.to_radians().cos());
+    }
     Placement {
         gain,
         doppler,
@@ -259,6 +319,8 @@ pub fn place(
         blend: limit(params.spatial_blend, 0.0, 1.0),
         flat,
         speakers: listener.speakers || params.mode == KLANG_SPATIAL_STEREO_PAN,
+        width: (127.5 * (1.0 - cos_width) + 0.5) as u8,
+        attitude: listener.attitude(),
         mode: params.mode,
     }
 }
@@ -357,14 +419,73 @@ impl SpatialLane {
             }
             branch = paths.split(lane, voice, x);
         }
-        let mono = self.through(x, placement, direct);
-        if let Some(branch) = &branch
-            && let Some(paths) = outlet.parts.paths.get_mut()
-        {
-            paths.pan(lane, branch, direct);
+        let way = self.way(placement, outlet);
+        let Some(way) = way else {
+            let mono = self.through(x, placement, direct);
+            if let Some(branch) = &branch
+                && let Some(paths) = outlet.parts.paths.get_mut()
+            {
+                paths.pan(lane, branch, direct);
+            }
+            outlet.parts.lap(Stage::Spatial);
+            self.walls(&mono, echoes, reflected);
+            outlet.parts.lap(Stage::Reflections);
+            return;
+        };
+
+        // What the panner is told depends on how far the voice has got.
+        let placement = Placement {
+            speakers: way.speakers,
+            head_radius_m: way.head_radius_m,
+            ..*placement
+        };
+        let (mono, turned) = self.air(x, &placement);
+        // A panner that sleeps misses where the voice goes, but it does not wake up unannounced.
+        if way.wakes || way.own != [0.0; 2] {
+            let mut heard = SILENCE;
+            if let Some(Chain { panner, .. }) = &mut self.chain {
+                if way.wakes {
+                    panner.reset();
+                }
+                if way.wakes || turned {
+                    point(panner, &placement);
+                }
+                panner.process_aligned(&mono, &way.align, &mut heard);
+            }
+            if let Some(branch) = &branch
+                && let Some(paths) = outlet.parts.paths.get_mut()
+            {
+                paths.pan(lane, branch, &mut heard);
+            }
+            if way.own == [1.0; 2] {
+                *direct = heard;
+            } else {
+                mix(direct, &heard, way.own);
+            }
+        }
+        // The sound itself goes into the field together with its reflections.
+        let mut near = None;
+        if let Some(field) = outlet.parts.field.get_mut() {
+            let [from, to] = outlet.space;
+            let gain = [from * way.field[0], to * way.field[1]];
+            if gain != [0.0; 2] {
+                let [first, last] = &way.gains;
+                let first = first.map(|x| x * gain[0]);
+                let last = last.map(|x| x * gain[1]);
+                near = Some([first, last]);
+                send(outlet.mixer, &mono, gain, [outlet.reverb, outlet.delay]);
+            }
+            match &branch {
+                Some(branch) if gain != [0.0; 2] => {
+                    let (sound, from) = (&branch.audio, branch.direction);
+                    field.add_branch(outlet.bus, lane, sound, from, outlet.listener, gain);
+                    send(outlet.mixer, sound, gain, [outlet.reverb, outlet.delay]);
+                }
+                _ => field.end_branch(lane),
+            }
         }
         outlet.parts.lap(Stage::Spatial);
-        self.walls(&mono, echoes, reflected);
+        self.deep_walls(&mono, echoes, &way, near, reflected, outlet);
         outlet.parts.lap(Stage::Reflections);
     }
 
@@ -382,16 +503,48 @@ impl SpatialLane {
         self.walls(&mono, echoes, reflected);
     }
 
+    /// Where this quantum goes beside a soundfield. `None` without one.
+    #[inline]
+    fn way(&self, placement: &Placement, outlet: &mut Outlet<'_>) -> Option<Way> {
+        let field = outlet.parts.field.get_mut()?;
+        let place = |at: &Placement| (at.direction, at.distance, at.width, at.attitude);
+        let moved = self.placement.as_ref().map(place) != Some(place(placement));
+        let panner = self.chain.as_ref().map(|chain| &chain.panner);
+        let news = [
+            self.placement.is_none(),
+            moved,
+            panner.is_some_and(BinauralPanner::is_switching),
+        ];
+        field.follow(outlet.lane, outlet.voice, placement, outlet.listener, news)
+    }
+
     /// The way through air and walls to both ears. Returns the sound before the head.
     #[inline]
     fn through(&mut self, x: &Block, placement: &Placement, direct: &mut Stereo) -> Block {
+        let (mono, turned) = self.air(x, placement);
+        if let Some(Chain { panner, .. }) = &mut self.chain {
+            if turned {
+                point(panner, placement);
+            }
+            panner.process_block(&mono, direct);
+        }
+        mono
+    }
+
+    /// The way through air and walls to the head. The second value tells whether the source is
+    /// somewhere else now, as far as a panner is concerned.
+    #[inline]
+    fn air(&mut self, x: &Block, placement: &Placement) -> (Block, bool) {
         let mut mono = *x;
-        let Some(Chain { path, panner, .. }) = &mut self.chain else {
-            return mono;
+        let Some(Chain { path, .. }) = &mut self.chain else {
+            return (mono, false);
         };
         let old = self.placement.replace(*placement);
+        let mut turned = false;
         if old != Some(*placement) {
-            // Every value is in range, so neither of the setters can refuse.
+            let pose = |p: &Placement| (p.direction, p.distance, p.head_radius_m, p.speakers);
+            turned = old.as_ref().map(pose) != Some(pose(placement));
+            // Every value is in range, so the setter cannot refuse.
             let air = DirectPath {
                 gain: 1.0,
                 air_lpf_hz: placement.air_hz,
@@ -401,24 +554,9 @@ impl SpatialLane {
                 lpf_hz: placement.wall_hz,
             };
             let _ = path.set_path(air, wall);
-            let pose = |p: &Placement| (p.direction, p.distance, p.head_radius_m, p.speakers);
-            if old.as_ref().map(pose) != Some(pose(placement)) {
-                let cues = BinauralCues::toward(
-                    placement.direction,
-                    placement.distance,
-                    placement.head_radius_m,
-                );
-                let mode = if placement.speakers {
-                    OutputMode::Speakers { width: 1.0 }
-                } else {
-                    OutputMode::Headphones
-                };
-                let _ = panner.set_cues(&cues, mode);
-            }
         }
         path.process(&mut mono);
-        panner.process_block(&mono, direct);
-        mono
+        (mono, turned)
     }
 
     /// First reflections of the sound before the head.
@@ -431,6 +569,89 @@ impl SpatialLane {
             room.set_taps(echoes.taps, echoes.gain);
         }
         room.process_block(mono, reflected);
+    }
+
+    /// [`Self::walls`] beside a soundfield: from left and right, from where they are, or both.
+    /// `near` holds the gains of the sound itself, if that goes into the field as well.
+    #[inline]
+    fn deep_walls(
+        &mut self,
+        mono: &Block,
+        echoes: &Echoes,
+        way: &Way,
+        near: Option<[Gains; 2]>,
+        reflected: &mut Stereo,
+        outlet: &mut Outlet<'_>,
+    ) {
+        let [flat, deep] = way.walls;
+        let [from, to] = outlet.space;
+        let gain = [from * deep[0], to * deep[1]];
+        let room = self.chain.as_mut().map(|chain| &mut chain.room);
+        let rings = |room: &EarlyReflectionEngine| echoes.gain != 0.0 || room.is_ringing();
+        let spreads = gain != [0.0; 2] && room.as_deref().is_some_and(rings);
+        // Whoever asks for the sums of a bus makes it play.
+        let field = outlet.parts.field.get_mut();
+        let field = field.filter(|_| spreads || near.is_some());
+        let mut spread = None;
+        if let Some(channels) = field.and_then(|field| field.sums(outlet.bus)) {
+            if spreads {
+                spread = Some(Spread {
+                    channels,
+                    gain,
+                    direct: near,
+                });
+            } else if let Some([first, last]) = near {
+                encode(mono, &first, &last, channels);
+            }
+        }
+        let Some(room) = room else {
+            return;
+        };
+        if self.echoes.replace(*echoes) != Some(*echoes) || way.anew {
+            let from = images(way.position, echoes);
+            room.set_images(echoes.taps, echoes.gain, &from, way.later);
+        }
+        if flat == [0.0; 2] {
+            room.process_images(mono, None, spread);
+        } else if flat == [1.0; 2] {
+            room.process_images(mono, Some(reflected), spread);
+        } else {
+            let mut heard = SILENCE;
+            room.process_images(mono, Some(&mut heard), spread);
+            mix(reflected, &heard, flat);
+        }
+    }
+}
+
+/// Points a panner at a source.
+fn point(panner: &mut BinauralPanner, placement: &Placement) {
+    let cues = BinauralCues::toward(
+        placement.direction,
+        placement.distance,
+        placement.head_radius_m,
+    );
+    let mode = if placement.speakers {
+        OutputMode::Speakers { width: 1.0 }
+    } else {
+        OutputMode::Headphones
+    };
+    // Every value is in range, so the setter cannot refuse.
+    let _ = panner.set_cues(&cues, mode);
+}
+
+/// Sends a sound without a direction to the returns.
+fn send(mixer: &mut Mixer, x: &Block, gain: [f32; 2], [reverb, delay]: [[f32; 2]; 2]) {
+    let sends = [
+        (KLANG_BUS_REVERB_SEND as usize, reverb),
+        (KLANG_BUS_DELAY_SEND as usize, delay),
+    ];
+    for (bus, [from, to]) in sends {
+        let gain = [gain[0] * from, gain[1] * to];
+        if gain != [0.0; 2]
+            && let Some(input) = mixer.input(bus)
+        {
+            mix(input, &[*x; 2], gain);
+        }
     }
 }
 

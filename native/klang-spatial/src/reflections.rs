@@ -1,5 +1,9 @@
+use std::hint::black_box;
+
 use crate::{
-    EarlyReflection, KlangAcousticProbeData, OPEN_LPF_HZ, RoomPreset, RoomSettings, dsp::*,
+    EarlyReflection, KlangAcousticProbeData, OPEN_LPF_HZ, RoomPreset, RoomSettings,
+    dsp::*,
+    soundfield::{Gains, RAMP, Samples, WIDE, encode, encode_second},
     speaker_gains,
 };
 
@@ -8,11 +12,40 @@ pub const MAX_TAP_S: f32 = 0.120;
 /// Input below this is silence.
 const SILENCE: f32 = 1e-7;
 
+/// Where reflections go in a soundfield: channels 0 to 3 and no further, since what a wall sends
+/// back is not that sharp.
+#[derive(Debug)]
+pub struct Spread<'a> {
+    /// Accumulators by ACN, four or nine.
+    pub channels: &'a mut [Samples],
+    /// Loudness of the reflections at the start and at the end of the block, 0 or more.
+    pub gain: [f32; 2],
+    /// The sound itself comes along with these gains at both ends, as by [`encode`]. Together they
+    /// take less time, because much of it goes into loading and storing the sums.
+    pub direct: Option<[Gains; 2]>,
+}
+
+/// The ears get a pan, a soundfield gets the direction.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Tap {
-    delay: usize,
-    frac: f32,
-    gains: [f32; 2],
+    /// In frames.
+    delay: f32,
+    ears: [f32; 2],
+    /// Gains of the channels 1 to 3.
+    field: [f32; 3],
+}
+
+impl Tap {
+    fn is_silent(&self) -> bool {
+        self.ears == [0.; 2]
+    }
+
+    /// Gains of the channels 0 to 3. The pan keeps the power, so it still knows how loud the tap is.
+    fn channels(&self) -> [f32; 4] {
+        let [l, r] = self.ears;
+        let [y, z, x] = self.field;
+        [(l * l + r * r).sqrt().copysign(l + r), y, z, x]
+    }
 }
 
 type Matrix = [Tap; 6];
@@ -21,19 +54,120 @@ type Matrix = [Tap; 6];
 fn read(line: &Line, taps: &Matrix, count: usize) -> Planar {
     let mut wet = [[0f32; BLOCK]; 2];
     for tap in taps {
-        if tap.gains == [0.; 2] {
+        if tap.is_silent() {
             continue;
         }
-        let past = line.read(tap.delay, count);
+        let past = line.read(tap.delay as usize, count);
+        let frac = tap.delay.fract();
         let pairs = past.iter().zip(past.iter().skip(1));
         let [left, right] = &mut wet;
         for ((l, r), (old, new)) in left.iter_mut().zip(right).zip(pairs) {
-            let x = new + tap.frac * (old - new);
-            *l += x * tap.gains[0];
-            *r += x * tap.gains[1];
+            let x = new + frac * (old - new);
+            *l += x * tap.ears[0];
+            *r += x * tap.ears[1];
         }
     }
     wet
+}
+
+/// Adds [`read`] for a soundfield with a gain that runs from `from` to `to`. It takes the nearest
+/// sample: taps do not glide, and reading between samples would only cost treble.
+///
+/// `near` is one more sound with its gains, for a gain that stays.
+#[inline]
+fn read_field(
+    line: &Line,
+    taps: &Matrix,
+    [from, to]: [f32; 2],
+    near: Option<(&Samples, &Gains)>,
+    field: &mut [Samples],
+) {
+    let most = from.max(to);
+    if most <= 0. {
+        return;
+    }
+    let mut heard = [(&[0f32; BLOCK], [0f32; 4]); 7];
+    let mut count = 0;
+    let mut touched = 0;
+    for (tap, heard) in taps.iter().filter(|tap| !tap.is_silent()).zip(&mut heard) {
+        let past = line.read((tap.delay + 0.5) as usize, BLOCK);
+        if let Some(past) = past.last_chunk::<BLOCK>() {
+            *heard = (past, tap.channels().map(|x| x * most));
+            count += 1;
+            let [first, .., last] = past;
+            touched |= first.to_bits() | last.to_bits();
+        }
+    }
+    // The line is long, and what is that old is no longer in the nearest cache. It comes while the
+    // channels that no reflection has are worked on.
+    black_box(touched);
+    if let Some((x, gains)) = near {
+        encode_second(x, gains, gains, field);
+        if let (Some(heard), Some(gains)) = (heard.get_mut(count), gains.first_chunk()) {
+            *heard = (x, *gains);
+            count += 1;
+        }
+    }
+    let heard = heard.get(..count).unwrap_or(&heard);
+    let Some(out) = field.first_chunk_mut::<4>() else {
+        return;
+    };
+    let still = from == to;
+    let (start, step) = (from / most, (to - from) / most);
+    let [a, b, c, d] = out
+        .each_mut()
+        .map(|out| out.as_chunks_mut::<WIDE>().0.iter_mut());
+    let ramps = RAMP.as_chunks::<WIDE>().0;
+    for (index, ((((a, b), c), d), ramp)) in a.zip(b).zip(c).zip(d).zip(ramps).enumerate() {
+        let mut sums = if still {
+            [*a, *b, *c, *d]
+        } else {
+            [[0f32; WIDE]; 4]
+        };
+        for (past, gains) in heard {
+            let Some(x) = past.as_chunks::<WIDE>().0.get(index) else {
+                continue;
+            };
+            for (sum, gain) in sums.iter_mut().zip(gains) {
+                for (y, x) in sum.iter_mut().zip(x) {
+                    *y = fused(*gain, *x, *y);
+                }
+            }
+        }
+        if !still {
+            for (sum, old) in sums.iter_mut().zip([&*a, &*b, &*c, &*d]) {
+                for ((y, old), t) in sum.iter_mut().zip(old).zip(ramp) {
+                    *y = fused(fused(step, *t, start), *y, *old);
+                }
+            }
+        }
+        [*a, *b, *c, *d] = sums;
+    }
+}
+
+/// Adds up to two versions of the same block, on the way from one to the other, with a gain that
+/// changes in a straight line.
+fn cross(
+    wet: &mut Planar,
+    now: &Planar,
+    next: Option<&Planar>,
+    [start, step]: [f32; 2],
+    [early, early_step]: [f32; 2],
+) {
+    if let Some(next) = next {
+        for ((wet, now), next) in wet.iter_mut().zip(now).zip(next) {
+            for (i, ((y, a), b)) in wet.iter_mut().zip(now).zip(next).enumerate() {
+                let t = i as f32;
+                *y += (a + (b - a) * (start + step * t)) * (early + early_step * t);
+            }
+        }
+    } else {
+        for (wet, now) in wet.iter_mut().zip(now) {
+            for (i, (y, x)) in wet.iter_mut().zip(now).enumerate() {
+                *y += x * (early + early_step * i as f32);
+            }
+        }
+    }
 }
 
 /// Six early image paths in parallel with the direct sound. One mono history
@@ -52,8 +186,8 @@ pub struct EarlyReflectionEngine {
     /// Early gain and late send on their way to those of the room.
     gain: [f32; 2],
     /// Samples since the last sound went in, up to the length of the line.
-    quiet: usize,
-    longest: usize,
+    quiet: u32,
+    longest: u32,
     started: bool,
 }
 
@@ -73,8 +207,8 @@ impl EarlyReflectionEngine {
             duration: ((0.025 * fs) as u32).next_multiple_of(BLOCK as u32),
             room,
             gain: [room.early_gain, room.late_send],
-            quiet: longest,
-            longest,
+            quiet: longest as u32,
+            longest: longest as u32,
             started: false,
         })
     }
@@ -101,11 +235,11 @@ impl EarlyReflectionEngine {
     /// Reflections of past sounds are still to be heard.
     pub fn is_ringing(&self) -> bool {
         let reach = |taps: &Matrix| {
-            let audible = taps.iter().filter(|tap| tap.gains != [0.; 2]);
-            audible.map(|tap| tap.delay + 2).max().unwrap_or(0)
+            let audible = taps.iter().filter(|tap| !tap.is_silent());
+            audible.map(|tap| tap.delay as usize + 2).max().unwrap_or(0)
         };
         let reach = [&self.current, &self.next, &self.latest].map(reach);
-        self.quiet < reach.into_iter().fold(0, usize::max)
+        (self.quiet as usize) < reach.into_iter().fold(0, usize::max)
             && (self.gain[0] != 0. || self.room.early_gain != 0.)
     }
 
@@ -148,18 +282,31 @@ impl EarlyReflectionEngine {
     /// Taps of any origin and their common gain. Values that make no sense are brought into range,
     /// and a tap that comes too late is silent.
     pub fn set_taps(&mut self, taps: [EarlyReflection; 6], early_gain: f32) {
+        self.set_images(taps, early_gain, &[[0.; 3]; 6], 0.);
+    }
+
+    /// [`Self::set_taps`] beside a soundfield. `images` are unit vectors in the axes of the world,
+    /// from the listener to where each tap comes from; `later` frames are how long the direct sound
+    /// waits for the decoder. A line that is full makes a late tap wait less.
+    pub fn set_images(
+        &mut self,
+        taps: [EarlyReflection; 6],
+        early_gain: f32,
+        images: &[[f32; 3]; 6],
+        later: f32,
+    ) {
         let mut matrix = Matrix::default();
-        for (tap, t) in matrix.iter_mut().zip(taps) {
-            let delay = t.delay_s * self.fs;
+        for ((tap, t), [right, up, forward]) in matrix.iter_mut().zip(taps).zip(images) {
             if !(0.0..=MAX_TAP_S).contains(&t.delay_s) || t.gain == 0. {
                 continue;
             }
-            tap.delay = delay as usize;
-            tap.frac = delay.fract();
+            let delay = t.delay_s * self.fs;
+            tap.delay = delay.max((delay + later).min(MAX_TAP_S * self.fs));
             let gain = clean(t.gain).clamp(-4., 4.);
-            tap.gains = speaker_gains(t.pan, 1.)
+            tap.ears = speaker_gains(t.pan, 1.)
                 .unwrap_or_default()
                 .map(|v| v * gain);
+            tap.field = [-right, *up, *forward].map(|v| v * gain);
         }
         self.room.early_gain = clean(early_gain).clamp(0., 4.);
         self.latest = matrix;
@@ -203,7 +350,7 @@ impl EarlyReflectionEngine {
             let part = done..mono.len().min(done + most);
             let mono = &mono[part.clone()];
             let mut wet = [[0.; BLOCK]; 2];
-            let [_, late] = self.block(mono, &mut wet);
+            let [_, late] = self.block(mono, Some(&mut wet), None);
             let [left, right] = &wet;
             for ((out, l), r) in stereo[part.clone()].iter_mut().zip(left).zip(right) {
                 *out = [clean(clean(out[0]) + l), clean(clean(out[1]) + r)];
@@ -221,63 +368,117 @@ impl EarlyReflectionEngine {
     /// The reflections alone, for a whole block.
     pub fn process_block(&mut self, mono: &[f32; BLOCK], out: &mut Planar) {
         *out = [[0.; BLOCK]; 2];
-        self.block(mono, out);
+        self.block(mono, Some(out), None);
     }
 
-    /// Adds the reflections to `wet`. Returns the early gain and the late send at the first sample
-    /// and their change per sample.
-    fn block(&mut self, mono: &[f32], wet: &mut Planar) -> [[f32; 2]; 2] {
+    /// Adds the reflections to `ears` and to `field`, or takes in the sound for later if there is
+    /// neither.
+    pub fn process_images(
+        &mut self,
+        mono: &[f32; BLOCK],
+        ears: Option<&mut Planar>,
+        field: Option<Spread<'_>>,
+    ) {
+        self.block(mono, ears, field);
+    }
+
+    /// Adds the reflections to `ears` and `field`, the latter for whole blocks only. Returns the
+    /// early gain and the late send at the first sample and their change per sample.
+    fn block(
+        &mut self,
+        mono: &[f32],
+        ears: Option<&mut Planar>,
+        field: Option<Spread<'_>>,
+    ) -> [[f32; 2]; 2] {
         self.started |= !mono.is_empty();
         let count = mono.len();
-        let mut x = [0f32; BLOCK];
-        for (x, sample) in x.iter_mut().zip(mono) {
-            *x = input(*sample);
-        }
-        let loud = x.iter().fold(0u32, |n, x| n + u32::from(x.abs() > SILENCE));
-        self.quiet = if loud > 0 {
+        // Without the sign, the bits of numbers have the same order as the numbers. Those of
+        // anything that is not finite come after all others.
+        let top = mono
+            .iter()
+            .fold(0u32, |top, x| top.max(x.to_bits() & 0x7fff_ffff));
+        let loud = top > SILENCE.to_bits();
+        self.quiet = if loud {
             0
         } else {
-            (self.quiet + count).min(self.longest)
+            (self.quiet + count as u32).min(self.longest)
         };
-        self.line.push(x.get(..count).unwrap_or(&x));
+        if top <= 16f32.to_bits() {
+            self.line.push(mono);
+        } else {
+            let mut x = [0f32; BLOCK];
+            for (x, sample) in x.iter_mut().zip(mono) {
+                *x = input(*sample);
+            }
+            self.line.push(x.get(..count).unwrap_or(&x));
+        }
 
         // 100 ms to the settings of the room.
         let targets = [self.room.early_gain, self.room.late_send];
-        let mut slopes = [[0f32; 2]; 2];
-        let hold = (-(count as f32) / (0.1 * self.fs)).exp();
-        for ((slope, gain), target) in slopes.iter_mut().zip(&mut self.gain).zip(targets) {
-            let from = *gain;
-            let to = target + (from - target) * hold;
-            *gain = if (to - target).abs() < 1e-5 {
-                target
-            } else {
-                to
-            };
-            let step = (*gain - from) / count.max(1) as f32;
-            *slope = [from + step, step];
+        let mut slopes = self.gain.map(|gain| [gain, 0.]);
+        if self.gain != targets {
+            let hold = (-(count as f32) / (0.1 * self.fs)).exp();
+            for ((slope, gain), target) in slopes.iter_mut().zip(&mut self.gain).zip(targets) {
+                let from = *gain;
+                let to = target + (from - target) * hold;
+                *gain = if (to - target).abs() < 1e-5 {
+                    target
+                } else {
+                    to
+                };
+                let step = (*gain - from) / count.max(1) as f32;
+                *slope = [from + step, step];
+            }
         }
 
-        if self.is_ringing() || loud > 0 {
-            let [[early, early_step], _] = slopes;
-            let now = read(&self.line, &self.current, count);
-            if self.fade > 0 {
-                // Both matrices are heard, with weights that add up to one.
-                let next = read(&self.line, &self.next, count);
-                let step = 1. / self.duration.max(1) as f32;
-                let start = 1. - self.fade.saturating_sub(1) as f32 * step;
-                for ((wet, now), next) in wet.iter_mut().zip(&now).zip(&next) {
-                    for (i, ((y, a), b)) in wet.iter_mut().zip(now).zip(next).enumerate() {
-                        let t = i as f32;
-                        *y += (a + (b - a) * (start + step * t)) * (early + early_step * t);
+        if loud || self.is_ringing() {
+            let [early, _] = slopes;
+            // While both matrices are heard, their weights add up to one.
+            let step = 1. / self.duration.max(1) as f32;
+            let start = 1. - self.fade.saturating_sub(1) as f32 * step;
+            let fades = self.fade > 0;
+            if let Some(ears) = ears {
+                let now = read(&self.line, &self.current, count);
+                let next = fades.then(|| read(&self.line, &self.next, count));
+                cross(ears, &now, next.as_ref(), [start, step], early);
+            }
+            if let Some(field) = field {
+                let [first, rise] = early;
+                let from = (first - rise) * field.gain[0];
+                let to = (first + rise * (count.max(1) - 1) as f32) * field.gain[1];
+                let x = mono.first_chunk::<BLOCK>();
+                // What stays as it is has nothing but gains, just like a reflection.
+                let still = !fades && from == to && from > 0.;
+                let mut near = None;
+                match (field.direct, x) {
+                    (Some([first, last]), Some(x)) if still && first == last => {
+                        near = Some((x, first));
                     }
+                    (Some([first, last]), Some(x)) => encode(x, &first, &last, field.channels),
+                    _ => {}
                 }
-            } else {
-                for (wet, now) in wet.iter_mut().zip(&now) {
-                    for (i, (y, x)) in wet.iter_mut().zip(now).enumerate() {
-                        *y += x * (early + early_step * i as f32);
-                    }
+                // How much of the next matrix is heard at both ends.
+                let share = if fades {
+                    [start - step, start + step * (count as f32 - 1.)]
+                } else {
+                    [0.; 2]
+                };
+                let gain = |[first, last]: [f32; 2]| [first * from, last * to];
+                let now = gain(share.map(|share| 1. - share));
+                let near = near.as_ref().map(|(x, gains)| (*x, gains));
+                read_field(&self.line, &self.current, now, near, field.channels);
+                if fades {
+                    read_field(&self.line, &self.next, gain(share), None, field.channels);
                 }
             }
+        } else if let Some(Spread {
+            channels,
+            direct: Some([first, last]),
+            ..
+        }) = field
+            && let Some(x) = mono.first_chunk()
+        {
+            encode(x, &first, &last, channels);
         }
         if self.fade > 0 {
             self.fade = self.fade.saturating_sub(count as u32);

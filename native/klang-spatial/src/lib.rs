@@ -5,12 +5,15 @@
 #![forbid(unsafe_code)]
 
 pub mod binaural;
+mod convolver;
 mod dsp;
+pub mod hrtf;
 pub mod propagation;
 pub mod reflections;
+pub mod soundfield;
 pub mod voice_pipe;
 
-pub use binaural::{BinauralPanner, OutputMode};
+pub use binaural::{Align, BinauralPanner, OutputMode, common_delay};
 pub use dsp::{BLOCK, Planar};
 pub use propagation::PropagationProcessor;
 pub use reflections::{EarlyReflectionEngine, LateReverb};
