@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "hardware": "Apple M4 Max · macOS · 48 kHz · 256 frames (5,333 µs period)",
+  "unity_version": "6000.3.30f1",
+  "gc_immunity": {
+    "threshold_ms": 12.0,
+    "rows": [
+      { "label": "Klang native mixer plug-in", "sub": "libaudioplugin_klang · C++ mixer thread", "gap_ms": 5.9, "dropouts": "0 / 10", "highlight": true },
+      { "label": "Native + 1 OnAudioFilterRead", "sub": "single managed callback taints mixer", "gap_ms": 87.0, "dropouts": "9 / 10", "highlight": false },
+      { "label": "IAudioGenerator + Burst", "sub": "managed generator audio hook", "gap_ms": 99.0, "dropouts": "10 / 10", "highlight": false },
+      { "label": "OnAudioFilterRead (C#)", "sub": "standard Unity managed audio", "gap_ms": 110.0, "dropouts": "9 / 10", "highlight": false }
+    ],
+    "heavy_gc_note": "Heavy GC check (2,590 ms stop-the-world pause): Klang 0/10 stalls (6.3 ms max) vs OnAudioFilterRead 10/10 stalls (1,907.5 ms gap)."
+  },
+  "cpu_scaling": {
+    "budget_us": 800,
+    "period_us": 5333,
+    "rows": [
+      { "label": "512 voices (64 real) · Gate N2", "sub": "8 EQs + FDN-8 reverb + master limiter", "p50_us": 317, "p99_us": 393, "core_pct": "6.0%" },
+      { "label": "Everything at once (64 real)", "sub": "FX + modal/friction synths + music + streams", "p50_us": 416, "p99_us": 783, "core_pct": "7.8%" },
+      { "label": "512 voices (128 real stress)", "sub": "2× real voice ceiling + full mixer rack", "p50_us": 558, "p99_us": 902, "core_pct": "10.5%" }
+    ],
+    "summary": [
+      { "k": "Audio-thread alloc", "v": "0 B" },
+      { "k": "Engine footprint", "v": "8.97 MiB" },
+      { "k": "61-ray Burst scan", "v": "22.1 µs" },
+      { "k": "1h music drift", "v": "0 samples" },
+      { "k": "True peak (32× sinc)", "v": "-0.38 dBTP" }
+    ]
+  }
+}

@@ -1,30 +1,25 @@
-<div align="center">
-  <img src="docs/images/klang-banner.svg" alt="Unity-Klang — Open-Source Native Rust Audio Middleware for Unity" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/klang-header-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/klang-header-light.svg" />
+  <img src="docs/images/klang-header-light.svg" alt="klang — Open-source native Rust audio middleware for Unity" width="100%" />
+</picture>
 
-  <br /><br />
+<p>
+  <a href="https://openupm.com/packages/com.kwanjoong.klang/"><img src="https://img.shields.io/npm/v/com.kwanjoong.klang?label=OpenUPM&registry_uri=https://package.openupm.com&style=flat-square&color=d9381e" alt="OpenUPM" /></a>
+  <a href="https://github.com/kwan3854/Unity-Klang/releases"><img src="https://img.shields.io/github/v/release/kwan3854/Unity-Klang?include_prereleases&style=flat-square&color=18181b" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-52525b?style=flat-square" alt="MIT License" /></a>
+  <a href="Packages/com.kwanjoong.klang/package.json"><img src="https://img.shields.io/badge/Unity-6%2B%20%7C%207%20CoreCLR%20Ready-18181b?style=flat-square" alt="Unity 6+ & 7 CoreCLR Ready" /></a>
+</p>
 
-  [![OpenUPM](https://img.shields.io/npm/v/com.kwanjoong.klang?label=OpenUPM&registry_uri=https://package.openupm.com&style=flat-square&color=FF4D2A)](https://openupm.com/packages/com.kwanjoong.klang/)
-  [![GitHub Release](https://img.shields.io/github/v/release/kwan3854/Unity-Klang?include_prereleases&style=flat-square&color=2563eb)](https://github.com/kwan3854/Unity-Klang/releases)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
-  [![Unity](https://img.shields.io/badge/Unity-6%2B%20%7C%207%20CoreCLR%20Ready-111827?style=flat-square&logo=unity)](Packages/com.kwanjoong.klang/package.json)
-  [![Rust DSP](https://img.shields.io/badge/DSP-Rust%20SIMD%20%C2%B7%200B%20Alloc-ea580c?style=flat-square&logo=rust)](native/Cargo.toml)
-
-  <h3>Full-stack, commercial-grade open-source audio middleware for Unity.</h3>
-  <p>
-    Real-time Rust SIMD DSP · Built-in Unity DAW · Raytraced 3D Acoustics · Interactive Music · Physical Foley<br />
-    <b>Zero external authoring apps. Zero per-title royalties. Zero GC audio dropouts.</b>
-  </p>
-
-  <p>
-    <b>English</b> · <a href="README-KR.md">한국어</a> &nbsp;|&nbsp;
-    <a href="#install-openupm--upm">Install</a> ·
-    <a href="#klang-studio--built-in-unity-daw">Klang Studio</a> ·
-    <a href="#benchmarks">Benchmarks</a> ·
-    <a href="#unity-6--unity-7-coreclr-readiness">Unity 7 & CoreCLR</a> ·
-    <a href="docs/QUICKSTART.md">Quickstart</a> ·
-    <a href="docs/MIGRATING_FROM_FMOD_WWISE.md">From FMOD / Wwise</a>
-  </p>
-</div>
+<p>
+  <b>English</b> · <a href="README-KR.md">한국어</a> &nbsp;·&nbsp;
+  <a href="#install-openupm--upm">Install</a> ·
+  <a href="#klang-studio--built-in-unity-daw">Klang Studio</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#unity-6--unity-7-coreclr-readiness">Unity 7 &amp; CoreCLR</a> ·
+  <a href="docs/QUICKSTART.md">Quickstart</a> ·
+  <a href="docs/MIGRATING_FROM_FMOD_WWISE.md">From FMOD / Wwise</a>
+</p>
 
 ---
 
@@ -46,7 +41,7 @@ Klang replaces your entire sound stack for indie, AA, and systems-heavy games, w
 
 | Pillar | What Klang Gives Your Game | Status |
 |---|---|---|
-| **Event & Voice Engine** | **512 virtual / 64–128 real voices**, priority-based voice stealing, anti-aliased resampling, deterministic 64-frame quantum rendering, explicit `Result<T>` zero-alloc C# API | **v0.1 Live** (`v0.2`: Shuffle/Switch/Blend, Cooldown, HDR Audio) |
+| **Event & Voice Engine** | **512 virtual / 64–128 real voices**, priority-based voice stealing, anti-aliased resampling, deterministic 64-frame quantum rendering, explicit `KlangResult<T>` zero-alloc `readonly struct` API | **v0.1 Live** (`v0.2`: Shuffle/Switch/Blend, Cooldown, HDR Audio) |
 | **Hierarchical Mixer & FX Rack** | Unlimited bus trees, sends/returns, sidechain ducking, smooth snapshot interpolation, RTPC parameter automation, **10 built-in DSP effects** (Parametric EQ, Compressor, FDN-8 Reverb, Delay, Tape Saturator, Radio, 8× True-Peak Limiter) | **v0.1 Live** |
 | **Interactive Music Engine** | Sample-accurate beat/bar/marker clock (**0 samples drift over 1 hour**), multi-stem mixing, quantized transitions (next beat/bar/marker), bridge segments, stingers | **v0.1 Live** (`v0.2`: Opus / Vorbis / ADPCM disk streaming) |
 | **Raytraced 3D Spatial Audio** | Binaural HRTF panning, Doppler, **Burst 61-ray scene scanner (`22.1 µs` p95)**, live occlusion & transmission, 6 early reflections, automatic room-size reverb | **v0.1 Live** (`v0.2`: Ambisonics soundfield & Room/Portal diffraction) |
@@ -60,9 +55,11 @@ Klang replaces your entire sound stack for indie, AA, and systems-heavy games, w
 
 Unity's managed runtime never touches the real-time audio callback. C# sends lock-free value-type commands over a flat C ABI; Rust renders everything on the native C++ mixer thread with **zero allocations** and a **linker-verified panic-free binary**.
 
-<p align="center">
-  <img src="docs/images/arch-engine-pipeline.svg" alt="Unity-Klang Full-Stack Architecture" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arch-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/arch-light.svg" />
+  <img src="docs/images/arch-light.svg" alt="Unity-Klang Full-Stack Architecture" width="100%" />
+</picture>
 
 ---
 
@@ -113,15 +110,19 @@ Every number below is measured by automated release-mode test harnesses (`klang-
 
 Attach *even one* managed `OnAudioFilterRead` component anywhere in a Unity project and Unity's mixer thread joins the managed runtime — freezing audio whenever a full GC fires. Klang renders entirely inside a preloaded native mixer plug-in (`libaudioplugin_klang`), keeping audio uninterrupted even across a **2.59-second stop-the-world GC pause**.
 
-<p align="center">
-  <img src="docs/images/bench-gc-immunity.svg" alt="Unity GC Immunity Benchmark" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-gc-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/bench-gc-light.svg" />
+  <img src="docs/images/bench-gc-light.svg" alt="Unity GC Immunity Benchmark" width="100%" />
+</picture>
 
 ### 2. Rust SIMD Core — 6% of One Core for 512 Voices
 
-<p align="center">
-  <img src="docs/images/bench-cpu-scaling.svg" alt="Rust DSP Core CPU and Memory Benchmarks" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-cpu-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/bench-cpu-light.svg" />
+  <img src="docs/images/bench-cpu-light.svg" alt="Rust DSP Core CPU and Memory Benchmarks" width="100%" />
+</picture>
 
 <details>
 <summary><b>Verification Gates &amp; Reproducibility (N1–N6, U1–U7)</b></summary>
@@ -192,7 +193,7 @@ https://github.com/kwan3854/Unity-Klang.git?path=/Packages/com.kwanjoong.klang#v
 
 ## Quickstart (Zero-Alloc C#)
 
-Klang uses pre-hashed value-type `KlangId` keys and explicit `Result<T>` returns — **zero string lookups, zero exceptions, zero GC allocations** on your gameplay hot path.
+Klang uses pre-hashed value-type `KlangId` keys and its own zero-alloc `readonly struct KlangResult<T>` (zero collision with `NOPE` / `Result<T>`) — **zero string lookups, zero exceptions, zero GC allocations** on your gameplay hot path.
 
 ```csharp
 using Klang;

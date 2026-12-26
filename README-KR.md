@@ -1,30 +1,25 @@
-<div align="center">
-  <img src="docs/images/klang-banner.svg" alt="Unity-Klang — Unity용 오픈소스 네이티브 Rust 오디오 미들웨어" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/klang-header-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/klang-header-light.svg" />
+  <img src="docs/images/klang-header-light.svg" alt="klang — Unity용 오픈소스 네이티브 Rust 오디오 미들웨어" width="100%" />
+</picture>
 
-  <br /><br />
+<p>
+  <a href="https://openupm.com/packages/com.kwanjoong.klang/"><img src="https://img.shields.io/npm/v/com.kwanjoong.klang?label=OpenUPM&registry_uri=https://package.openupm.com&style=flat-square&color=d9381e" alt="OpenUPM" /></a>
+  <a href="https://github.com/kwan3854/Unity-Klang/releases"><img src="https://img.shields.io/github/v/release/kwan3854/Unity-Klang?include_prereleases&style=flat-square&color=18181b" alt="GitHub Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-52525b?style=flat-square" alt="MIT License" /></a>
+  <a href="Packages/com.kwanjoong.klang/package.json"><img src="https://img.shields.io/badge/Unity-6%2B%20%7C%207%20CoreCLR%20Ready-18181b?style=flat-square" alt="Unity 6+ & 7 CoreCLR Ready" /></a>
+</p>
 
-  [![OpenUPM](https://img.shields.io/npm/v/com.kwanjoong.klang?label=OpenUPM&registry_uri=https://package.openupm.com&style=flat-square&color=FF4D2A)](https://openupm.com/packages/com.kwanjoong.klang/)
-  [![GitHub Release](https://img.shields.io/github/v/release/kwan3854/Unity-Klang?include_prereleases&style=flat-square&color=2563eb)](https://github.com/kwan3854/Unity-Klang/releases)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
-  [![Unity](https://img.shields.io/badge/Unity-6%2B%20%7C%207%20CoreCLR%20Ready-111827?style=flat-square&logo=unity)](Packages/com.kwanjoong.klang/package.json)
-  [![Rust DSP](https://img.shields.io/badge/DSP-Rust%20SIMD%20%C2%B7%200B%20Alloc-ea580c?style=flat-square&logo=rust)](native/Cargo.toml)
-
-  <h3>Unity를 위한 풀스택 오픈소스 네이티브 오디오 미들웨어</h3>
-  <p>
-    실시간 Rust SIMD DSP · Unity 내장 DAW · 레이트레이싱 3D 공간음향 · 인터랙티브 음악 · 물리 기반 폴리<br />
-    <b>외부 저작 툴 없음. 매출 로열티 없음. GC 오디오 끊김 없음.</b>
-  </p>
-
-  <p>
-    <a href="README.md">English</a> · <b>한국어</b> &nbsp;|&nbsp;
-    <a href="#설치-openupm--upm">설치</a> ·
-    <a href="#klang-studio--unity-에디터-내장-daw">Klang Studio</a> ·
-    <a href="#벤치마크">벤치마크</a> ·
-    <a href="#unity-6--unity-7-coreclr-대응">Unity 7 &amp; CoreCLR</a> ·
-    <a href="docs/QUICKSTART.md">빠른 시작</a> ·
-    <a href="docs/MIGRATING_FROM_FMOD_WWISE.md">FMOD / Wwise 이전</a>
-  </p>
-</div>
+<p>
+  <a href="README.md">English</a> · <b>한국어</b> &nbsp;·&nbsp;
+  <a href="#설치-openupm--upm">설치</a> ·
+  <a href="#klang-studio--unity-에디터-내장-daw">Klang Studio</a> ·
+  <a href="#벤치마크">벤치마크</a> ·
+  <a href="#unity-6--unity-7-coreclr-대응">Unity 7 &amp; CoreCLR</a> ·
+  <a href="docs/QUICKSTART.md">빠른 시작</a> ·
+  <a href="docs/MIGRATING_FROM_FMOD_WWISE.md">FMOD / Wwise 이전</a>
+</p>
 
 ---
 
@@ -46,7 +41,7 @@ Klang은 온갖 물건이 서로 부딪히고, 긁히고, 튀고, 굴러다니�
 
 | 영역 | 제공 기능 | 현재 상태 |
 |---|---|---|
-| **이벤트 &amp; 보이스 풀** | **512 논리 / 64~128 실보이스** 가상화·우선순위 스틸링, 안티앨리어싱 리샘플링, 64프레임 결정론적 렌더링, `Result<T>` 기반 제로-할당 C# API | **v0.1 완료** (`v0.2`: Shuffle/Switch/Blend, 쿨다운, HDR 오디오) |
+| **이벤트 &amp; 보이스 풀** | **512 논리 / 64~128 실보이스** 가상화·우선순위 스틸링, 안티앨리어싱 리샘플링, 64프레임 결정론적 렌더링, 자체 `readonly struct KlangResult<T>` 제로-할당 C# API | **v0.1 완료** (`v0.2`: Shuffle/Switch/Blend, 쿨다운, HDR 오디오) |
 | **계층형 믹서 &amp; FX 랙** | 버스 트리, 센드/리턴, 사이드체인 더킹, 스냅샷 보간, RTPC 자동화, **내장 DSP 이펙트 10종** (파라메트릭 EQ, 컴프레서, FDN-8 리버브, 딜레이, 테이프 새츄레이터, 라디오, 8× 트루피크 리미터) | **v0.1 완료** |
 | **인터랙티브 음악 엔진** | 샘플 단위 BPM/박/마디/마커 클록 (**1시간 재생 시 드리프트 `0` 샘플**), 멀티 스템 믹싱, 박/마디/마커 양자화 전환, 브릿지 구간, 스팅어 | **v0.1 완료** (`v0.2`: Opus / Vorbis / ADPCM 디스크 스트리밍) |
 | **레이트레이싱 3D 공간음향** | 바이노럴 HRTF 패닝, 도플러, **Burst 61-레이 씬 스캐너 (`22.1 µs` p95)**, 실시간 차폐(Occlusion)·벽 투과, 초기 반사음 6탭, 공간 크기 자동 추정 리버브 | **v0.1 완료** (`v0.2`: Ambisonics 사운드필드 &amp; 룸 포탈 회절) |
@@ -61,9 +56,11 @@ Klang은 온갖 물건이 서로 부딪히고, 긁히고, 튀고, 굴러다니�
 핵심 원칙은 단순합니다. **Unity의 관리 런타임(Mono / IL2CPP / CoreCLR)을 오디오 스레드에 절대 가까이 두지 않는 것.**  
 C# 메인 스레드는 힙 할당 없는 값 타입 명령만 록프리 링 버퍼로 밀어 넣고, 실제 신호 처리는 C++ 네이티브 믹서 스레드 위의 **Rust SIMD 코어**가 전담합니다.
 
-<p align="center">
-  <img src="docs/images/arch-engine-pipeline.svg" alt="Unity-Klang 풀스택 아키텍처" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arch-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/arch-light.svg" />
+  <img src="docs/images/arch-light.svg" alt="Unity-Klang 풀스택 아키텍처" width="100%" />
+</picture>
 
 ---
 
@@ -114,15 +111,19 @@ C# 메인 스레드는 힙 할당 없는 값 타입 명령만 록프리 링 버�
 
 Unity 프로젝트 어딘가에 `OnAudioFilterRead` 컴포넌트가 **단 하나만** 있어도 Unity 오디오 스레드가 관리 런타임에 묶여 버리고, Full GC가 터질 때마다 게임 사운드가 통째로 멈춥니다. Klang은 프리로드된 네이티브 믹서 플러그인(`libaudioplugin_klang`)으로 렌더링하므로 **2.59초짜리 대형 GC 정지 중에도 끊김 `0회`**를 유지합니다.
 
-<p align="center">
-  <img src="docs/images/bench-gc-immunity.svg" alt="Unity GC 면역 벤치마크" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-gc-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/bench-gc-light.svg" />
+  <img src="docs/images/bench-gc-light.svg" alt="Unity GC 면역 벤치마크" width="100%" />
+</picture>
 
 ### 2. Rust SIMD 코어 — 512 보이스를 단일 코어 6%로 처리
 
-<p align="center">
-  <img src="docs/images/bench-cpu-scaling.svg" alt="Rust DSP 코어 CPU 및 메모리 벤치마크" width="100%" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-cpu-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/bench-cpu-light.svg" />
+  <img src="docs/images/bench-cpu-light.svg" alt="Rust DSP 코어 CPU 및 메모리 벤치마크" width="100%" />
+</picture>
 
 <details>
 <summary><b>자동 검증 게이트 상세 (N1–N6, 링크 증명)</b></summary>
@@ -193,7 +194,7 @@ https://github.com/kwan3854/Unity-Klang.git?path=/Packages/com.kwanjoong.klang#v
 
 ## 빠른 시작 (제로-할당 C#)
 
-문자열 해시는 `static readonly KlangId`로 한 번만 계산하고, 실패는 예외 대신 `Result<T>`로 받습니다. 게임플레이 핫 패스에서 **GC 할당은 `0 B`**입니다.
+문자열 해시는 `static readonly KlangId`로 한 번만 계산하고, 실패는 예외 대신 자체 `readonly struct KlangResult<T>`로 받습니다(`NOPE`의 `Result<T>`와 이름 충돌 없음). 게임플레이 핫 패스에서 **GC 할당은 `0 B`**입니다.
 
 ```csharp
 using Klang;

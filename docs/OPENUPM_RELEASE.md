@@ -39,7 +39,7 @@ hunter: kwan3854
 gitTagPrefix: 'v'
 gitTagIgnore: ''
 minVersion: '0.1.0'
-image: 'https://raw.githubusercontent.com/kwan3854/Unity-Klang/main/docs/images/klang-banner.svg'
+image: 'https://raw.githubusercontent.com/kwan3854/Unity-Klang/main/docs/images/klang-mark.svg'
 readme: 'main:README.md'
 readme_zhCN: ''
 displayName_zhCN: ''
