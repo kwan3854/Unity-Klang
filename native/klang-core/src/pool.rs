@@ -543,15 +543,20 @@ impl Pool {
         }
     }
 
-    /// Silences everything that uses an asset. [`Self::uses`] tells when that is done.
-    pub fn retire(&mut self, kind: Kind, id: u64, cx: &mut Context<'_>) {
+    /// Silences every voice whose source is leaving. [`Self::uses`] tells when that is done.
+    pub fn retire(&mut self, cx: &mut Context<'_>) {
         let now = cx.now;
         self.each(|pool, slot| {
-            let hit = pool
+            let leaving = pool
                 .voices
                 .get(slot)
-                .is_some_and(|voice| voice.plays(kind, id));
-            if hit {
+                .is_some_and(|voice| match voice.sound {
+                    Sound::Clip => cx.assets.clips.is_leaving(voice.source),
+                    Sound::Stream => cx.assets.streams.is_leaving(voice.source),
+                    // A patch is copied when it is struck.
+                    Sound::Modal | Sound::Continuous => false,
+                });
+            if leaving {
                 let reason = KLANG_END_SOURCE_DESTROYED;
                 pool.stop(slot, now, STEAL_MS, None, reason, cx);
             }

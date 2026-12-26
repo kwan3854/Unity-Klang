@@ -50,6 +50,8 @@ pub struct AudioShelf<T> {
     shelf: Arc<Shelf<T>>,
     /// Generation of the installed block, 0 for none.
     live: Box<[u32]>,
+    /// Blocks on their way out. Whoever uses one has to stop.
+    leaving: Box<[bool]>,
 }
 
 impl<T> core::fmt::Debug for ControlShelf<T> {
@@ -82,6 +84,7 @@ pub fn shelf<T: Send + Sync>(count: usize) -> (ControlShelf<T>, AudioShelf<T>) {
         AudioShelf {
             shelf,
             live: vec![0; count].into_boxed_slice(),
+            leaving: vec![false; count].into_boxed_slice(),
         },
     )
 }
@@ -122,6 +125,14 @@ impl<T: Send + Sync> ControlShelf<T> {
         let slot = self.find(id)?;
         // SAFETY: a live slot is only written by this side, which needs `&mut self`.
         unsafe { (*self.shelf.slots[slot].get()).as_deref() }
+    }
+
+    /// Every live block.
+    pub fn blocks(&self) -> impl Iterator<Item = &T> {
+        let live = self.slots.iter().zip(&self.shelf.slots);
+        live.filter(|((stage, _), _)| *stage == Stage::Live)
+            // SAFETY: as in `get`.
+            .filter_map(|(_, cell)| unsafe { (*cell.get()).as_deref() })
     }
 
     /// Invalidates the id. The block stays until [`Self::take`].
@@ -166,9 +177,22 @@ impl<T: Send + Sync> AudioShelf<T> {
 
     pub fn install(&mut self, id: u64) {
         let (slot, generation) = split(id);
-        if let Some(live) = self.live.get_mut(slot) {
-            *live = generation;
+        if let (Some(live), Some(leaving)) = (self.live.get_mut(slot), self.leaving.get_mut(slot)) {
+            (*live, *leaving) = (generation, false);
         }
+    }
+
+    /// Marks the block for [`Self::is_leaving`]. It stays readable until [`Self::release`].
+    pub fn retire(&mut self, id: u64) {
+        let (slot, generation) = split(id);
+        if let (Some(live), Some(leaving)) = (self.live.get(slot), self.leaving.get_mut(slot)) {
+            *leaving |= *live == generation;
+        }
+    }
+
+    pub fn is_leaving(&self, id: u64) -> bool {
+        let (slot, generation) = split(id);
+        self.live.get(slot) == Some(&generation) && self.leaving.get(slot) == Some(&true)
     }
 
     /// Forgets the block. Nothing may use it after this.
@@ -213,6 +237,16 @@ impl Assets {
         }
     }
 
+    pub fn retire(&mut self, kind: Kind, id: u64) {
+        match kind {
+            Kind::Clip => self.clips.retire(id),
+            Kind::Patch => self.patches.retire(id),
+            Kind::Stream => self.streams.retire(id),
+            Kind::Track => self.tracks.retire(id),
+            Kind::Snapshot => self.snapshots.retire(id),
+        }
+    }
+
     pub fn release(&mut self, kind: Kind, id: u64) {
         match kind {
             Kind::Clip => self.clips.release(id),
@@ -241,6 +275,9 @@ mod tests {
         assert!(control.retire(a));
         assert!(!control.retire(a), "ids die once");
         assert_eq!(control.get(a), None);
+        assert!(!audio.is_leaving(a));
+        audio.retire(a);
+        assert!(audio.is_leaving(a) && !audio.is_leaving(b));
         assert_eq!(audio.get(a), Some(&10), "still playing");
         audio.release(a);
         assert_eq!(audio.get(a), None);

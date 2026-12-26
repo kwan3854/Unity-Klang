@@ -127,10 +127,15 @@ impl Track {
         self.clock.samples_per_tick * f64::from(self.rates.1) / f64::from(self.rates.0.max(1))
     }
 
-    /// First tick at or after a source frame.
+    /// First tick at or after a source frame. A tick belongs to the frame it is nearest to, because
+    /// loops and entries are drawn on whole frames.
     fn tick_at(&self, frame: u64) -> u64 {
-        let past = frame as f64 - self.downbeat as f64;
-        (past / self.frames_per_tick() - 1e-6).ceil().max(0.0) as u64
+        let past = frame as f64 - self.downbeat as f64 - 0.5;
+        (past / self.frames_per_tick()).ceil().max(0.0) as u64
+    }
+
+    pub fn has_marker(&self, id: u32) -> bool {
+        self.marker(id).is_some()
     }
 
     fn marker(&self, id: u32) -> Option<&KlangMusicMarker> {
@@ -279,6 +284,8 @@ pub struct Player {
     stingers: [Stinger; STINGERS],
     scratch: Box<Scratch>,
     half_band: HalfBand,
+    /// Transitions requested so far.
+    pub transitions: u64,
 }
 
 impl Player {
@@ -320,6 +327,7 @@ impl Player {
             }),
             scratch: Scratch::new(),
             half_band: HalfBand::new(),
+            transitions: 0,
         }
     }
 
@@ -430,6 +438,7 @@ impl Player {
 
     /// Replaces any transition that has not started.
     pub fn transition(&mut self, change: &KlangMusicTransition, now: u64, assets: &Assets) {
+        self.transitions += 1;
         self.pending = Some(Pending {
             at: self.quantize(now, change.quantize, change.exit_marker, assets),
             change: *change,

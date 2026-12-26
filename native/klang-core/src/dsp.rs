@@ -694,6 +694,9 @@ pub struct Limiter {
     clock: usize,
     target: f32,
     clamp: f32,
+    next_clamp: f32,
+    /// Frames until `next_clamp` counts.
+    settling: usize,
     release: f32,
     gain: f32,
     last_gain: f32,
@@ -722,7 +725,9 @@ impl Limiter {
             hold: 2 * half - 1 + Self::HOLD,
             clock: 0,
             target: 1.0,
-            clamp: 1.0,
+            clamp: 0.0,
+            next_clamp: 0.0,
+            settling: 0,
             release: 1.0,
             gain: 1.0,
             last_gain: 1.0,
@@ -733,8 +738,13 @@ impl Limiter {
 
     pub fn configure(&mut self, ceiling_db: f32, release_ms: f32, sample_rate: f32) {
         let ceiling = limit(ceiling_db, -12.0, -0.3);
+        let clamp = db_to_gain(ceiling);
         self.target = db_to_gain(ceiling - Self::GUARD_DB);
-        self.clamp = db_to_gain(ceiling);
+        // What is inside was measured against the old ceiling, so a lower one waits until that is
+        // out. Otherwise it would be clipped hard.
+        self.next_clamp = clamp;
+        self.settling = self.latency();
+        self.clamp = self.clamp.max(clamp);
         self.release = t90_coefficient(limit(release_ms, 10.0, 1000.0), sample_rate);
     }
 
@@ -745,9 +755,9 @@ impl Limiter {
         TRUE_PEAK_DELAY + 2 * self.half - 2 + Self::HOLD / 2
     }
 
-    /// Gain reduction of the last frame in dB, 0 or more.
-    pub fn reduction_db(&self) -> f32 {
-        -gain_to_db(self.last_gain)
+    /// Gain of the last frame, at most 1.
+    pub fn last_gain(&self) -> f32 {
+        self.last_gain
     }
 
     #[inline]
@@ -793,6 +803,12 @@ impl Limiter {
         let delayed = self.audio[self.clock.wrapping_sub(self.latency()) & MASK];
         self.clock = self.clock.wrapping_add(1);
         // `max`/`min` because `f32::clamp` panics on bad bounds. NaN becomes -clamp, never output.
+        if self.settling > 0 {
+            self.settling -= 1;
+            if self.settling == 0 {
+                self.clamp = self.next_clamp;
+            }
+        }
         delayed.map(|x| (x * self.last_gain).max(-self.clamp).min(self.clamp))
     }
 }

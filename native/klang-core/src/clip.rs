@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 /// Frames covered by one entry of the level table.
 const LEVEL_FRAMES: u64 = 4096;
 /// Loudest sample a clip may contain (+60 dBFS). Anything above is damage, not audio.
-const SAMPLE_LIMIT: f32 = 1000.0;
+pub(crate) const SAMPLE_LIMIT: f32 = 1000.0;
 /// Fractional bits of positions inside a stored copy; octave copies need three.
 const FRACTION: u32 = 8;
 

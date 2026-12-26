@@ -3,12 +3,12 @@
 //! Only real voices and fading tails own a [`Lane`], which is all the state needed to make sound.
 
 use crate::abi::*;
-use crate::clip::ClipFeed;
+use crate::clip::{ClipFeed, SAMPLE_LIMIT};
 use crate::dsp::{HalfBand, StereoSvf, SvfCoefficients, SvfKind};
 use crate::events::Outbox;
 use crate::mixer::{Mixer, apply_matrix, matrix, mix};
 use crate::resample::{Cursor, Resampler, Scratch};
-use crate::rt::{QUANTUM, SILENCE, Stereo, at, limit};
+use crate::rt::{Block, QUANTUM, SILENCE, Stereo, at, limit};
 use crate::source::{Modal, Patch, Synth, strike_level};
 use crate::spatial_stage::{Curves, Listener, SpatialLane};
 use crate::store::Assets;
@@ -274,6 +274,10 @@ pub(crate) fn render_lane(
             voice.pitch_hz = synth.pitch_hz;
         }
     }
+    // Borrowed clips and renderers from outside may hold anything. The filters below must not.
+    let wild = guard(audio.get_mut(..channels).unwrap_or_default());
+    cx.mixer.sanitized += u64::from(wild);
+
     // Filters. Each one glides in from and out to its own all-pass setting.
     let low = voice.lowpass.value < LOWPASS_OFF.log2() - 1e-3;
     let high = voice.highpass.value > HIGHPASS_OFF.log2() + 1e-3;
@@ -374,6 +378,29 @@ pub(crate) fn render_lane(
             mix(input, &out, gains);
         }
     }
+}
+
+/// Caps runaway samples and replaces NaN by silence. Returns how many there were.
+fn guard(audio: &mut [Block]) -> u32 {
+    let mut wild = 0;
+    for channel in audio {
+        // One comparison per sample; NaN fails it too.
+        let good = channel
+            .iter()
+            .fold(0u32, |good, x| good + u32::from(x.abs() <= SAMPLE_LIMIT));
+        let bad = (QUANTUM as u32).saturating_sub(good);
+        if bad > 0 {
+            wild += bad;
+            for x in channel {
+                *x = if x.is_nan() {
+                    0.0
+                } else {
+                    limit(*x, -SAMPLE_LIMIT, SAMPLE_LIMIT)
+                };
+            }
+        }
+    }
+    wild
 }
 
 /// Constant-power pan with unity gain in the middle.

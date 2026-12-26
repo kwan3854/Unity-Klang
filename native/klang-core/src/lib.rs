@@ -9,6 +9,7 @@
 pub mod abi;
 pub mod clip;
 pub mod colour;
+pub mod control;
 pub mod defaults;
 pub mod delay;
 pub mod dsp;
@@ -18,6 +19,7 @@ pub mod eq;
 pub mod events;
 pub mod graph;
 pub mod lane;
+pub mod master;
 pub mod mixer;
 pub mod music;
 pub mod music_player;
@@ -31,8 +33,13 @@ pub mod spatial_stage;
 pub mod store;
 pub mod stream;
 pub mod sync;
+mod valid;
 pub mod voice;
 
+#[cfg(test)]
+mod engine_tests;
+#[cfg(test)]
+mod music_tests;
 #[cfg(test)]
 mod rack_tests;
 #[cfg(test)]
