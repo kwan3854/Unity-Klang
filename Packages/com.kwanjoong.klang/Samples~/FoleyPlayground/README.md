@@ -2,12 +2,12 @@
 
 [Quickstart](../../../../docs/QUICKSTART.md) · [Service contracts](../../Runtime/Core/IKlangEngine.cs) · [Audio manifest](Audio/CORPUS_MANIFEST.json)
 
-A mallet, six walking surfaces and four connected rooms. The sample pairs **57 original CC0 WAVs** with three C# 9 examples. Audition the clips immediately or use the scripts with your own Klang host.
+A mallet, six walking surfaces and four connected rooms. The sample pairs **57 CC0 WAVs** with three C# 9 examples. Listen to [boots on wet ground](Audio/foot_puddle_02.wav), [a hammer striking a colander](Audio/hit_colander_02.wav) or [a hemp rope under tension](Audio/loop_rope_creak.wav). Each sound comes from a microphone recording.
 
 ## Set up
 
 1. Install `com.kwanjoong.klang`. Copy `Samples~/FoleyPlayground` from this package into `Assets/FoleyPlayground`. This source preview has no Package Manager sample entry or prebuilt scene.
-2. Import the WAVs at their source rate, 48 kHz. Preserve mono for positioned clips and stereo for music. Keep stem lengths and gains unchanged.
+2. Import the 16-bit PCM WAVs at 48 kHz. Preserve mono for positioned clips and stereo for music, [room tone](Audio/loop_room_tone_warm.wav) and [flowing water](Audio/loop_water_flow.wav). Keep stem lengths and gains unchanged.
 3. Build the bank described below. The asset keys are **example conventions**. The package does not register them for you.
 4. In your scene controller, construct the classes once using services from one running engine. They are plain C# objects. Call their methods from the main thread and inspect every result. If your assembly uses an asmdef, reference `Klang.Runtime`.
 
@@ -138,10 +138,12 @@ Walk past Z = 0, 6 and 12. The script blends presets over two metres around each
 
 Create a [music track](../../Runtime/Authoring/KlangMusicTrackSO.cs) keyed `Music/Walkthrough` at **120 BPM, 4/4** with the stems in this order. Start with bass at 0 dB and the others at −80 dB.
 
-1. [bass](Audio/music_120_stem_bass.wav)
-2. [drums](Audio/music_120_stem_drums.wav)
-3. [chords](Audio/music_120_stem_chords.wav)
-4. [melody](Audio/music_120_stem_melody.wav)
+1. [bass](Audio/music_120_stem_bass.wav) · plucked double bass
+2. [drums](Audio/music_120_stem_drums.wav) · frame drum, congas, shaker and claves
+3. [chords](Audio/music_120_stem_chords.wav) · Steinway B grand piano
+4. [melody](Audio/music_120_stem_melody.wav) · pizzicato violin and vibraphone
+
+The original arrangement is in C major. At unity gain the four stems together measure −16 LUFS integrated.
 
 Create four looping, four-bar segments in the order below. Give each the same four aligned clips, each exactly 384,000 frames. Set a transition rule for any pair with `NextBar` and `keepPosition`. Use the segment and stem names exactly as shown.
 
@@ -156,4 +158,14 @@ Create four looping, four-bar segments in the order below. Give each the same fo
 
 ## Asset provenance
 
-The [manifest](Audio/CORPUS_MANIFEST.json) lists frame counts, channel counts, loop flags and SHA-256 hashes. The [generator](../../../../tools/generate_corpus.py) created 24 footsteps, 24 impacts, four textures, four music stems and one stinger at 48 kHz, PCM24. WAVs are CC0-1.0. Code is [MIT](../../../../LICENSE).
+The 24 footsteps, 24 impacts and four texture loops use 25 Freesound recordings from 18 contributors, sourced as high-quality Ogg Vorbis previews. The gravel steps layer two recordings to bring out the crunch of loose stones. Wood impacts combine knocks and falling planks.
+
+The prop names describe the game events. A hollow plastic bowl stands in for the hard hat, three pan strikes for the enamel pot and stick strikes on pillows for cloth thumps. The three colander variations use different channel mixes and playback speeds from one stereo hammer strike.
+
+The four music stems and win stinger use 39 instrument recordings from [VS Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and the [Versilian Community Sample Library](https://github.com/sgossner/VCSL). All recordings and WAV edits are [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). Code is [MIT](../../../../LICENSE).
+
+See [Third-Party Notices](../../../../Third-Party%20Notices.txt) for credits and the [manifest](Audio/CORPUS_MANIFEST.json) for each file’s sources, SHA-256 hashes, format and loop flags. The legacy procedural generator overwrites the recordings if run against this folder. To verify the recorded set, run this command from the repository root.
+
+```sh
+python3 tools/audio_verify.py Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio --peak -1 --seam -60
+```
