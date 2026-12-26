@@ -1,0 +1,18 @@
+[package]
+name = "klang-bench"
+description = "Offline verification and benchmark harness for Unity-Klang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+klang-core.workspace = true
+
+[dev-dependencies]
+klang-ffi.workspace = true
+
+[lints]
+workspace = true

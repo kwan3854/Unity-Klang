@@ -1,0 +1,22 @@
+[package]
+name = "klang-ffi"
+description = "C ABI of Unity-Klang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# Makes the build fail to link if any panic is reachable from the render call (SPEC_01, 1.3).
+verify-no-panic = []
+
+[dependencies]
+klang-core.workspace = true
+
+[lints]
+workspace = true
