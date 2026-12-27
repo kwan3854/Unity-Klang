@@ -4,6 +4,7 @@ use crate::abi::*;
 use crate::dsp::{Limiter, LoudnessMeter, TruePeakDetector, gain_to_db};
 use crate::rt::{QUANTUM, Stereo};
 use crate::snapshots::{Params, Target};
+float_math!();
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Window {

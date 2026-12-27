@@ -3,7 +3,24 @@
 //! Constructors reserve delay storage. Run them and drop the processors off
 //! the audio thread. Process into caller-owned mono or [left, right] slices.
 #![forbid(unsafe_code)]
+#![no_std]
 
+#[cfg_attr(not(test), macro_use)]
+extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+// Cargo may unify num-traits with a std-enabled host tool. In that case the
+// inherent float methods take precedence over the no_std libm extension.
+macro_rules! float_math {
+    () => {
+        #[allow(unused_imports)]
+        use num_traits::Float as _;
+    };
+}
+
+float_math!();
 pub mod binaural;
 mod convolver;
 mod dsp;
@@ -19,7 +36,7 @@ pub use propagation::PropagationProcessor;
 pub use reflections::{EarlyReflectionEngine, LateReverb};
 pub use voice_pipe::{ProximityVoicePipe, VoiceLevels, VoiceProducer};
 
-use std::f32::consts::FRAC_PI_4;
+use core::f32::consts::FRAC_PI_4;
 
 pub const SOUND_SPEED_MPS: f32 = 343.0;
 pub const MAX_ITD_S: f32 = 0.00072;
@@ -333,7 +350,7 @@ impl ProbeInput {
             if gap <= 0.0 {
                 continue;
             }
-            let image = std::array::from_fn(|j| source[j] + 2.0 * gap * n[j]);
+            let image = core::array::from_fn(|j| source[j] + 2.0 * gap * n[j]);
             let length = dot(image, image).sqrt();
             let delay_s = (length - direct) / SOUND_SPEED_MPS;
             if !(0.001..=0.120).contains(&delay_s) {
@@ -487,7 +504,7 @@ pub struct VoiceEnvelope {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use std::mem::{align_of, offset_of, size_of};
+    use core::mem::{align_of, offset_of, size_of};
 
     fn cues(azimuth_deg: f32, elevation_deg: f32) -> BinauralCues {
         HrtfParams {
@@ -557,7 +574,7 @@ mod tests {
         for curve in [
             Rolloff::Log,
             Rolloff::InverseSquare,
-            Rolloff::Custom(std::array::from_fn(|i| 1.0 - i as f32 / 31.0)),
+            Rolloff::Custom(core::array::from_fn(|i| 1.0 - i as f32 / 31.0)),
         ] {
             let d = DistanceParams {
                 near_m: 1.0,

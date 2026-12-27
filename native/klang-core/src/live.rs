@@ -13,9 +13,12 @@ use crate::seat::{Part, Supply};
 use crate::stats::{StageStats, Stats};
 use crate::valid;
 use crate::voice::{NO_LANE, Phase, Sound, Voice, slot_of};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+#[cfg(test)]
+use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::Arc;
 
 /// `KLANG_CAP_LIVE_TELEMETRY` once it works.
 pub const CAPABILITIES: u32 = KLANG_CAP_LIVE_TELEMETRY;
@@ -513,6 +516,12 @@ mod tests {
         watch(&mut rig, KLANG_LIVE_FLAG_STAGES).unwrap();
         // The scheduler may take the thread away between the last lap and the end of a block, so
         // the best of many blocks counts.
+        if crate::rt::microseconds_per_tick() == 0.0 {
+            rig.render(256);
+            assert_eq!(engine_stats(&mut rig).stage_us, [0.0; 8]);
+            assert_eq!(rig.control.telemetry().cpu_us_last, 0.0);
+            return;
+        }
         let mut best = f32::INFINITY;
         for _ in 0..200 {
             rig.render(256);

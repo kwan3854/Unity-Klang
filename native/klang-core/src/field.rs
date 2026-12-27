@@ -19,13 +19,17 @@ use crate::seat::{Part, Supply};
 use crate::spatial_stage::{Echoes, Listener, Placement};
 use crate::stats::FieldStats;
 use crate::valid;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+#[cfg(test)]
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use klang_spatial::hrtf::{ParametricHead, dual_band, mag_ls};
 use klang_spatial::soundfield::{
     self, Frames, Gains, HrtfTable, Memory, Rotation, Samples, Sums, Vec3, harmonics,
 };
 use klang_spatial::{Align, SOUND_SPEED_MPS, common_delay};
-use std::sync::Arc;
+float_math!();
 
 pub const CAPABILITIES: u32 = KLANG_CAP_SOUNDFIELD | KLANG_CAP_HRTF_TABLE;
 

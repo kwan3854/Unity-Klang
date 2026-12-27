@@ -5,6 +5,7 @@ use crate::abi::*;
 use crate::dsp::{StereoSvf, SvfCoefficients, SvfKind, gain_to_db, t90_coefficient};
 use crate::rt::{QUANTUM, Stereo, at, limit};
 use core::f32::consts::{FRAC_1_SQRT_2, LN_10};
+float_math!();
 
 /// The gain is computed every `STEP` samples and interpolated in between.
 const STEP: usize = 8;

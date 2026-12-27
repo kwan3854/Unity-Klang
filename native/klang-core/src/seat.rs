@@ -5,9 +5,11 @@
 //! cell through the command ring, which puts the change in order with every other command. The audio
 //! thread swaps the block in and leaves the old one in the same cell for the control thread to free.
 
+use alloc::boxed::Box;
+use alloc::sync::{Arc, Weak};
 use core::cell::UnsafeCell;
+use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak, atomic::AtomicU64};
 
 /// Changes that may be on their way at once.
 const CELLS: usize = 4;
@@ -186,7 +188,7 @@ impl<T: Part> Seat<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use core::sync::atomic::AtomicUsize;
 
     /// Counts how many of its kind are alive.
     struct Block {

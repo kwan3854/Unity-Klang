@@ -19,6 +19,8 @@ use crate::rt::{QUANTUM, SILENCE, Stereo, at, limit};
 use crate::store::{Assets, Kind};
 use crate::stream::apply_fade;
 use crate::voice::{Edge, NEVER};
+use alloc::boxed::Box;
+float_math!();
 
 const STEMS: usize = KLANG_MAX_MUSIC_STEMS as usize;
 /// Decks that may sound at once, one of them a spare for fast changes.

@@ -22,6 +22,8 @@ use crate::reverb::Reverb;
 use crate::rt::{Block, QUANTUM, Rng, SILENCE, Stereo, at, quanta, sanitize};
 use crate::snapshots::{Params, Target};
 use crate::spatial_stage::Listener;
+use alloc::boxed::Box;
+float_math!();
 
 const BUSES: usize = KLANG_MAX_BUSES as usize;
 const SLOTS: usize = KLANG_MAX_DSP_SLOTS as usize;

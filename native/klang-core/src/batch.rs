@@ -19,6 +19,8 @@
 use crate::dsp::SvfCoefficients;
 use crate::kernels::Kernels;
 use crate::rt::{Block, QUANTUM};
+#[cfg(test)]
+use alloc::vec::Vec;
 
 pub const LANES: usize = 8;
 

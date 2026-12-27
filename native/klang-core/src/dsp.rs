@@ -1,8 +1,10 @@
 //! Reference kernels: the normative form of the formulas in sections 4 to 6.
 
 use crate::rt::{Block, QUANTUM, Stereo, limit};
+use alloc::boxed::Box;
 use core::f32::consts::{FRAC_PI_2, SQRT_2};
 use core::f64::consts::PI;
+float_math!();
 
 /// Level reported for silence.
 pub const SILENCE_DB: f32 = -144.0;

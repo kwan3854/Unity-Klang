@@ -4,7 +4,9 @@ use crate::abi::*;
 use crate::clip::ClipData;
 use crate::defaults;
 use crate::engine::{Controller, Renderer, create, default_config};
-use std::f64::consts::TAU;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::f64::consts::TAU;
 
 pub struct Rig {
     pub control: Controller,
@@ -1064,7 +1066,7 @@ fn a_crowd_of_echoes_makes_room_without_a_click() {
         let smooth: Vec<f32> = sine(300.0, 0.02, 1_600)
             .iter()
             .enumerate()
-            .map(|(i, x)| x * (std::f32::consts::PI * i as f32 / 1_600.0).sin())
+            .map(|(i, x)| x * (core::f32::consts::PI * i as f32 / 1_600.0).sin())
             .collect();
         let clip = rig.clip(&smooth);
         let mut room = echoing();

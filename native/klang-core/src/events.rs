@@ -2,7 +2,8 @@
 
 use crate::abi::*;
 use crate::sync::Producer;
-use std::collections::VecDeque;
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 
 pub const TELEMETRY: usize = KLANG_TELEMETRY_RING_CAPACITY as usize;
 /// Bound live clips plus releases that the application has not polled.

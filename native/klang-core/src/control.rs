@@ -19,8 +19,11 @@ use crate::stream::{self, StreamSource, StreamWriter};
 use crate::sync::{BankWriter, Consumer, MailboxReader, MailboxWriter, Producer};
 use crate::valid;
 use crate::voice::{Status, Tagged, generation_of, slot_of};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+float_math!();
 
 const RESERVE: usize = KLANG_COMMAND_RING_RESERVE as usize;
 const SNAPSHOTS: usize = KLANG_MAX_SNAPSHOTS as usize;

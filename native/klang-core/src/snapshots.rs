@@ -15,6 +15,8 @@ use crate::dsp::Fade;
 use crate::graph::Graph;
 use crate::parts::Features;
 use crate::rt::{QUANTUM, at, limit, quanta};
+use alloc::boxed::Box;
+float_math!();
 
 const BUSES: usize = KLANG_MAX_BUSES as usize;
 const SLOTS: usize = KLANG_MAX_DSP_SLOTS as usize;

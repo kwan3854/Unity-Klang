@@ -2,6 +2,7 @@
 
 use crate::abi::*;
 use crate::engine_tests::{Rig, command, noise, same, silent};
+use alloc::vec::Vec;
 
 /// Frames of a bar at 48 kHz: 4/4 at 125 bpm has 23 040 per beat.
 const BEAT: usize = 23_040;

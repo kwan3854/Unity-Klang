@@ -31,7 +31,10 @@ pub struct Kernels {
 impl Kernels {
     /// The best build for this processor, or the one that [`OVERRIDE`] names. Control thread.
     pub fn detect() -> Self {
-        let named = std::env::var(OVERRIDE).ok();
+        #[cfg(feature = "desktop")]
+        let named = klang_desktop::simd_override(OVERRIDE);
+        #[cfg(not(feature = "desktop"))]
+        let named: Option<alloc::string::String> = None;
         let wanted = match named.as_deref() {
             Some("scalar") => Simd::Scalar,
             Some("portable") => Simd::Portable,
@@ -57,12 +60,14 @@ impl Kernels {
 }
 
 fn has_avx2() -> bool {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(feature = "desktop")]
     {
-        std::arch::is_x86_feature_detected!("avx2")
+        klang_desktop::has_avx2()
     }
-    #[cfg(not(target_arch = "x86_64"))]
-    false
+    #[cfg(not(feature = "desktop"))]
+    {
+        cfg!(target_feature = "avx2")
+    }
 }
 
 #[cfg(test)]

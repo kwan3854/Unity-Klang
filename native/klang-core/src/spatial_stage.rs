@@ -17,12 +17,15 @@ use crate::live::Stage;
 use crate::mixer::{Mixer, mix};
 use crate::parts::Parts;
 use crate::rt::{Block, SILENCE, Stereo, at, limit};
+#[cfg(test)]
+use alloc::vec::Vec;
 use klang_spatial::reflections::Spread;
 use klang_spatial::soundfield::{Gains, encode};
 use klang_spatial::{
     BinauralCues, BinauralPanner, DirectPath, EarlyReflection, EarlyReflectionEngine, OPEN_LPF_HZ,
     Occlusion, OutputMode, PropagationProcessor, SOUND_SPEED_MPS,
 };
+float_math!();
 
 /// Air loss at 8 kHz in dB per metre.
 const AIR_DB_PER_M: f32 = 0.04;

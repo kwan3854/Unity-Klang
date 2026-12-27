@@ -8,16 +8,16 @@ use crate::seat::{Part, Supply};
 use crate::spatial_stage::{Curves, Listener, Placement, place};
 use crate::valid;
 use crate::voice::{generation_of, slot_of};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU32, Ordering, fence};
 use klang_spatial::{
     SOUND_SPEED_MPS,
     propagation::portals::{
         DOORS, Door, Point, Ray, Route, Search, Traveller, closed, distance, fit,
     },
 };
-use std::sync::{
-    Arc,
-    atomic::{AtomicU32, Ordering, fence},
-};
+float_math!();
 
 pub const CAPABILITIES: u32 = KLANG_CAP_PORTALS;
 
@@ -150,7 +150,7 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
     }
 }
 fn glide(old: Point, new: Point, t: f32) -> Point {
-    std::array::from_fn(|i| mix(old[i], new[i], t))
+    core::array::from_fn(|i| mix(old[i], new[i], t))
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -169,7 +169,7 @@ impl Coeff {
         self.low.max(self.high)
     }
     fn new(peak: f32, shelf: Shelf, fs: f32) -> Self {
-        let g = (std::f32::consts::PI * limit(shelf.hz / fs, 1e-6, 0.49)).tan();
+        let g = (core::f32::consts::PI * limit(shelf.hz / fs, 1e-6, 0.49)).tan();
         // Interpolate the two asymptotes independently. Interpolating
         // low gain and a very large high/low ratio separately can produce
         // a burst on transitions between rising and falling custom losses.
@@ -284,7 +284,7 @@ impl PathStage {
         let locate = |path: PathState| {
             let mut apparent = *params;
             apparent.position =
-                std::array::from_fn(|i| listener.position[i] + path.distance * path.direction[i]);
+                core::array::from_fn(|i| listener.position[i] + path.distance * path.direction[i]);
             // A negative pole denotes the ray whose two-pole filter already
             // lives in the v1.0 spatializer. Its pressure is in path.gain.
             let mut p = place(
@@ -318,7 +318,7 @@ impl PathStage {
                 if hz >= 20000. {
                     0.
                 } else {
-                    (-std::f32::consts::TAU * hz / self.fs).exp()
+                    (-core::f32::consts::TAU * hz / self.fs).exp()
                 }
             };
             target.air = pole(b.air_hz);

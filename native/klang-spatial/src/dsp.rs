@@ -1,4 +1,6 @@
-use std::f32::consts::TAU;
+use alloc::boxed::Box;
+use core::f32::consts::TAU;
+float_math!();
 
 /// Longest stretch the processors work on at once, in frames.
 pub const BLOCK: usize = 64;
@@ -118,9 +120,9 @@ impl<const N: usize> Slope<N> {
     pub fn walk<const M: usize>(&self, fields: [usize; M]) -> impl Iterator<Item = [f32; M]> {
         let mut value = self.at(0, fields);
         let step = fields.map(|field| self.step.get(field).copied().unwrap_or_default());
-        std::iter::repeat_with(move || {
+        core::iter::repeat_with(move || {
             let now = value;
-            value = std::array::from_fn(|i| now[i] + step[i]);
+            value = core::array::from_fn(|i| now[i] + step[i]);
             now
         })
     }
@@ -152,8 +154,9 @@ impl<const N: usize> Ramp<N> {
     pub fn set(&mut self, target: [f32; N], samples: u32) {
         if self.target != target {
             self.remaining = samples.max(1);
-            self.delta =
-                std::array::from_fn(|i| clean((target[i] - self.value[i]) / self.remaining as f32));
+            self.delta = core::array::from_fn(|i| {
+                clean((target[i] - self.value[i]) / self.remaining as f32)
+            });
             self.target = target;
         }
     }
@@ -173,12 +176,12 @@ impl<const N: usize> Ramp<N> {
         }
         let count = most.min(self.remaining as usize);
         let step = self.delta;
-        let start = std::array::from_fn(|i| self.value[i] + step[i]);
+        let start = core::array::from_fn(|i| self.value[i] + step[i]);
         self.remaining -= count as u32;
         self.value = if self.remaining == 0 {
             self.target
         } else {
-            std::array::from_fn(|i| self.value[i] + step[i] * count as f32)
+            core::array::from_fn(|i| self.value[i] + step[i] * count as f32)
         };
         (count, Slope { start, step })
     }

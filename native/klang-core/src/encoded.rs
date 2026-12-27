@@ -8,12 +8,11 @@ use crate::rt::{QUANTUM, at};
 use crate::seat::Part;
 use crate::stats::RingStats;
 use crate::worker::{Asset, Heads, Ring};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::cell::RefCell;
+use core::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use klang_codec::adpcm;
-use std::cell::RefCell;
-use std::sync::{
-    Arc,
-    atomic::Ordering::{Acquire, Relaxed, Release},
-};
 pub const CODECS: u32 = (klang_codec::VORBIS as u32 * KLANG_CAP_CODEC_VORBIS)
     | (klang_codec::OPUS as u32 * KLANG_CAP_CODEC_OPUS);
 pub const CAPABILITIES: u32 = KLANG_CAP_ENCODED_CLIPS | CODECS;
@@ -27,7 +26,7 @@ impl Encoded {
         size_of::<Self>() + self.asset.bytes()
     }
     pub fn pending(&self) -> bool {
-        self.asset.stream() && self.asset.heads.get().is_none() && !self.asset.failed.load(Acquire)
+        self.asset.stream() && self.asset.heads().is_none() && !self.asset.failed.load(Acquire)
     }
 }
 /// Control to audio.
@@ -351,7 +350,7 @@ impl Media {
         if asset.failed.load(Acquire) {
             return None;
         }
-        let Some(heads) = asset.heads.get() else {
+        let Some(heads) = asset.heads() else {
             asset.waiting.store(true, Release);
             return None;
         };

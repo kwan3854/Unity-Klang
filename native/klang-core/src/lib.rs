@@ -16,6 +16,22 @@
 //! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![no_std]
+
+#[cfg_attr(not(test), macro_use)]
+extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+// Cargo may unify num-traits with a std-enabled host tool. In that case the
+// inherent float methods take precedence over the no_std libm extension.
+macro_rules! float_math {
+    () => {
+        #[allow(unused_imports)]
+        use num_traits::Float as _;
+    };
+}
 
 pub mod abi;
 pub mod batch;

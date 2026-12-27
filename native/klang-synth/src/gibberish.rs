@@ -1,5 +1,6 @@
 use crate::{Emotion, GibberishParams, Reaction, dsp::*};
-use std::f32::consts::PI;
+use core::f32::consts::PI;
+float_math!();
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct SynthEnvelope {

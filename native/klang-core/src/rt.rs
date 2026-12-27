@@ -1,6 +1,7 @@
 //! Real-time thread hygiene (section 1).
 
 use core::marker::PhantomData;
+float_math!();
 
 /// Flushes denormals to zero on this thread until dropped, then restores the caller's mode.
 #[derive(Debug)]
@@ -149,7 +150,7 @@ pub fn sanitize(buffer: &mut [f32]) -> u32 {
 /// Hardware tick counter, read with one user-mode instruction (0 where there is none).
 #[inline(always)]
 pub fn ticks() -> u64 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", not(target_os = "none")))]
     {
         let value: u64;
         // SAFETY: CNTVCT_EL0 is readable from user mode on every supported AArch64 OS.
@@ -161,21 +162,32 @@ pub fn ticks() -> u64 {
         // SAFETY: RDTSC is baseline on x86-64.
         unsafe { core::arch::x86_64::_rdtsc() }
     }
-    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    #[cfg(not(any(
+        all(target_arch = "aarch64", not(target_os = "none")),
+        target_arch = "x86_64"
+    )))]
     0
 }
 
-/// Measures the [`ticks`] rate against the OS clock. Control thread only; takes about 2 ms.
+/// Read the architectural frequency where available. Hosts without a
+/// calibrated clock report zero timing telemetry. No wall clock is needed.
 pub fn microseconds_per_tick() -> f64 {
-    let clock = std::time::Instant::now();
-    let start = ticks();
-    while clock.elapsed().as_micros() < 2_000 {
-        core::hint::spin_loop();
+    #[cfg(all(target_arch = "aarch64", not(target_os = "none")))]
+    {
+        let hz: u64;
+        // SAFETY: same user-mode generic timer access as CNTVCT_EL0 in ticks().
+        unsafe { core::arch::asm!("mrs {}, cntfrq_el0", out(reg) hz, options(nomem, nostack)) };
+        if hz == 0 { 0.0 } else { 1e6 / hz as f64 }
     }
-    let elapsed = ticks().wrapping_sub(start);
-    if elapsed == 0 {
-        0.0
-    } else {
-        clock.elapsed().as_secs_f64() * 1e6 / elapsed as f64
+    #[cfg(not(all(target_arch = "aarch64", not(target_os = "none"))))]
+    {
+        #[cfg(feature = "desktop")]
+        {
+            klang_desktop::microseconds_per_tick(ticks)
+        }
+        #[cfg(not(feature = "desktop"))]
+        {
+            0.0
+        }
     }
 }

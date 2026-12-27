@@ -24,8 +24,10 @@ use crate::sync::BankReader;
 use crate::voice::{
     Edge, NEVER, NEW_VOICE, NO_LANE, Phase, Ramp, Sound, Status, Tagged, Voice, slot_of,
 };
+use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
-use std::sync::Arc;
+float_math!();
 
 const REAL: usize = KLANG_MAX_REAL_VOICES_1_1 as usize;
 /// Lanes beyond the real voices, for fades of stolen ones.
@@ -1579,6 +1581,7 @@ mod tests {
     use crate::defaults;
     use crate::engine_tests::{Rig, command, noise, order, same};
     use crate::rt::Rng;
+    use alloc::vec::Vec;
 
     fn submit(rig: &mut Rig, command: KlangVoiceCommand) -> u64 {
         let mut commands = [command];

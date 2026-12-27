@@ -6,6 +6,7 @@ use crate::dsp::{
 };
 use crate::rt::{ANTI_DENORMAL, QUANTUM, Stereo, at, limit};
 use core::f32::consts::FRAC_1_SQRT_2;
+float_math!();
 
 const MAX_SECONDS: f32 = 2.0;
 /// Time to move between two delay times in the stereo and ping-pong modes.

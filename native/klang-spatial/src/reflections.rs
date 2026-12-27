@@ -1,4 +1,5 @@
-use std::hint::black_box;
+use core::hint::black_box;
+float_math!();
 
 use crate::{
     EarlyReflection, KlangAcousticProbeData, OPEN_LPF_HZ, RoomPreset, RoomSettings,

@@ -2,7 +2,8 @@ use crate::{
     MAX_MODES, Material, ModalTrigger, Mode, PRESET_MODES, Partial, Pole, StepPlan,
     SurfaceModifier, dsp::*, fluid::Drops,
 };
-use std::f32::consts::{PI, TAU};
+use core::f32::consts::{PI, TAU};
+float_math!();
 
 /// Supply up to sixteen modes, or truncate the slice for a diagnostic patch.
 /// No borrow survives trigger_patch.
@@ -134,7 +135,7 @@ impl Bank {
             } else {
                 (partial.decay * frames as f32).exp()
             };
-            let (sin, cos) = ((turns.fract() * std::f64::consts::TAU) as f32).sin_cos();
+            let (sin, cos) = ((turns.fract() * core::f64::consts::TAU) as f32).sin_cos();
             let (c, s) = (radius * cos, radius * sin);
             // The input is a pole of its own, so the driven part is a geometric series.
             let gain = self.g[i] * drive * pole;

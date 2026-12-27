@@ -2,6 +2,7 @@ use crate::{
     FrictionDrive, FrictionParams, Material, MaterialPair, ModalPatch, ModalTrigger, PRESET_MODES,
     Partial, SurfaceModifier, dsp::*, modal::Bank,
 };
+float_math!();
 
 /// Persistent stick/slip state for one collider pair. The second material
 /// resonates, and the first sets the contact hardness.

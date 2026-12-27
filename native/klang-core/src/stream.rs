@@ -8,9 +8,12 @@ use crate::abi::*;
 use crate::dsp::{Playhead, gain_to_db, t90_coefficient};
 use crate::resample::{Feed, Window};
 use crate::rt::{QUANTUM, limit};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+float_math!();
 
 const MAX_CAPACITY: u32 = 1 << 18;
 /// Fade around an underrun or a jump.

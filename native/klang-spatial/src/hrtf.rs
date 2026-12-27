@@ -10,7 +10,9 @@ use crate::soundfield::{
     CHANNELS, Gains, HrtfTable, MAX_ORDER, MIRROR, Vec3, channels, degree, harmonics,
 };
 use crate::{BinauralCues, SOUND_SPEED_MPS};
-use std::f64::consts::{PI, TAU};
+use alloc::vec::Vec;
+use core::f64::consts::{PI, TAU};
+float_math!();
 
 /// Directions that the parametric head is sampled in.
 const DIRECTIONS: usize = 400;
@@ -207,7 +209,7 @@ impl Filters {
 
     /// Impulse responses of both ears for a source with these gains per channel.
     pub fn response(&self, gains: &Gains) -> [Vec<f32>; 2] {
-        std::array::from_fn(|ear| {
+        core::array::from_fn(|ear| {
             let count = channels(self.order);
             let first = if self.symmetric { 0 } else { ear * count };
             let filters = self.coefficients.chunks(self.taps).skip(first);
@@ -261,7 +263,7 @@ fn largest(a: &Matrix, n: usize) -> f64 {
     let mut value = 0.;
     for _ in 0..100 {
         let next: [f64; CHANNELS] =
-            std::array::from_fn(|i| (0..n).map(|j| a[i][j] * v[j]).sum::<f64>());
+            core::array::from_fn(|i| (0..n).map(|j| a[i][j] * v[j]).sum::<f64>());
         value = next.iter().take(n).map(|x| x * x).sum::<f64>().sqrt();
         if value <= 0. {
             break;
@@ -304,7 +306,7 @@ fn fit(set: &HrtfSet, count: usize) -> (Vec<[f64; CHANNELS]>, Vec<[f64; CHANNELS
 type Column = [C; CHANNELS];
 
 fn project(inverse: &[[f64; CHANNELS]], values: &[C], count: usize) -> Column {
-    std::array::from_fn(|channel| {
+    core::array::from_fn(|channel| {
         if channel >= count {
             return [0.; 2];
         }
@@ -410,8 +412,8 @@ pub fn dual_band(set: &HrtfSet, order: u32, taps: usize) -> Option<Filters> {
         .map(|bin| {
             let hz = bin as f64 * f64::from(set.sample_rate) / size as f64;
             let low = 1. / (1. + (hz / corner).powi(4));
-            std::array::from_fn(|ear| {
-                std::array::from_fn(|channel| {
+            core::array::from_fn(|ear| {
+                core::array::from_fn(|channel| {
                     let n = degree(channel);
                     let Some(ratio) = ratios.get(n) else {
                         return [0.; 2];

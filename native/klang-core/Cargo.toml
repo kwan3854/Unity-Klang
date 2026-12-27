@@ -10,13 +10,16 @@ publish.workspace = true
 
 [features]
 default = ["codec-vorbis", "codec-opus"]
-codec-vorbis = ["klang-codec/codec-vorbis"]
-codec-opus = ["klang-codec/codec-opus"]
+desktop = ["dep:klang-desktop"]
+codec-vorbis = ["desktop", "klang-codec/codec-vorbis"]
+codec-opus = ["desktop", "klang-codec/codec-opus"]
 
 [lints]
 workspace = true
 
 [dependencies]
+num-traits.workspace = true
+klang-desktop = { workspace = true, optional = true }
 klang-codec.workspace = true
 klang-spatial.workspace = true
 klang-synth.workspace = true

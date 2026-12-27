@@ -24,8 +24,10 @@ use crate::stats::AudioStats;
 use crate::store::{Assets, Kind, shelf};
 use crate::sync::{Consumer, MailboxReader, MailboxWriter, Producer, mailbox, mailbox_bank, ring};
 use crate::voice::{Status, Tagged};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+float_math!();
 
 pub(crate) const COMMANDS: usize = KLANG_COMMAND_RING_CAPACITY as usize;
 /// Entries of the ring that returns retired blocks: more than all slots together.

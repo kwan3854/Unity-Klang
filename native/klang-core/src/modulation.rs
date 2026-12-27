@@ -18,9 +18,13 @@ use crate::snapshots::{Params, Target};
 use crate::spatial_stage::Placement;
 use crate::valid;
 use crate::voice::{NEVER, generation_of, slot_of};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+#[cfg(test)]
+use alloc::vec::Vec;
 use core::f32::consts::TAU;
 use core::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+float_math!();
 
 pub const CAPABILITIES: u32 = KLANG_CAP_MODULATION;
 
@@ -1518,7 +1522,7 @@ mod tests {
                 let phase =
                     frac(f64::from(0.4f32) + f64::from(3.7f32) * (now - 1_000) as f64 * SECOND);
                 let expected = match shape {
-                    KLANG_LFO_SINE => (phase * std::f64::consts::TAU).sin(),
+                    KLANG_LFO_SINE => (phase * core::f64::consts::TAU).sin(),
                     KLANG_LFO_TRIANGLE => 4.0 * (frac(phase - 0.25) - 0.5).abs() - 1.0,
                     KLANG_LFO_SQUARE => f64::from(phase < f64::from(0.3f32)) * 2.0 - 1.0,
                     _ => 2.0 * phase - 1.0,
@@ -1871,7 +1875,7 @@ mod tests {
         let voice = |generation: u64| generation << 32 | 3;
         let expected = |frame: u64| {
             let turns = 150.0 * frame as f64 * SECOND;
-            10f64.powf(6.0 * (turns * std::f64::consts::TAU).sin() / 20.0)
+            10f64.powf(6.0 * (turns * core::f64::consts::TAU).sin() / 20.0)
         };
         for step in 0..40u64 {
             let made = bench.quantum(step * 64, true, false);

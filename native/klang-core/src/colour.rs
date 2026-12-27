@@ -8,6 +8,7 @@ use crate::dsp::{
 };
 use crate::rt::{ANTI_DENORMAL, Block, QUANTUM, Rng, SILENCE, Stereo, at, limit};
 use core::f32::consts::{FRAC_1_SQRT_2, PI};
+float_math!();
 
 const EVEN: usize = HalfBand::EVEN_HISTORY;
 const ODD: usize = HalfBand::ODD_HISTORY;

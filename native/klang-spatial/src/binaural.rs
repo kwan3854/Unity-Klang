@@ -1,4 +1,5 @@
 use crate::{BinauralCues, HrtfParams, MAX_ITD_S, dsp::*, speaker_gains};
+float_math!();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OutputMode {
@@ -319,7 +320,7 @@ impl BinauralPanner {
     fn aligned(&mut self, dry: &[f32], slope: &Slope<14>, align: &Align, ears: [&mut [f32]; 2]) {
         let count = dry.len().max(1);
         let [start, end] = [0, count].map(|at| {
-            let mut cues = slope.at(at, std::array::from_fn::<_, 14, _>(|field| field));
+            let mut cues = slope.at(at, core::array::from_fn::<_, 14, _>(|field| field));
             let mix = cues[MIX];
             for field in [ITD, EQ[0], EQ[1], EQ[4]] {
                 cues[field] *= mix;
@@ -333,7 +334,7 @@ impl BinauralPanner {
             cues[MIX] = 1.;
             cues
         });
-        let step = std::array::from_fn(|field| (end[field] - start[field]) / count as f32);
+        let step = core::array::from_fn(|field| (end[field] - start[field]) / count as f32);
         let tuned = Slope { start, step };
 
         // A speaker without delay has no history to read from. One block leads into it and out.

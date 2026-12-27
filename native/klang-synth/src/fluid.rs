@@ -1,4 +1,5 @@
 use crate::{FlowDrive, FlowKind, FlowParams, dsp::*};
+float_math!();
 
 const DROPS: usize = 16;
 /// Samples between two looks at the rising pitch of the bubbles.
@@ -111,7 +112,7 @@ impl Drops {
         let slot = slot % DROPS;
         let rise = (self.age[slot] as f32 / (0.045 * self.fs)).min(1.0);
         let hz = self.hz[slot] * self.pitch * (1.0 + 0.3 * rise);
-        let g = (std::f32::consts::PI * (hz / self.fs).min(0.45)).tan();
+        let g = (core::f32::consts::PI * (hz / self.fs).min(0.45)).tan();
         self.g[slot] = g;
         self.a[slot] = 1.0 / (1.0 + g * (g + 1.0 / DROP_Q));
     }

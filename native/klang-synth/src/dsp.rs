@@ -1,4 +1,5 @@
-use std::f32::consts::{PI, TAU};
+use core::f32::consts::{PI, TAU};
+float_math!();
 
 /// Longest stretch a renderer works on at once.
 pub const BLOCK: usize = 64;
@@ -148,7 +149,7 @@ impl<const N: usize> Ramp<N> {
             self.target = target;
             self.left = samples.max(1);
             self.step =
-                std::array::from_fn(|i| clean((target[i] - self.value[i]) / self.left as f32));
+                core::array::from_fn(|i| clean((target[i] - self.value[i]) / self.left as f32));
         }
     }
 

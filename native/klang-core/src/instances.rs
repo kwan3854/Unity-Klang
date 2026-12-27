@@ -15,7 +15,10 @@ use crate::parts::{Desk, Extra, Outcome, check};
 use crate::source::strike_level;
 use crate::spatial_stage::place;
 use crate::valid;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
+float_math!();
 
 pub const CAPABILITIES: u32 = KLANG_CAP_EVENT_INSTANCES;
 

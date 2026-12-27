@@ -34,6 +34,7 @@ use crate::store::ControlShelf;
 use crate::sync::Producer;
 use crate::voice::Status;
 use crate::{encoded, field, hdr, instances, live, modulation, paths, worker};
+use alloc::boxed::Box;
 use core::sync::atomic::Ordering;
 
 pub type Outcome<T = ()> = Result<T, KlangStatus>;
@@ -236,7 +237,7 @@ impl Features {
 /// Both halves of every feature, all off.
 pub(crate) fn parts(
     kernels: Kernels,
-    clock: &std::sync::Arc<core::sync::atomic::AtomicU64>,
+    clock: &alloc::sync::Arc<core::sync::atomic::AtomicU64>,
 ) -> (Features, Parts) {
     let (field_supply, field) = seat(clock);
     let (modulation_supply, modulation) = seat(clock);

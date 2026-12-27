@@ -7,11 +7,14 @@
 use crate::abi::*;
 use crate::dsp::t90_coefficient;
 use crate::rt::{Block, QUANTUM, limit};
+#[cfg(test)]
+use alloc::vec::Vec;
 use klang_synth::{
     ContinuousFrictionSynth, Emotion, FlowKind, FlowParams, FluidWindSynth, FormantGibberishSynth,
     FrictionParams, GibberishParams, Material, MaterialPair, ModalPatch, ModalTrigger, ModalVoice,
     Mode, Reaction, SurfaceModifier,
 };
+float_math!();
 
 const MODES: usize = KLANG_MAX_MODES as usize;
 

@@ -1,9 +1,10 @@
 //! Wait-free transport between the control and audio threads (section 2).
 
+use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::Arc;
 
 /// Keeps the two ring indices off each other's cache line (128 bytes on Apple silicon).
 #[repr(align(128))]

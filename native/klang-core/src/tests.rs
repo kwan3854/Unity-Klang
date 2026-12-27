@@ -3,7 +3,8 @@ use crate::dsp::*;
 use crate::engine::{Controller, Renderer, create, default_config, validate};
 use crate::music::MusicClock;
 use crate::{rt, sync};
-use std::f64::consts::{PI, TAU};
+use alloc::vec::Vec;
+use core::f64::consts::{PI, TAU};
 
 pub const SR: f32 = 48_000.0;
 
@@ -36,7 +37,7 @@ fn ring_keeps_order_across_threads() {
     let writer = std::thread::spawn(move || {
         for i in 0..COUNT {
             while !tx.push([i; 9], 0) {
-                std::hint::spin_loop();
+                core::hint::spin_loop();
             }
         }
     });
@@ -45,7 +46,7 @@ fn ring_keeps_order_across_threads() {
             if let Some(item) = rx.pop() {
                 break item;
             }
-            std::hint::spin_loop();
+            core::hint::spin_loop();
         };
         assert_eq!(item, [expected; 9]);
     }
@@ -62,7 +63,7 @@ fn ring_batches_are_all_or_nothing_and_respect_the_reserve() {
     assert!(!tx.push(9, 0));
     assert_eq!((rx.len(), tx.high_water()), (8, 8));
     assert_eq!(
-        std::iter::from_fn(|| rx.pop()).collect::<Vec<_>>(),
+        core::iter::from_fn(|| rx.pop()).collect::<Vec<_>>(),
         [1, 2, 3, 4, 5, 6, 7, 8]
     );
     assert!(tx.push_all(&[0; 8], 0));
@@ -104,7 +105,7 @@ fn mailbox_never_tears_or_goes_back() {
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn fp_guard_flushes_denormals_and_restores() {
-    let halve = || std::hint::black_box(f32::MIN_POSITIVE) * std::hint::black_box(0.5);
+    let halve = || core::hint::black_box(f32::MIN_POSITIVE) * core::hint::black_box(0.5);
     assert!(halve() > 0.0);
     {
         let _fp = rt::FpGuard::enter();
@@ -175,7 +176,7 @@ fn svf_gain_db(coefficients: SvfCoefficients, hz: f64) -> f64 {
 
 #[test]
 fn svf_responses_match_their_design() {
-    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let q = core::f32::consts::FRAC_1_SQRT_2;
     let cases = [
         (SvfKind::LowPass, 0.0, q, 1000.0, -3.01),
         (SvfKind::LowPass, 0.0, q, 100.0, 0.0),
@@ -355,7 +356,7 @@ fn fdn_decays_at_the_requested_rate() {
     let mut lines = FDN_DELAYS_48K.map(|d| vec![0f32; d as usize]);
     let mut energy = vec![0f64; frames];
     for (i, slot) in energy.iter_mut().enumerate() {
-        let read = std::array::from_fn(|k| filters[k].0 * lines[k][i % lines[k].len()]);
+        let read = core::array::from_fn(|k| filters[k].0 * lines[k][i % lines[k].len()]);
         *slot = read.iter().map(|v| f64::from(*v).powi(2)).sum();
         for (line, fed) in lines.iter_mut().zip(hadamard8(read)) {
             let index = i % line.len();
@@ -536,6 +537,7 @@ fn full_command_ring_is_reported_and_recovers() {
     assert_eq!(telemetry.commands_rejected, 5_000 - accepted as u64);
 }
 
+#[cfg(feature = "desktop")]
 #[test]
 fn tick_counter_tracks_the_os_clock() {
     let scale = rt::microseconds_per_tick();

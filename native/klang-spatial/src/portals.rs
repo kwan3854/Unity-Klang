@@ -2,7 +2,8 @@
 //! Control thread only. Door indices are zero-based, including in routes.
 
 use crate::{SOUND_SPEED_MPS, dot};
-use std::f32::consts::TAU;
+use core::f32::consts::TAU;
+float_math!();
 
 pub type Point = [f32; 3];
 pub type Bands = [f32; 7];
@@ -408,7 +409,7 @@ pub fn closed(loss: Point) -> Bands {
 pub fn edge_power(delta: f32, openness: f32, weight: f32, loss: Point) -> Bands {
     let o = 1. - weight * (1. - openness);
     let leak = if o == 1. { [0.; 7] } else { closed(loss) };
-    std::array::from_fn(|i| {
+    core::array::from_fn(|i| {
         let p = diffraction(2. * delta * HZ[i] / SOUND_SPEED_MPS);
         let p = if weight == 1. { p } else { p.powf(weight) };
         o * p + (1. - o) * leak[i]

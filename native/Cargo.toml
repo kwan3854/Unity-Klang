@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "klang-core",
+    "klang-desktop",
     "klang-ffi",
     "klang-codec",
     "klang-bake",
@@ -22,6 +23,8 @@ repository = "https://github.com/kwan3854/Unity-Klang"
 publish = false
 
 [workspace.dependencies]
+num-traits = { version = "=0.2.19", default-features = false, features = ["libm"] }
+klang-desktop = { path = "klang-desktop" }
 klang-core = { path = "klang-core", default-features = false }
 klang-ffi = { path = "klang-ffi", default-features = false }
 klang-codec = { path = "klang-codec", default-features = false }

@@ -4,6 +4,7 @@ use crate::abi::{
     KLANG_QUANTIZE_NEXT_BAR, KLANG_QUANTIZE_NEXT_BEAT, KlangMusicClockDesc, KlangMusicPosition,
 };
 use crate::valid::LATEST;
+float_math!();
 
 /// Tempo grid. A tick is one subdivision; positions are computed from the tick index, never
 /// accumulated, so the grid cannot drift.

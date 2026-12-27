@@ -1,5 +1,6 @@
 //! Independent little-endian IMA blocks. Both channels use the same layout.
 use crate::Error;
+use alloc::{vec, vec::Vec};
 pub const FRAMES: usize = 505;
 pub const BYTES: usize = 256;
 const INDEX: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8];

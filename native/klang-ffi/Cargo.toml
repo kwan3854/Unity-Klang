@@ -19,7 +19,7 @@ codec-opus = ["klang-core/codec-opus"]
 verify-no-panic = []
 
 [dependencies]
-klang-core.workspace = true
+klang-core = { workspace = true, features = ["desktop"] }
 
 [lints]
 workspace = true

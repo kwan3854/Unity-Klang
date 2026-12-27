@@ -8,5 +8,8 @@ description = "Unity-Klang binaural propagation, room reflections and proximity 
 [dev-dependencies]
 klang-synth = { path = "../klang-synth" }
 
+[dependencies]
+num-traits.workspace = true
+
 [lints]
 workspace = true

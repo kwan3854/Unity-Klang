@@ -1,5 +1,8 @@
 //! Klang's block ADPCM and worker-side Ogg decoders.
+#![cfg_attr(not(any(feature = "codec-vorbis", feature = "codec-opus")), no_std)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+extern crate alloc;
 
 pub mod adpcm;
 #[cfg(feature = "codec-vorbis")]
@@ -26,6 +29,7 @@ pub enum Error {
     Io,
 }
 
+#[cfg(any(feature = "codec-vorbis", feature = "codec-opus"))]
 impl From<std::io::Error> for Error {
     fn from(_: std::io::Error) -> Self {
         Self::Io

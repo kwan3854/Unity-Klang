@@ -11,6 +11,7 @@ use crate::store::Kind;
 use crate::stream::StreamState;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use klang_spatial::EarlyReflection;
+float_math!();
 
 /// No lane.
 pub(crate) const NO_LANE: u16 = u16::MAX;

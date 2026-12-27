@@ -16,6 +16,7 @@ use crate::dsp::{
 };
 use crate::rt::{ANTI_DENORMAL, Block, QUANTUM, Rng, SILENCE, Stereo, at, limit};
 use core::f32::consts::FRAC_1_SQRT_2;
+float_math!();
 
 const LINES: usize = 8;
 const EARLY: usize = 6;

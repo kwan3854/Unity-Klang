@@ -2,13 +2,13 @@ use crate::{
     BinauralPanner, EarlyReflectionEngine, PropagationProcessor, VoiceFx, VoiceInput, dsp::*,
     hermite,
 };
-use std::sync::{
-    Arc,
-    atomic::{
-        AtomicU32,
-        Ordering::{Acquire, Relaxed, Release},
-    },
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::sync::atomic::{
+    AtomicU32,
+    Ordering::{Acquire, Relaxed, Release},
 };
+float_math!();
 
 pub const VOICE_CAPACITY: usize = 8192;
 const MASK: usize = VOICE_CAPACITY - 1;

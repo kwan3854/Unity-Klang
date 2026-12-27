@@ -10,8 +10,9 @@ use crate::music_player::Track;
 use crate::snapshots::Snapshot;
 use crate::source::Patch;
 use crate::stream::StreamSource;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::cell::UnsafeCell;
-use std::sync::Arc;
 
 struct Shelf<T> {
     slots: Box<[UnsafeCell<Option<Box<T>>>]>,

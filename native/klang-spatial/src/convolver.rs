@@ -9,7 +9,9 @@
 //! whole lanes. That is what a compiler turns into vectors without being told.
 
 use crate::dsp::{BLOCK, Planar, fused};
-use std::f64::consts::PI;
+use alloc::boxed::Box;
+use core::f64::consts::PI;
+float_math!();
 
 /// Lanes of order 1 and of order 2, by ACN. Vectors come in fours, so the last three of the latter
 /// stay silent.
@@ -54,7 +56,7 @@ impl Frames {
         let points = self.first.iter().zip(&self.second).zip(&self.last);
         points.map(|(([a, b, c, d], [e, f, g, h]), i)| {
             let all = [*a, *b, *c, *d, *e, *f, *g, *h, *i, 0., 0., 0.];
-            std::array::from_fn(|lane| if lane < SECOND { all[lane] } else { 0. })
+            core::array::from_fn(|lane| if lane < SECOND { all[lane] } else { 0. })
         })
     }
 }
@@ -93,12 +95,12 @@ impl Default for Turns {
     fn default() -> Self {
         let turn = |angle: f64| [angle.cos() as f32, angle.sin() as f32];
         let powers = |n: usize, points: f64| {
-            std::array::from_fn(|power| turn(-2. * PI * (n * (power + 1)) as f64 / points))
+            core::array::from_fn(|power| turn(-2. * PI * (n * (power + 1)) as f64 / points))
         };
         Self {
-            weight: std::array::from_fn(|n| turn(PI * n as f64 / 128.)),
-            wide: std::array::from_fn(|n| powers(n, 64.)),
-            narrow: std::array::from_fn(|n| powers(n, 16.)),
+            weight: core::array::from_fn(|n| turn(PI * n as f64 / 128.)),
+            wide: core::array::from_fn(|n| powers(n, 64.)),
+            narrow: core::array::from_fn(|n| powers(n, 16.)),
         }
     }
 }

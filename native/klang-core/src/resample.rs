@@ -12,6 +12,9 @@
 
 use crate::dsp::{HalfBand, Playhead, hermite4};
 use crate::rt::{QUANTUM, Stereo};
+use alloc::boxed::Box;
+#[cfg(test)]
+use alloc::vec::Vec;
 
 /// Source frames one interpolation pass can see.
 const WINDOW: usize = 1024;

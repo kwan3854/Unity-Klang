@@ -8,7 +8,10 @@ use crate::dsp::{bessel_i0, hermite4, quarter_sine};
 use crate::encoded::Encoded;
 use crate::resample::{Feed, Window};
 use crate::rt::{at, limit};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::f64::consts::PI;
+float_math!();
 
 /// Frames covered by one entry of the level table.
 const LEVEL_FRAMES: u64 = 4096;

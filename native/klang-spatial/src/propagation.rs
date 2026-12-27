@@ -1,4 +1,5 @@
 use crate::{DirectPath, DistanceParams, OPEN_LPF_HZ, Occlusion, dsp::*};
+float_math!();
 
 #[path = "portals.rs"]
 pub mod portals;

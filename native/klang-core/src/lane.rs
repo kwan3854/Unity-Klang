@@ -23,7 +23,9 @@ use crate::spatial_stage::{Curves, Listener, Outlet, SpatialLane};
 use crate::store::Assets;
 use crate::stream::{StreamPlan, apply_fade};
 use crate::voice::{Edge, NEVER, NEW_VOICE, NO_LANE, Sound, Voice};
+use alloc::boxed::Box;
 use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI, SQRT_2, TAU};
+float_math!();
 
 /// Frames between two looks at positions, loudness and priorities.
 pub(crate) const TICK: u64 = 256;

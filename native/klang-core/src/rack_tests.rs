@@ -10,6 +10,7 @@ use crate::eq::Eq4;
 use crate::reverb::Reverb;
 use crate::rt::{QUANTUM, SILENCE, Stereo};
 use crate::tests::{Noise, SR, rms, sine};
+use alloc::vec::Vec;
 
 /// Runs `process` over a stereo signal, quantum by quantum.
 fn run(input: &[Vec<f32>; 2], mut process: impl FnMut(&mut Stereo)) -> [Vec<f32>; 2] {
@@ -55,7 +56,7 @@ fn eq_bands_match_their_design() {
         let gain = |kind, f, g, q| {
             let c = SvfCoefficients::new(kind, f, g, q, SR);
             // Transfer function of the trapezoidal SVF at s = i tan(w / 2).
-            let s = (std::f64::consts::PI * hz / f64::from(SR)).tan();
+            let s = (core::f64::consts::PI * hz / f64::from(SR)).tan();
             let (g, k) = (f64::from(c.g), f64::from(c.k));
             let den = (g * g - s * s, g * k * s);
             let (m0, m1, m2) = (f64::from(c.m0), f64::from(c.m1), f64::from(c.m2));
@@ -95,7 +96,7 @@ fn switching_eq_bands_and_wet_never_clicks() {
         eq.process(if index / 100 % 2 == 0 { 1.0 } else { 0.0 }, block);
         index += 1;
     });
-    let steady = 0.1 * db_to_gain(12.0) * 2.0 * (std::f32::consts::PI * 1000.0 / 48_000.0).sin();
+    let steady = 0.1 * db_to_gain(12.0) * 2.0 * (core::f32::consts::PI * 1000.0 / 48_000.0).sin();
     let step = out[0]
         .windows(2)
         .fold(0f32, |peak, w| peak.max((w[1] - w[0]).abs()));
@@ -430,7 +431,7 @@ fn saturator_lines_up_its_paths_and_does_not_alias() {
         saturator.process(&half_band, 1.0, block);
     });
     let level = |x: &[f32], hz: f64| {
-        let w = std::f64::consts::TAU * hz / f64::from(SR);
+        let w = core::f64::consts::TAU * hz / f64::from(SR);
         let (re, im) = x.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, x)| {
             let (s, c) = (w * i as f64).sin_cos();
             (re + f64::from(*x) * c, im + f64::from(*x) * s)

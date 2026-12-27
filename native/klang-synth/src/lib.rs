@@ -1,7 +1,23 @@
 //! SPEC_02 controls and mono procedural sources. Render calls replace the whole
 //! output slice. Construct voices once and reuse them on the audio thread.
 #![forbid(unsafe_code)]
+#![no_std]
 
+extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+// Cargo may unify num-traits with a std-enabled host tool. In that case the
+// inherent float methods take precedence over the no_std libm extension.
+macro_rules! float_math {
+    () => {
+        #[allow(unused_imports)]
+        use num_traits::Float as _;
+    };
+}
+
+float_math!();
 mod dsp;
 pub mod fluid;
 pub mod friction;
@@ -13,7 +29,7 @@ pub use friction::ContinuousFrictionSynth;
 pub use gibberish::{FormantGibberishSynth, SynthEnvelope};
 pub use modal::{ModalPatch, ModalVoice};
 
-use std::f32::consts::{PI, TAU};
+use core::f32::consts::{PI, TAU};
 
 pub const MATERIAL_COUNT: usize = 16;
 pub const PRESET_MODES: usize = 8;
