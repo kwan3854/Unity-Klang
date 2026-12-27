@@ -1207,9 +1207,7 @@ impl Pool {
                 let plan = plan.unwrap_or_default();
                 if plan.running {
                     voice.advance(offset, None);
-                }
-                if voice.stream.resting() {
-                    voice.head.position = u64::from(voice.stream.end) << 32;
+                    voice.stream.bound(&mut voice.head);
                 }
                 plan.finished.then_some(end)
             }
@@ -1250,6 +1248,9 @@ impl Pool {
         if lane.owner == Owner::Tail {
             let region = loop_of(&voice, cx.assets);
             voice.advance(0, region);
+            if voice.sound == Sound::Stream {
+                voice.stream.bound(&mut voice.head);
+            }
         }
         lane.voice = voice;
         self.queue(cx);
@@ -1360,7 +1361,7 @@ impl Pool {
             };
             // The interpolator and the half-band look back a little.
             let keep = |voice: &Voice| {
-                let back = ((14 * voice.head.step) >> 32) as u32 + 4;
+                let back = crate::stream::history_frames(voice.head.step);
                 voice.head.frame().wrapping_sub(back)
             };
             let oldest = self
@@ -1369,14 +1370,9 @@ impl Pool {
                 .filter(|lane| lane.owner == Owner::Tail && lane.voice.source == voice.source)
                 .filter(|lane| lane.voice.sound == Sound::Stream)
                 .fold(keep(voice), |oldest, lane| {
-                    let other = keep(&lane.voice);
-                    if (other.wrapping_sub(oldest) as i32) < 0 {
-                        other
-                    } else {
-                        oldest
-                    }
+                    crate::stream::earlier(oldest, keep(&lane.voice))
                 });
-            source.release(oldest);
+            source.release(oldest, voice.stream.end);
         }
     }
 

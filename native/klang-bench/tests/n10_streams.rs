@@ -84,41 +84,169 @@ fn wait(c: &mut Controller, kind: u32, mut n: usize) {
         thread::sleep(Duration::from_millis(1));
     }
 }
+// Independent IMA reference. Keep the standard step table here so a change to
+// the production decoder cannot change the expected answer as well.
+fn reference(block: &[u8]) -> [i16; 505] {
+    const STEPS: [i32; 89] = [
+        7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60,
+        66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371,
+        408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878,
+        2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845,
+        8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086,
+        29794, 32767,
+    ];
+    let mut out = [0i16; 505];
+    out[0] = i16::from_le_bytes([block[0], block[1]]);
+    let mut index = i32::from(block[2]);
+    for n in 0..504 {
+        let code = (block[4 + n / 2] >> (4 * (n % 2))) & 15;
+        let step = STEPS[index as usize];
+        let magnitude = code & 7;
+        let mut delta = step / 8;
+        for bit in 0..3 {
+            if magnitude & (1 << bit) != 0 {
+                delta += step / (4 >> bit);
+            }
+        }
+        let next = i32::from(out[n]) + if code >= 8 { -delta } else { delta };
+        out[n + 1] = next.clamp(-32768, 32767) as i16;
+        index = (index + [-1, -1, -1, -1, 2, 4, 6, 8][usize::from(magnitude)]).clamp(0, 88);
+    }
+    out
+}
+
+#[test]
+fn n10_1a_all_ima_indices_and_packing_positions() {
+    let mut decoded = [0; adpcm::FRAMES];
+    for index in 0..=88 {
+        for code in 0..16 {
+            for predictor in [i16::MIN, 0, i16::MAX] {
+                for high in [false, true] {
+                    let mut block = [0u8; 256];
+                    block[..2].copy_from_slice(&predictor.to_le_bytes());
+                    // The low nibble sets up the requested index for the high nibble.
+                    (block[2], block[4]) = match (high, index) {
+                        (false, _) => (index, code),
+                        (true, 88) => (86, 4 | code << 4),
+                        (true, _) => (index + 1, code << 4),
+                    };
+                    assert!(adpcm::decode(&block, &mut decoded));
+                    assert_eq!(decoded, reference(&block));
+                }
+            }
+        }
+    }
+    assert!(!adpcm::decode(&[0; 255], &mut decoded));
+    assert!(!adpcm::decode(&[0; 257], &mut decoded));
+    for (index, reserved) in [(89, 0), (255, 0), (0, 1)] {
+        let mut block = [0; 256];
+        (block[2], block[3]) = (index, reserved);
+        assert!(!adpcm::decode(&block, &mut decoded));
+    }
+    println!("N10.1a 89 initial indices × 16 codes × 2 packing positions × 3 predictors bit-exact");
+}
+
+fn measured_adpcm(audio: &Audio) -> f64 {
+    let (bytes, reported) = audio.adpcm().unwrap();
+    let frames = audio.pcm.len() / audio.channels;
+    assert!(adpcm::validate(&bytes, frames as u64, audio.channels));
+    let (mut energy, mut noise) = (0., 0.);
+    for (i, block) in bytes.as_chunks::<256>().0.iter().enumerate() {
+        let expected = reference(block);
+        let mut decoded = [0; 505];
+        assert!(adpcm::decode(block, &mut decoded));
+        assert_eq!(decoded, expected);
+        let start = (i / audio.channels) * 505 * audio.channels + i % audio.channels;
+        for (&x, y) in audio.pcm[start..]
+            .iter()
+            .step_by(audio.channels)
+            .zip(expected)
+        {
+            assert!(x.is_finite());
+            energy += f64::from(x).powi(2);
+            noise += (f64::from(x) - f64::from(y) / 32768.).powi(2);
+        }
+    }
+    if noise == 0. {
+        return f64::INFINITY;
+    }
+    assert!(energy > 0.);
+    let snr = 10. * (energy / noise).log10();
+    assert!((snr - reported).abs() < 1e-9);
+    snr
+}
+
 #[test]
 #[cfg_attr(debug_assertions, ignore = "full corpus quality is a release gate")]
 fn n10_1_playground() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio");
     let mut scores = Vec::new();
-    for entry in folder.read_dir().unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|x| x != "wav") {
-            continue;
-        }
-        let x = Audio::wav(&std::fs::read(path).unwrap()).unwrap();
+    let (mut direct, mut fallback, mut kept) = (0, 0, 0);
+    let mut minimum = f64::INFINITY;
+    let mut files: Vec<_> = folder
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "wav"))
+        .collect();
+    files.sort();
+    for path in files {
+        let x = Audio::wav(&std::fs::read(&path).unwrap()).unwrap();
         let left = Audio {
             channels: 1,
             rate: x.rate,
             pcm: x
                 .pcm
-                .into_iter()
+                .iter()
+                .copied()
                 .step_by(x.channels)
                 .take(3 * x.rate as usize)
                 .collect(),
         };
-        scores.push(left.adpcm().unwrap().1);
+        let raw = measured_adpcm(&left);
+        if raw < 25. {
+            println!(
+                "N10.1b below 25 dB: {} {raw:.6}",
+                path.file_name().unwrap().to_string_lossy()
+            );
+        }
+        scores.push(raw);
+        // Full-length, all-channel source-domain policy. The EditMode corpus
+        // gate separately inspects the actual Auto bank rows, payloads and warnings.
+        let frames = x.pcm.len() / x.channels;
+        assert!(frames <= 10 * x.rate as usize);
+        let effective = if frames * 2 <= x.rate as usize {
+            direct += 1;
+            f64::INFINITY
+        } else {
+            let candidate = measured_adpcm(&x);
+            if candidate < 25. {
+                fallback += 1;
+                f64::INFINITY
+            } else {
+                kept += 1;
+                candidate
+            }
+        };
+        assert!(effective >= 25.);
+        minimum = minimum.min(effective);
     }
     scores.sort_by(f64::total_cmp);
     assert_eq!(scores.len(), 57);
     println!(
-        "N10.1 SNR 57 files min {:.3}, median {:.3}, max {:.3} dB",
-        scores[0], scores[28], scores[56]
+        "N10.1b raw ADPCM min {:.6}, median {:.6}, max {:.6} dB, {} below 25 dB",
+        scores[0],
+        scores[28],
+        scores[56],
+        scores.iter().filter(|&&s| s < 25.).count()
     );
     println!(
-        "N10.1 clips needing Auto PCM fallback at 25 dB: {}",
-        scores.iter().filter(|&&score| score < 25.).count()
+        "N10.1c Auto effective min {minimum:.6} dB, direct PCM {direct}, fallback PCM {fallback}, retained ADPCM {kept}"
     );
-    assert!(scores[0] >= 25. && scores[28] >= 30.);
+    assert!(scores.iter().all(|s| s.is_finite()) && scores[28] >= 30.);
+    assert_eq!((direct, fallback, kept), (28, 7, 22));
+    assert!(minimum.is_finite() && minimum >= 25.);
 }
 fn render(c: &mut Controller, r: &mut Renderer, quantum: &mut [f32]) {
     let before = heap_operations();

@@ -30,6 +30,9 @@ struct Counter(AtomicU32);
 struct Ring {
     /// Interleaved, `capacity * channels` samples.
     data: Box<[UnsafeCell<f32>]>,
+    // Only ABI 1.0 uses a producer-published copy of the previous lap for
+    // its end fade. Empty on current hosts. Immutable once ended is set.
+    tail: Box<[UnsafeCell<f32>]>,
     mask: u32,
     channels: u32,
     written: Counter,
@@ -70,6 +73,9 @@ impl StreamWriter {
     /// Writes the whole frames of `pcm` that fit and returns their number. NaN becomes silence.
     pub fn write(&mut self, pcm: &[f32]) -> usize {
         let ring = &*self.ring;
+        if ring.ended.load(Ordering::Relaxed) {
+            return 0;
+        }
         let channels = ring.channels.max(1) as usize;
         let written = ring.written.0.load(Ordering::Relaxed);
         let used = written.wrapping_sub(ring.released.0.load(Ordering::Acquire));
@@ -97,8 +103,30 @@ impl StreamWriter {
     }
 
     /// No more data follows.
-    pub fn end(&self) {
-        self.ring.ended.store(true, Ordering::Release);
+    pub fn end(&mut self) {
+        let ring = &self.ring;
+        if ring.ended.load(Ordering::Relaxed) {
+            return;
+        }
+        if !ring.tail.is_empty() {
+            let written = ring.written.0.load(Ordering::Relaxed);
+            let held = written.wrapping_sub(ring.released.0.load(Ordering::Acquire));
+            let free = (ring.mask + 1).saturating_sub(held);
+            let start = ring.slot(written);
+            for (i, dst) in ring
+                .tail
+                .iter()
+                .take(free as usize * self.channels())
+                .enumerate()
+            {
+                if let Some(src) = ring.data.get((start + i) & (ring.data.len() - 1)) {
+                    // SAFETY: the feeder owns these initialized free slots. The
+                    // audio thread sees only the copy, after acquiring ended.
+                    unsafe { *dst.get() = *src.get() };
+                }
+            }
+        }
+        ring.ended.store(true, Ordering::Release);
     }
 }
 
@@ -123,6 +151,13 @@ impl core::fmt::Debug for StreamSource {
 
 /// Creates both ends. Control thread only.
 pub fn create(desc: &KlangPcmStreamDesc) -> Result<(StreamWriter, StreamSource), KlangStatus> {
+    create_for_host(desc, false)
+}
+
+pub(crate) fn create_for_host(
+    desc: &KlangPcmStreamDesc,
+    legacy: bool,
+) -> Result<(StreamWriter, StreamSource), KlangStatus> {
     if desc.struct_size as usize != size_of::<KlangPcmStreamDesc>() {
         return Err(KlangStatus::AbiMismatch);
     }
@@ -150,6 +185,14 @@ pub fn create(desc: &KlangPcmStreamDesc) -> Result<(StreamWriter, StreamSource),
     data.resize_with(samples, || UnsafeCell::new(0.0));
     let ring = Arc::new(Ring {
         data: data.into_boxed_slice(),
+        // Five milliseconds at 192 kHz plus one interpolation quantum.
+        tail: (0..if legacy {
+            samples.min(1024 * desc.channels as usize)
+        } else {
+            0
+        })
+            .map(|_| UnsafeCell::new(0.))
+            .collect(),
         mask: capacity - 1,
         channels: desc.channels,
         written: Counter::default(),
@@ -176,7 +219,7 @@ impl StreamSource {
     }
 
     pub fn heap_bytes(&self) -> usize {
-        size_of_val(&*self.ring.data)
+        size_of_val(&*self.ring.data) + size_of_val(&*self.ring.tail)
     }
 
     /// Oldest frame that may still be read.
@@ -184,11 +227,34 @@ impl StreamSource {
         self.ring.released.0.load(Ordering::Relaxed)
     }
 
-    /// Gives frames before `position` back to the feeder. Never moves backwards. Audio thread only.
-    pub fn release(&self, position: u32) {
-        let released = self.released();
-        if position.wrapping_sub(released) as i32 > 0 {
-            self.ring.released.0.store(position, Ordering::Release);
+    // A stale snapshot behind released wraps to a large unsigned distance.
+    // Validate against both the ring capacity and the producer's publication.
+    fn held(&self, first: u32, end: u32) -> u32 {
+        let live = self.written().wrapping_sub(first);
+        let held = end.wrapping_sub(first);
+        if live <= self.ring.mask + 1 && held <= live {
+            held
+        } else {
+            0
+        }
+    }
+
+    fn remaining(&self, position: u32, end: u32) -> u32 {
+        let first = self.released();
+        self.held(first, end)
+            .saturating_sub(position.wrapping_sub(first))
+    }
+
+    /// Return only what the reader has seen. Late writes belong to the next quantum.
+    pub(crate) fn release(&self, position: u32, end: u32) {
+        let first = self.released();
+        let delta = position.wrapping_sub(first);
+        if delta as i32 > 0 {
+            let count = delta.min(self.held(first, end));
+            self.ring
+                .released
+                .0
+                .store(first.wrapping_add(count), Ordering::Release);
         }
     }
 
@@ -208,7 +274,7 @@ impl StreamSource {
 
     /// RMS of `count` frames from `position` on, up to `end`.
     fn level(&self, position: u32, count: u32, end: u32) -> f32 {
-        let count = count.min(end.wrapping_sub(position)).min(4096);
+        let count = count.min(self.remaining(position, end)).min(4096);
         let mut energy = 0f32;
         for offset in 0..count {
             for channel in 0..self.channels() {
@@ -221,11 +287,24 @@ impl StreamSource {
     }
 }
 
+/// Interpolator and half-band history in source frames.
+pub(crate) fn history_frames(step: u64) -> u32 {
+    ((14 * step) >> 32) as u32 + 4
+}
+
+/// Oldest of two reader cursors in the same ring, including across counter wrap.
+pub(crate) fn earlier(a: u32, b: u32) -> u32 {
+    if (b.wrapping_sub(a) as i32) < 0 { b } else { a }
+}
+
 /// A stream as one voice reads it. Frames from `end` on repeat the last one before it.
 #[derive(Clone, Copy, Debug)]
-pub struct StreamFeed<'a> {
-    pub source: &'a StreamSource,
-    pub end: u32,
+pub(crate) struct StreamFeed<'a> {
+    source: &'a StreamSource,
+    end: u32,
+    skip: u32,
+    terminal: bool,
+    pub(crate) preview: u64,
 }
 
 impl Feed for StreamFeed<'_> {
@@ -244,7 +323,7 @@ impl Feed for StreamFeed<'_> {
     fn fill(&self, _: usize, first: i64, count: usize, window: &mut Window) {
         let source = self.source;
         let oldest = source.released();
-        let held = self.end.wrapping_sub(oldest);
+        let held = source.held(oldest, self.end);
         for (channel, out) in window.run(0, count).into_iter().enumerate() {
             if channel >= source.channels() {
                 break;
@@ -252,7 +331,17 @@ impl Feed for StreamFeed<'_> {
             for (offset, y) in out.iter_mut().enumerate() {
                 let position = (first + offset as i64) as u32;
                 let index = position.wrapping_sub(oldest) as i32;
-                *y = if index < 0 || held == 0 {
+                *y = if self.terminal && index >= held as i32 {
+                    let offset = (index as u32 - held) as usize;
+                    let sample = offset
+                        .saturating_mul(source.channels())
+                        .saturating_add(channel);
+                    source.ring.tail.get(sample).map_or(0., |cell| {
+                        // SAFETY: a terminal feed has acquired ended. The feeder
+                        // never writes its private fade samples again.
+                        unsafe { *cell.get() }
+                    })
+                } else if index < 0 || (index as u32) < self.skip || held == 0 {
                     0.0
                 } else {
                     // In `released..written`, because `end` never exceeds `written`.
@@ -283,7 +372,11 @@ pub struct StreamState {
     /// Sample at which the current fade-in began.
     since: u64,
     /// End of the data the voice may read in this quantum.
-    pub end: u32,
+    pub(crate) end: u32,
+    // ABI 1.0 can fade a newly arrived prefix into the gap. Do not replay that
+    // prefix on restart. This is a mix boundary, never a release counter.
+    resume: Option<u32>,
+    fade_offset: u64,
     /// Smoothed deviation from the target fill, relative to it.
     drift: f32,
     gate: f32,
@@ -299,6 +392,8 @@ impl StreamState {
         phase: Phase::Filling,
         since: 0,
         end: 0,
+        resume: None,
+        fade_offset: 0,
         drift: 0.0,
         gate: 0.0,
         open: false,
@@ -327,6 +422,8 @@ pub struct StreamPlan {
     pub gate: f32,
     /// Fade over an edge: gain at the first sample and its change per sample.
     pub fade: Option<(f32, f32)>,
+    // Only the interpolation cursor advances during an ABI 1.0 dry fade.
+    pub(crate) preview_end: Option<u32>,
 }
 
 impl StreamState {
@@ -335,7 +432,7 @@ impl StreamState {
     }
 
     /// Decides the next quantum from `now` on. `head` is where the voice reads.
-    pub fn plan(
+    pub(crate) fn plan(
         &mut self,
         source: &StreamSource,
         head: &Playhead,
@@ -346,7 +443,13 @@ impl StreamState {
         let ended = source.ring.ended.load(Ordering::Acquire);
         let written = source.written();
         let frame = head.frame();
-        let fill = written.wrapping_sub(frame);
+        if self
+            .resume
+            .is_some_and(|at| (at.wrapping_sub(source.released()) as i32) <= 0)
+        {
+            self.resume = None;
+        }
+        let fill = source.remaining(frame, written);
         let edge = (EDGE_MS * 0.001 * sample_rate).max(1.0);
         let mut plan = StreamPlan {
             ratio: 1.0,
@@ -377,7 +480,7 @@ impl StreamState {
         }
         plan.running = true;
         let frame = plan.jump.unwrap_or(frame);
-        let fill = written.wrapping_sub(frame);
+        let fill = source.remaining(frame, written);
         let step = head.step.max(1);
         if self.phase == Phase::Playing {
             self.end = written;
@@ -411,6 +514,19 @@ impl StreamState {
         let consumed = ((step.saturating_mul(QUANTUM as u64)) >> 32) as u32;
         let mut rms = source.level(frame, consumed.max(1), self.end);
         if let Phase::Dry { since } = self.phase {
+            // ABI 1.0 faded through a refill once the interpolation history ran
+            // out. Reproduce that overlap with a fresh, validated snapshot only.
+            // Neither the real playhead nor the ownership boundary follows it.
+            if !source.ring.tail.is_empty() && now > since {
+                let offset = self.fade_offset;
+                let past = (offset >> 32) as u32;
+                let history = history_frames(step);
+                if past > history && (written != self.end || ended) {
+                    plan.preview_end = Some(written);
+                    let prefix = (past - history).min(source.remaining(self.end, written));
+                    self.resume = Some(self.end.wrapping_add(prefix));
+                }
+            }
             let gone = now as f32 - since as f32;
             plan.fade = Some((1.0 - (gone + 1.0) / edge, -1.0 / edge));
             if gone > 0.0 {
@@ -430,6 +546,46 @@ impl StreamState {
         self.settle(source, rms, sample_rate);
         plan.gate = self.gate;
         plan
+    }
+
+    pub(crate) fn feed<'a>(
+        &self,
+        source: &'a StreamSource,
+        plan: Option<&StreamPlan>,
+    ) -> StreamFeed<'a> {
+        let end = plan.and_then(|p| p.preview_end).unwrap_or(self.end);
+        let skip = self
+            .resume
+            .map_or(0, |at| at.wrapping_sub(source.released()) as i32)
+            .max(0) as u32;
+        // A detached lane can outlive the main voice. Its final interpolation
+        // still uses the published private history, never a released ring cell.
+        let overlap = plan.is_some_and(|p| p.preview_end.is_some())
+            || (plan.is_none() && self.phase == Phase::Finished && !source.ring.tail.is_empty());
+        let terminal = overlap && end == self.end && source.ring.ended.load(Ordering::Acquire);
+        let preview = if overlap { self.fade_offset } else { 0 };
+        StreamFeed {
+            source,
+            end,
+            skip,
+            terminal,
+            preview,
+        }
+    }
+
+    /// At the exclusive end the feed repeats the final sample throughout the fade.
+    /// Hold the cursor there even if the feeder refills before the fade ends.
+    pub(crate) fn bound(&mut self, head: &mut Playhead) {
+        let end = u64::from(self.end) << 32;
+        self.fade_offset = if matches!(self.phase, Phase::Dry { .. } | Phase::Finished) {
+            self.fade_offset
+                .wrapping_add(head.position.wrapping_sub(end))
+        } else {
+            0
+        };
+        if self.resting() || head.frame().wrapping_sub(self.end) as i32 >= 0 {
+            head.position = u64::from(self.end) << 32;
+        }
     }
 
     /// Whether the last plan ran dry, so the playhead belongs at the end of what was heard.
@@ -508,12 +664,15 @@ mod tests {
             "rounded up to a power of two"
         );
         assert_eq!(writer.write(&[0.5; 10]), 0);
-        source.release(100);
-        source.release(50);
+        source.release(100, 512);
+        source.release(50, 512);
         assert_eq!(writer.write(&[f32::NAN; 1000]), 100);
         let feed = StreamFeed {
             source: &source,
             end: 612,
+            skip: 0,
+            terminal: false,
+            preview: 0,
         };
         let mut window = *crate::resample::Scratch::new();
         let window = window.window();
@@ -522,6 +681,130 @@ mod tests {
         assert_eq!(left[0], 0.0, "released frames are never read");
         assert_eq!((left[2], left[413]), (0.5, 0.5));
         assert!(left[414..].iter().all(|x| *x == 0.0), "NaN became silence");
+    }
+
+    #[test]
+    fn a_one_frame_quantum_holds_its_tail_across_wrap_and_concurrent_refill() {
+        let (mut writer, source) = stream(0, 256, 0.);
+        let first = u32::MAX;
+        source.ring.written.0.store(first, Ordering::Relaxed);
+        source.ring.released.0.store(first, Ordering::Relaxed);
+        let mut head = Playhead {
+            position: u64::from(first) << 32,
+            step: 1 << 32,
+        };
+        let mut state = StreamState::NEW;
+        assert_eq!(writer.write(&[0.25]), 1);
+        assert!(state.plan(&source, &head, 0, 48_000.).underrun);
+        assert_eq!(state.end, 0);
+        std::thread::scope(|scope| {
+            let feeder = scope.spawn(|| writer.write(&[0.75; 256]));
+            let mut scratch = crate::resample::Scratch::new();
+            for now in [0, 64, 128, 192] {
+                if now != 0 {
+                    assert!(state.plan(&source, &head, now, 48_000.).running);
+                }
+                head.advance(64, 0);
+                state.bound(&mut head);
+                assert_eq!(head.position, 0);
+                source.release(head.frame().wrapping_sub(18), state.end);
+                assert_eq!(source.released(), first);
+                assert!(source.written().wrapping_sub(first) <= 256);
+                assert_eq!(source.level(46, 64, state.end), 0.);
+                let window = scratch.window();
+                state.feed(&source, None).fill(0, -1, 64, window);
+                assert!(window.run(0, 64)[0].iter().all(|&v| v == 0.25));
+            }
+            assert_eq!(feeder.join().unwrap(), 255);
+        });
+        // Even an overshoot cannot release the concurrent refill.
+        source.release(46, state.end);
+        assert_eq!(source.released(), 0);
+        assert_eq!(source.remaining(0, source.written()), 255);
+        assert!(state.plan(&source, &head, 256, 48_000.).restart);
+        assert_eq!(source.level(0, 255, state.end), 0.75);
+        assert_eq!(writer.write(&[1.; 2]), 1);
+        source.release(u32::MAX, state.end);
+        assert_eq!(source.released(), 0);
+        let mut scratch = crate::resample::Scratch::new();
+        for invalid in [u32::MAX, 257] {
+            assert_eq!(source.level(0, 2, invalid), 0.);
+            let window = scratch.window();
+            StreamFeed {
+                source: &source,
+                end: invalid,
+                skip: 0,
+                terminal: false,
+                preview: 0,
+            }
+            .fill(0, 0, 2, window);
+            assert_eq!(window.run(0, 2)[0], [0.; 2]);
+        }
+    }
+
+    #[test]
+    fn legacy_terminal_fade_uses_an_immutable_copy_after_wrap() {
+        let (mut writer, source) = create_for_host(
+            &KlangPcmStreamDesc {
+                struct_size: 32,
+                sample_rate: 48_000,
+                channels: 1,
+                capacity_frames: 256,
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(writer.write(&[0.25; 256]), 256);
+        source.release(256, 256);
+        assert_eq!(writer.write(&[0.75]), 1);
+        writer.end();
+        assert_eq!(writer.write(&[1.; 256]), 0);
+        writer.end();
+        let mut state = StreamState::NEW;
+        let mut head = Playhead {
+            position: 256 << 32,
+            step: 1 << 32,
+        };
+        assert!(state.plan(&source, &head, 0, 48_000.).running);
+        let mut scratch = crate::resample::Scratch::new();
+        for now in [64, 128, 192] {
+            head.advance(64, 0);
+            state.bound(&mut head);
+            assert_eq!(head.frame(), 257);
+            let plan = state.plan(&source, &head, now, 48_000.);
+            let feed = state.feed(&source, Some(&plan));
+            let window = scratch.window();
+            feed.fill(0, 256 + now as i64, 64, window);
+            assert!(window.run(0, 64)[0].iter().all(|&x| x == 0.25));
+            assert_eq!(source.written().wrapping_sub(source.released()), 1);
+        }
+    }
+
+    #[test]
+    fn a_jump_preserves_the_old_reader_until_its_tail_drains() {
+        let (mut writer, source) = stream(KLANG_PCM_FLAG_VOICE_CHAT, 4096, 5.);
+        let mut head = Playhead {
+            position: 0,
+            step: 1 << 32,
+        };
+        let mut state = StreamState::NEW;
+        assert_eq!(writer.write(&[0.25; 240]), 240);
+        assert!(state.plan(&source, &head, 0, 48_000.).restart);
+        head.advance(64, 0);
+        assert_eq!(writer.write(&[0.5; 3856]), 3856);
+        let plan = state.plan(&source, &head, 64, 48_000.);
+        assert!(plan.cut);
+        let mut tail = head;
+        head.position = u64::from(plan.jump.unwrap()) << 32;
+        tail.advance(64, 0);
+        source.release(earlier(head.frame() - 18, tail.frame() - 18), state.end);
+        assert_eq!(source.released(), 110);
+        assert_eq!(source.level(tail.frame(), 64, state.end), 0.25);
+        assert_eq!(writer.write(&[0.75; 200]), 110);
+        source.release(head.frame() - 18, state.end);
+        assert_eq!(source.released(), 3838);
+        assert_eq!(earlier(1, u32::MAX), u32::MAX);
     }
 
     #[test]
@@ -538,9 +821,7 @@ mod tests {
             now += 64;
             if plan.running {
                 head.advance(64, 0);
-            }
-            if state.resting() {
-                head.position = u64::from(state.end) << 32;
+                state.bound(head);
             }
             plan
         };
@@ -592,7 +873,7 @@ mod tests {
             }
             head.advance(64, 0);
             head.step = (nominal as f64 * f64::from(plan.ratio)) as u64;
-            source.release(head.frame().saturating_sub(16));
+            source.release(head.frame().saturating_sub(16), state.end);
         }
         // e settles where 0.002 e = 0.003.
         let fill = writer.ring.written.0.load(Ordering::Relaxed) - head.frame();

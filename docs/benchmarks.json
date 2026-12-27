@@ -1,31 +1,272 @@
 {
-  "version": "0.1.0",
-  "hardware": "Apple M4 Max · macOS · 48 kHz · 256 frames (5,333 µs period)",
+  "version": "0.2.0",
+  "date": "2026-12-27",
+  "hardware": "Apple M4 Max · macOS arm64 · 48 kHz · 256 frames",
+  "rustc": "1.100.1",
   "unity_version": "6000.3.30f1",
-  "gc_immunity": {
-    "threshold_ms": 12.0,
-    "rows": [
-      { "label": "Klang native mixer plug-in", "sub": "libaudioplugin_klang · C++ mixer thread", "gap_ms": 5.9, "dropouts": "0 / 10", "highlight": true },
-      { "label": "Native + 1 OnAudioFilterRead", "sub": "single managed callback taints mixer", "gap_ms": 87.0, "dropouts": "9 / 10", "highlight": false },
-      { "label": "IAudioGenerator + Burst", "sub": "managed generator audio hook", "gap_ms": 99.0, "dropouts": "10 / 10", "highlight": false },
-      { "label": "OnAudioFilterRead (C#)", "sub": "standard Unity managed audio", "gap_ms": 110.0, "dropouts": "9 / 10", "highlight": false }
-    ],
-    "heavy_gc_note": "Heavy GC check (2,590 ms stop-the-world pause): Klang 0/10 stalls (6.3 ms max) vs OnAudioFilterRead 10/10 stalls (1,907.5 ms gap)."
-  },
+  "abi": "1.1",
+  "capabilities": "0x07ffffff",
   "cpu_scaling": {
     "budget_us": 800,
     "period_us": 5333,
-    "rows": [
-      { "label": "512 voices (64 real) · Gate N2", "sub": "8 EQs + FDN-8 reverb + master limiter", "p50_us": 371, "p99_us": 451, "core_pct": "7.0%" },
-      { "label": "Everything at once (64 real)", "sub": "FX + modal/friction synths + music + streams", "p50_us": 448, "p99_us": 538, "core_pct": "8.4%" },
-      { "label": "512 voices (128 real stress)", "sub": "2× real voice ceiling + full mixer rack", "p50_us": 638, "p99_us": 961, "core_pct": "12.0%" }
+    "scene": "N9.3, order 2, 8 direct HRTFs, 64 reflection voices, 512 total slots",
+    "measurement": "Elapsed time after 1,000 warm-up blocks, 20,000 release blocks per row. The percentage is median time / block period.",
+    "load_average": [
+      9.64,
+      10.44,
+      11.49
     ],
+    "rows": [
+      {
+        "label": "64 real voices",
+        "sub": "Default real voice limit",
+        "p50_us": 323,
+        "p95_us": 351,
+        "p99_us": 364,
+        "core_pct": "6.1%"
+      },
+      {
+        "label": "128 real voices",
+        "sub": "N9.3 · 800 µs p99 target",
+        "p50_us": 445,
+        "p95_us": 477,
+        "p99_us": 490,
+        "core_pct": "8.3%"
+      },
+      {
+        "label": "192 real voices",
+        "sub": "Higher polyphony",
+        "p50_us": 583,
+        "p95_us": 634,
+        "p99_us": 675,
+        "core_pct": "10.9%"
+      }
+    ],
+    "extra_row": {
+      "real_voices": 256,
+      "p50_us": 725,
+      "p95_us": 785,
+      "p99_us": 816
+    },
     "summary": [
-      { "k": "Audio-thread alloc", "v": "0 B" },
-      { "k": "Engine footprint", "v": "11.74 MiB" },
-      { "k": "61-ray Burst scan", "v": "22.1 µs" },
-      { "k": "1h music drift", "v": "0 samples" },
-      { "k": "True peak (32× sinc)", "v": "-0.38 dBTP" }
+      {
+        "k": "Render heap ops",
+        "v": "0"
+      },
+      {
+        "k": "Engine + 16 rings",
+        "v": "15.75 MiB"
+      },
+      {
+        "k": "Portal p95",
+        "v": "58.3 µs"
+      },
+      {
+        "k": "1 h clock drift",
+        "v": "0 samples"
+      },
+      {
+        "k": "Peak test (32×)",
+        "v": "−0.379 dBTP"
+      }
     ]
-  }
+  },
+  "native": {
+    "n1": {
+      "heap_operations": 0,
+      "callbacks": 10000,
+      "concurrent_callbacks": 3001
+    },
+    "n2": {
+      "real": 64,
+      "p50_us": 320.8,
+      "p95_us": 354.9,
+      "p99_us": 374,
+      "max_us": 64997.1
+    },
+    "n3": {
+      "identical_frames": 4833280
+    },
+    "n4": {
+      "blocks": 60000,
+      "calls": 330247
+    },
+    "n5": {
+      "max_dbtp": -0.379,
+      "oversampling": 32
+    },
+    "n6": {
+      "max_step_ratio_1000hz": 1.41,
+      "max_step_ratio_100hz": 1.85
+    },
+    "n7": {
+      "order2_magls_128_ild_db": 0.54,
+      "itd_mean_us": 32.2,
+      "itd_p95_us": 66,
+      "spatial_stage_speedup": {
+        "moving": 8.43,
+        "moving_with_reflections": 4.77,
+        "still": 6.45,
+        "still_with_reflections": 4.18
+      },
+      "whole_engine_still_speedup": 1.58,
+      "abi10_audio_sha256": "348eaa33382a702ded4684f54075c507c2a3f4a27b67040addd59695158c6723",
+      "abi10_identical_events": 5931
+    },
+    "n8": {
+      "bricks": 50,
+      "seeds": 400,
+      "mean_started": 10.24,
+      "live_max": 8,
+      "admission_p99_us": 3.12
+    },
+    "n9": {
+      "filter_speedup": {
+        "fixed": 5.23,
+        "lowpass_glides": 5.57,
+        "both_glide": 4.65
+      },
+      "note": "Dual glides passed the test floor of 4× and missed the SPEC 04 target of 5×. No AVX2 hardware run."
+    },
+    "n10": {
+      "ima_indices": 89,
+      "files": 57,
+      "forced_left_up_to_3s_db": {
+        "min": 19.872251,
+        "median": 32.561363,
+        "max": 60.266332,
+        "below_25": 14
+      },
+      "auto_full_db": {
+        "min": 25.958039,
+        "direct_pcm": 28,
+        "fallback_pcm": 7,
+        "adpcm": 22
+      },
+      "stream_mix": "8 Vorbis + 8 Opus at 0.5–2×, 60 s, delayed reads up to 50 ms",
+      "stream_runs": [
+        {
+          "underruns": 1,
+          "worker_cpu_pct": 2.957,
+          "render_p99_us": 155.042
+        },
+        {
+          "underruns": 0,
+          "worker_cpu_pct": 2.939,
+          "render_p99_us": 189
+        }
+      ],
+      "ten_streams_media_bytes": 2081160,
+      "fuzz": {
+        "seconds_per_codec": 600,
+        "wall_limit_ms": 100,
+        "ADPCM": {
+          "cases": 559257814,
+          "worst_ms": 129.475375,
+          "max_cpu_ms": 0.094166
+        },
+        "Opus": {
+          "cases": 7358657,
+          "worst_ms": 111.131666,
+          "max_cpu_ms": 1.240208
+        },
+        "Vorbis": {
+          "cases": 2875877,
+          "worst_ms": 99.645,
+          "max_cpu_ms": 2.041958
+        },
+        "result": "ADPCM and Opus exceeded the 100 ms elapsed-time gate. No decoder crashed."
+      }
+    },
+    "n11": {
+      "phase_error_cycles": 4.29e-8,
+      "shuffle_draws": 1000188,
+      "extra_128_voices_eight_routes_us": 31
+    },
+    "n12": {
+      "updates": 20000,
+      "portal_control_p95_us": 58.333,
+      "heap_operations": 0
+    }
+  },
+  "memory": {
+    "max_real_voices": 64,
+    "virtual_slots": 512,
+    "streams": 16,
+    "ring_frames": 16384,
+    "base_engine_info_bytes": 12373780,
+    "all_features_engine_info_bytes": 16495364,
+    "rust_live_heap_bytes": 16495391,
+    "inline_bytes": 19840,
+    "total_bytes": 16515231,
+    "limit_bytes": 16777216,
+    "scope": "g7_memory, default pools after 64 blocks. Excludes clip payloads, stream heads, stacks and allocator overhead."
+  },
+  "listening": "not yet confirmed by listening tests",
+  "gc_collections": {
+    "threshold_ms": 10.67,
+    "rows": [
+      {
+        "label": "Unity 6 · native mixer",
+        "sub": "6000.3.30f1 · Mono Editor",
+        "loss_ms": 4.5,
+        "dropouts": "0 / 10",
+        "highlight": true
+      },
+      {
+        "label": "Unity 6 · managed filter",
+        "sub": "6000.3.30f1 · Mono Editor",
+        "loss_ms": 79.1,
+        "dropouts": "10 / 10",
+        "highlight": false
+      },
+      {
+        "label": "Unity 7 · native mixer",
+        "sub": "7000.0.0b2 · CoreCLR Editor",
+        "loss_ms": 4.3,
+        "dropouts": "0 / 10",
+        "highlight": true
+      },
+      {
+        "label": "Unity 7 · managed filter",
+        "sub": "7000.0.0b2 · CoreCLR Editor",
+        "loss_ms": 90.6,
+        "dropouts": "10 / 10",
+        "highlight": false
+      }
+    ],
+    "note": "Each bar shows the worst loss of audio time against the wall clock. Counts show losses above two buffer periods."
+  },
+  "unity_editors": [
+    {
+      "version": "6000.3.30f1",
+      "runtime": "Mono",
+      "editmode": 669,
+      "explicit_captures": 6,
+      "playmode": 14,
+      "extra_main_allocations_in_1000_frames": 0,
+      "main_p95_us": 79.8,
+      "scanner_p95_us": 28.5,
+      "native_gc_max_gap_ms": 5.82,
+      "media_cycles": 50,
+      "media_update_max_us": 103.2,
+      "media_underruns": 0,
+      "portal_p95_us": 63.1
+    },
+    {
+      "version": "7000.0.0b2",
+      "runtime": "CoreCLR",
+      "editmode": 669,
+      "explicit_captures": 6,
+      "playmode": 14,
+      "extra_main_allocations_in_1000_frames": 0,
+      "main_p95_us": 78.2,
+      "scanner_p95_us": 35.1,
+      "native_gc_max_gap_ms": 5.82,
+      "media_cycles": 50,
+      "media_update_max_us": 173.46,
+      "media_underruns": 0,
+      "portal_p95_us": 79.9
+    }
+  ]
 }

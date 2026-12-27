@@ -69,6 +69,26 @@ fn ring_batches_are_all_or_nothing_and_respect_the_reserve() {
 }
 
 #[test]
+fn immediate_push_cannot_overwrite_staged_slots() {
+    let (mut tx, mut rx) = sync::ring::<u32, 4>();
+    assert!(tx.stage(1, 0) && tx.stage(2, 0));
+    assert!(!tx.push(3, 0) && !tx.push_all(&[4, 5], 0));
+    assert!(rx.is_empty());
+    tx.rewind(1);
+    assert!(tx.stage(6, 0));
+    tx.commit();
+    assert!(tx.push(7, 0));
+    assert_eq!(
+        [rx.pop(), rx.pop(), rx.pop(), rx.pop()],
+        [Some(1), Some(6), Some(7), None]
+    );
+    assert!(tx.stage(8, 0));
+    tx.rewind(0);
+    assert!(tx.push(9, 0));
+    assert_eq!(rx.pop(), Some(9));
+}
+
+#[test]
 fn mailbox_never_tears_or_goes_back() {
     let (mut tx, mut rx) = sync::mailbox([0u64; 20]);
     let writer = std::thread::spawn(move || (1..=200_000).for_each(|i| tx.publish([i; 20])));

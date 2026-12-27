@@ -1,0 +1,2 @@
+# Keep the audited notice payload byte-identical, including upstream license whitespace.
+"Third-Party Notices.txt" text eol=lf whitespace=-blank-at-eol

@@ -6,12 +6,12 @@ The main thread decides **what should play**. The audio thread renders **the nex
 
 ## What is connected
 
-| Layer | Source | State in 0.1 |
+| Layer | Source | State in 0.2 |
 |---|---|---|
 | Unity | [Value types](../Packages/com.kwanjoong.klang/Runtime/Core/KlangContracts.cs), [services](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs), [asset graphs](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangNodes.cs), [Burst ray builder](../Packages/com.kwanjoong.klang/Runtime/Acoustics/KlangScanJobs.cs) | Live. [KlangEngine](../Packages/com.kwanjoong.klang/Runtime/Engine/KlangEngine.cs) implements every service. [KlangRuntimeHost](../Packages/com.kwanjoong.klang/Runtime/Engine/KlangRuntimeHost.cs) starts it with the project's settings, or your composition root creates one. |
-| Control and render | [Rust core](../native/klang-core/src/lib.rs), [C header](../native/klang-ffi/include/klang.h) and [exports](../native/klang-ffi/src/lib.rs) | Live. All 52 exports work and `klang_capabilities()` reports `0xFFFF`, bits 0 to 15. |
+| Control and render | [Rust core](../native/klang-core/src/lib.rs), [C header](../native/klang-ffi/include/klang.h) and [exports](../native/klang-ffi/src/lib.rs) | Live. The desktop ABI 1.1 declares 79 C functions. The universal macOS build reports `0x07ffffff` from `klang_capabilities()` on arm64. |
 | Synthesis and spatial audio | [Synth](../native/klang-synth/src/lib.rs), [spatial](../native/klang-spatial/src/lib.rs) and [listening scenes](../native/klang-bench/src/foley.rs) | Live. The core plays its synthesis voices and places its spatial voices with these crates. The scenes render through the C ABI without Unity. |
-| Authoring and output | [Studio and output specification](SPEC_03_UNITY_API_EDITOR_BENCH.md), [native imports](../Packages/com.kwanjoong.klang/Runtime/Native/KlangNative.cs) and [fallback](../Packages/com.kwanjoong.klang/Runtime/Output/KlangFilterOutput.cs) | Live on macOS: the package contains a universal `libaudioplugin_klang.dylib`, and Klang Studio auditions edits through it. Windows and Linux need a build with [scripts/build-native.sh](../scripts/build-native.sh) and have not been run. |
+| Authoring and output | [Studio and output specification](SPEC_03_UNITY_API_EDITOR_BENCH.md), [native imports](../Packages/com.kwanjoong.klang/Runtime/Native/KlangNative.cs) and [fallback](../Packages/com.kwanjoong.klang/Runtime/Output/KlangFilterOutput.cs) | Live on macOS: the package contains a universal `libaudioplugin_klang.dylib`, and Klang Studio auditions edits through it. The [desktop workflow](OPENUPM_RELEASE.md) also builds Windows and Linux pairs. |
 
 ## Data flow
 
@@ -35,12 +35,14 @@ Text ScriptableObjects ──load──► keys → KlangId → requests → Kla
 
 The diagram shows the signal path. A decoded voice stream has one producer per stream. It feeds a bounded PCM ring without entering Unity's mixer callback.
 
+For media banks, the audio thread decodes resident IMA ADPCM in fixed blocks. A separate worker decodes Vorbis and Opus into bounded stereo rings. Live PCM uses a different ring. During a dry fade its read cursor stops at the published end. The reader retains interpolation history and releases only the frames no voice or fading lane still needs. ABI 1.0 uses a bounded private fade buffer for end-of-stream compatibility.
+
 ### Main thread and ownership
 
 - Hash stable, case-sensitive asset keys once with `KlangId.From`. A `KlangRtpcId` addresses a parameter. A `KlangHandle` identifies a playing instance by slot, generation and engine token. Multiple native voices may belong to one instance.
 - Check `TryGetValue` or `IsOk`. The default result is a failure. A rejected call returns a typed error, including cooldown, capacity and stale-handle cases. Resolve `KlangStatus` through `KlangResult.FromNative`.
 - Allocate at creation or bank load. Discrete starts and stops use a bounded single-producer/single-consumer queue. The design uses latest-value mailboxes for continuous poses and acoustic state, so old positions cannot crowd out stops.
-- The control side drains telemetry and retires memory. Keep borrowed sample memory alive until the corresponding release event. Stop producers before destroying an engine. Unbind the mixer callback first and respect an in-flight render.
+- The control side drains telemetry and retires memory. It reserves space for clip lifecycle notifications on admission and alternates pending lifecycle events with ordinary telemetry under load. Keep borrowed sample memory alive until the corresponding release event. Stop producers before destroying an engine. Unbind the mixer callback first and respect an in-flight render.
 
 ### Native mixer thread
 
@@ -59,13 +61,17 @@ The [master limiter](SPEC_01_DSP_AND_ABI.md) uses an 8×, 32-tap detector and a 
 3. **Spatial mix.** Work in listener space, +X right, +Y up and +Z forward. Apply distance, air loss and transmission once. Split the mono signal for direct HRTF or speaker panning, six early taps and a send to a shared eight-line feedback delay network (FDN-8). Disable the duplicate late path if the host provides one.
 4. **Proximity voice.** The [voice pipe](../native/klang-spatial/src/voice_pipe.rs) accepts ordered mono PCM at 16, 24 or 48 kHz. It primes at 30 ms and fades on starvation. The caller counts and discards an unwritten tail. A codec, network jitter buffer, permissions and acoustic echo cancellation belong upstream.
 
-The design supports one listener, a generic head model and first-order reflections. There is no diffraction or path search around corners. The material and room presets are tuning choices. See [SPEC 02](SPEC_02_PHYSICS_ACOUSTICS_VOICE.md) for units, defaults and the doorway blend.
+The engine supports one listener, a built-in head or a converted SOFA table, and first-order reflections. Authored room portals support path search and diffraction at openings. Arbitrary obstacle diffraction remains outside the model. The material and room presets are tuning choices. See [SPEC 02](SPEC_02_PHYSICS_ACOUSTICS_VOICE.md) for units, defaults and the doorway blend.
 
 ## Measurement record
 
 Keep fixtures separate. The Unity callback probe measures gaps. The Rust fixtures measure elapsed block time without the Unity host. The scanner figure covers job construction and raycasts. Adding those numbers would give a misleading frame budget.
 
-### The integrated engine
+### Integrated 0.2 release candidate
+
+See the [machine-readable results](benchmarks.json) and [memory and CPU methodology](SPEC_04_COMMERCIAL_UPGRADE.md#10-budgets). The reference ABI 1.0 session has identical audio and events. The 128-voice N9.3 scene measured 490 µs p99. Both moving filter cutoffs reached 4.65× speedup against the 5× target. The first delayed-read run had one underrun and the repeat had zero. The extended decoder fuzz tests also encountered wall-time pauses above 100 ms. These shared-host results need a quiet-machine repeat.
+
+### The 0.1 baseline
 
 These gates of [SPEC 03 section 9](SPEC_03_UNITY_API_EDITOR_BENCH.md) ran on 2026-12-27 on an Apple M4 Max, macOS arm64, Rust 1.100.1, 48 kHz and 256 frames, with the live synthesis and spatial code behind every voice. Other applications were open.
 

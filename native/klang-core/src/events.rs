@@ -5,7 +5,7 @@ use crate::sync::Producer;
 use std::collections::VecDeque;
 
 pub const TELEMETRY: usize = KLANG_TELEMETRY_RING_CAPACITY as usize;
-/// `CLIP_RELEASED` events kept for an application that does not poll.
+/// Bound live clips plus releases that the application has not polled.
 const RELEASES: usize = 65_536;
 
 /// Audio-to-control message.
@@ -66,7 +66,9 @@ pub struct Inbox {
     events: Box<[KlangEvent]>,
     head: usize,
     count: usize,
-    releases: VecDeque<KlangEvent>,
+    lifecycle: VecDeque<KlangEvent>,
+    outstanding: usize,
+    telemetry_ahead: usize,
     /// Events that did not fit.
     pub dropped: u64,
 }
@@ -77,7 +79,9 @@ impl Default for Inbox {
             events: vec![KlangEvent::default(); TELEMETRY].into_boxed_slice(),
             head: 0,
             count: 0,
-            releases: VecDeque::new(),
+            lifecycle: VecDeque::new(),
+            outstanding: 0,
+            telemetry_ahead: 0,
             dropped: 0,
         }
     }
@@ -85,7 +89,7 @@ impl Default for Inbox {
 
 impl Inbox {
     pub fn heap_bytes(&self) -> usize {
-        size_of_val(&*self.events)
+        size_of_val(&*self.events) + self.lifecycle.capacity() * size_of::<KlangEvent>()
     }
 
     pub fn event(&mut self, event: KlangEvent) {
@@ -98,14 +102,34 @@ impl Inbox {
         self.count += 1;
     }
 
-    /// Reports that the memory of a clip is no longer read. This must not get lost with ordinary
-    /// events, because a borrowed clip can only be freed after it.
-    pub fn released(&mut self, user_data: u64, sample_time: u64) {
-        if self.releases.len() == RELEASES {
-            self.dropped += 1;
-            return;
+    /// Reserve on control before publishing an asset. At most one ready, one later
+    /// failure and one release can be queued per clip. Retired clips retain their
+    /// reservation until poll delivers the cookie.
+    pub(crate) fn reserve_clip(&mut self) -> Result<(), KlangStatus> {
+        if self.outstanding >= RELEASES {
+            return Err(KlangStatus::CapacityExceeded);
         }
-        self.releases.push_back(KlangEvent {
+        let needed = 3 * (self.outstanding + 1);
+        self.lifecycle
+            .try_reserve(needed.saturating_sub(self.lifecycle.len()))
+            .map_err(|_| KlangStatus::OutOfMemory)
+    }
+
+    pub(crate) fn admitted(&mut self) {
+        self.outstanding += 1;
+    }
+
+    pub(crate) fn lifecycle(&mut self, event: KlangEvent) {
+        // Freeze the number already queued. Later telemetry cannot overtake
+        // a pending release, even if the FFI consumer requests one event at a time.
+        if self.lifecycle.is_empty() {
+            self.telemetry_ahead = self.count;
+        }
+        self.lifecycle.push_back(event);
+    }
+
+    pub(crate) fn released(&mut self, user_data: u64, sample_time: u64) {
+        self.lifecycle(KlangEvent {
             kind: KLANG_EVENT_CLIP_RELEASED,
             sample_time,
             user_data,
@@ -113,19 +137,68 @@ impl Inbox {
         });
     }
 
-    /// Moves events into `out`, oldest first, and returns how many.
+    /// FIFO within each queue. Alternate even when the caller polls a single event.
     pub fn poll(&mut self, out: &mut [KlangEvent]) -> usize {
-        let count = self.count.min(out.len());
-        let (first, rest) = out.split_at_mut(count);
-        for slot in first {
-            *slot = self.events[self.head];
-            self.head = (self.head + 1) % TELEMETRY;
+        let count = (self.count + self.lifecycle.len()).min(out.len());
+        for slot in &mut out[..count] {
+            if self.telemetry_ahead == 0
+                && let Some(event) = self.lifecycle.pop_front()
+            {
+                if event.kind == KLANG_EVENT_CLIP_RELEASED {
+                    self.outstanding -= 1;
+                }
+                *slot = event;
+                self.telemetry_ahead = self.count.min(1);
+            } else {
+                *slot = self.events[self.head];
+                self.head = (self.head + 1) % TELEMETRY;
+                self.count -= 1;
+                self.telemetry_ahead = self.telemetry_ahead.saturating_sub(1);
+            }
         }
-        self.count -= count;
-        let released = self.releases.len().min(rest.len());
-        for (slot, event) in rest.iter_mut().zip(self.releases.drain(..released)) {
-            *slot = event;
+        count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_poll_cannot_drop_or_starve_clip_lifetimes() {
+        let mut inbox = Inbox::default();
+        for _ in 0..TELEMETRY * 2 {
+            inbox.event(KlangEvent::default());
         }
-        count + released
+        for cookie in 0..RELEASES as u64 {
+            inbox.reserve_clip().unwrap();
+            inbox.admitted();
+            inbox.lifecycle(KlangEvent {
+                kind: KLANG_EVENT_CLIP_READY,
+                user_data: cookie,
+                detail: (cookie % 2) as u32,
+                ..Default::default()
+            });
+            inbox.released(cookie, cookie);
+        }
+        assert_eq!(inbox.reserve_clip(), Err(KlangStatus::CapacityExceeded));
+        let mut out = [KlangEvent::default()];
+        for _ in 1..TELEMETRY {
+            assert_eq!(inbox.poll(&mut out), 1);
+            assert_eq!(out[0].kind, 0);
+            inbox.event(KlangEvent::default());
+        }
+        for cookie in 0..RELEASES as u64 {
+            for kind in [KLANG_EVENT_CLIP_READY, KLANG_EVENT_CLIP_RELEASED] {
+                assert_eq!(inbox.poll(&mut out), 1);
+                assert_eq!(out[0].kind, 0);
+                inbox.event(KlangEvent::default());
+                assert_eq!(inbox.poll(&mut out), 1);
+                assert_eq!((out[0].kind, out[0].user_data), (kind, cookie));
+            }
+        }
+        assert!(inbox.reserve_clip().is_ok());
+        assert_eq!(inbox.outstanding, 0);
+        assert_eq!(inbox.dropped, TELEMETRY as u64);
     }
 }

@@ -1,8 +1,8 @@
 {
   "name": "com.kwanjoong.klang",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Klang Audio",
-  "description": "Open-source full-stack audio middleware for Unity 6+ and Unity 7 (CoreCLR): event authoring, material-pair Foley, physical-modeling impacts and scrapes, room acoustics, binaural spatialization, interactive music and a live mixer. Native Rust DSP core, zero-allocation C# API, no external authoring app.",
+  "description": "Author events, mix buses and shape Foley in Unity. Use resident PCM or IMA ADPCM for effects, stream Vorbis or Opus for longer clips, and route sound through room portals. Includes a native Rust mixer and C# runtime API.",
   "unity": "6000.0",
   "license": "MIT",
   "author": {
@@ -14,7 +14,9 @@
     "url": "https://github.com/kwan3854/Unity-Klang.git",
     "directory": "Packages/com.kwanjoong.klang"
   },
-  "documentationUrl": "https://github.com/kwan3854/Unity-Klang",
+  "documentationUrl": "https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/docs/QUICKSTART.md",
+  "changelogUrl": "https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/CHANGELOG.md",
+  "licensesUrl": "https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/Third-Party%20Notices.txt",
   "keywords": [
     "audio",
     "middleware",
@@ -25,7 +27,11 @@
     "hrtf",
     "interactive music",
     "mixer",
-    "dsp"
+    "dsp",
+    "streaming",
+    "adpcm",
+    "vorbis",
+    "opus"
   ],
   "dependencies": {
     "com.unity.burst": "1.8.18",
@@ -35,5 +41,12 @@
     "com.unity.modules.audio": "1.0.0",
     "com.unity.modules.physics": "1.0.0",
     "com.unity.modules.uielements": "1.0.0"
-  }
+  },
+  "samples": [
+    {
+      "displayName": "Foley Playground",
+      "description": "57 CC0 WAV files and three C# examples for footsteps, impacts and room acoustics. Follow the sample README to set up your scene.",
+      "path": "Samples~/FoleyPlayground"
+    }
+  ]
 }

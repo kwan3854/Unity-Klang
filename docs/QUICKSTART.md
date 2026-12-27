@@ -38,17 +38,13 @@ With Python 3.10+ you can also run `python3 tools/audio_verify.py "$out"` in the
 
 ## Install in Unity
 
-In **Window → Package Manager → + → Install package from git URL**, enter
-
-```text
-https://github.com/kwan3854/Unity-Klang.git?path=/Packages/com.kwanjoong.klang
-```
+For the desktop release, select `com.kwanjoong.klang-0.2.0.tgz` from [GitHub Releases](https://github.com/kwan3854/Unity-Klang/releases) when available. Choose **Install package from tarball** in Package Manager. The [release guide](OPENUPM_RELEASE.md) explains how to verify the native plugin and editor baker.
 
 For local development, open `unity-test-project` in Unity 6000.3.30f1. Its [manifest](../unity-test-project/Packages/manifest.json) already references the sibling package. In another project, **Install package from disk** can point to [package.json](../Packages/com.kwanjoong.klang/package.json). Use one installation method per project.
 
 A custom assembly definition needs a reference to `Klang.Runtime`. Its public namespace is `Klang`. The [authoring types](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangEventSO.cs) live in `Klang.Authoring`.
 
-> **Platforms.** The package contains the native library for macOS. On Windows and Linux, build it first with [scripts/build-native.sh](../scripts/build-native.sh); nobody has run Klang there yet. Without the library, calls return `NativeLibraryMissing` or `EngineNotRunning` and nothing plays.
+> **Source installs.** The Git package includes the universal macOS plugin and baker. For Linux x64 or Windows x64, build the matching pair on that host with `bash scripts/build-native.sh --tools` before using the package from disk. Mac editor results do not qualify other hosts.
 
 ## Make a first strike
 
@@ -67,7 +63,7 @@ public sealed class FirstStrike : MonoBehaviour
 {
     private void Start()
     {
-        var foley = (IKlangFoley)KlangRuntimeHost.Engine;
+        if (KlangRuntimeHost.Engine is not IKlangFoley foley) return;
         // A hard wooden mallet on an enamel pot, 3 m/s, 0.5 kg.
         var hit = new KlangImpact(KlangMaterialKind.WoodHard, KlangMaterialKind.EnamelPot, transform.position, 3f, 0.5f);
         KlangResult<KlangHandle> result = foley.Strike(hit);

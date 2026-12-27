@@ -266,7 +266,7 @@ pub fn run(args: &[String]) -> Result<(), Failure> {
     let bytes = match args.get(2).map_or("adpcm", String::as_str) {
         "adpcm" => {
             let (bytes, snr) = audio.adpcm()?;
-            println!("{snr:.6}");
+            println!("{snr}");
             bytes
         }
         "vorbis" => audio.encode(Format::Vorbis, kbps, serial)?,

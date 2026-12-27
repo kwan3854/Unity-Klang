@@ -1,55 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 356" width="880" height="356" role="img" aria-label="Rust DSP Core Latency Benchmark">
   <style>.s{font-family:"Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;}.m{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-variant-numeric:tabular-nums;}</style>
   <text x="0" y="20" class="s" font-size="14.5" font-weight="700" fill="#f3f4f6">Rust DSP Core — Render Time per 256-Frame Block (5,333 µs Period)</text>
-  <text x="0" y="40" class="s" font-size="12" fill="#9ca3af">Single core · 20,000 release blocks · 0 heap allocations · linker-proven panic-free</text>
+  <text x="0" y="40" class="s" font-size="12" fill="#9ca3af">Apple M4 Max · 20,000 release blocks · 512 slots · order 2 · 8 direct HRTFs · 64 voices with reflections</text>
   <rect x="698" y="9" width="11" height="11" rx="1.5" fill="#e6edf3"/>
   <text x="715" y="19" class="s" font-size="11.5" font-weight="600" fill="#d1d5db">p50 median</text>
   <rect x="796" y="9" width="11" height="11" rx="1.5" fill="#ff5c39"/>
-  <text x="813" y="19" class="s" font-size="11.5" font-weight="600" fill="#d1d5db">p99 CPU</text>
+  <text x="813" y="19" class="s" font-size="11.5" font-weight="600" fill="#d1d5db">p99 wall</text>
   <line x1="0" y1="54" x2="880" y2="54" stroke="#30363d" stroke-width="1"/>
   <line x1="264.0" y1="72" x2="264.0" y2="254" stroke="#30363d" stroke-width="1"/>
   <text x="264.0" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">0 µs</text>
-  <line x1="380.5" y1="72" x2="380.5" y2="254" stroke="#21262d" stroke-width="1"/>
-  <text x="380.5" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">300 µs</text>
-  <line x1="497.0" y1="72" x2="497.0" y2="254" stroke="#21262d" stroke-width="1"/>
-  <text x="497.0" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">600 µs</text>
-  <line x1="613.5" y1="72" x2="613.5" y2="254" stroke="#21262d" stroke-width="1"/>
-  <text x="613.5" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">900 µs</text>
-  <line x1="730.0" y1="72" x2="730.0" y2="254" stroke="#21262d" stroke-width="1"/>
-  <text x="730.0" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">1200 µs</text>
-  <line x1="574.7" y1="72" x2="574.7" y2="254" stroke="#ff5c39" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <text x="580.7" y="82" class="m" font-size="10.5" font-weight="600" fill="#ff5c39">800 µs Gate N2 target</text>
-  <text x="250.0" y="108" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">512 voices (64 real) · Gate N2</text>
-  <text x="250.0" y="124" text-anchor="end" class="s" font-size="11" fill="#9ca3af">8 EQs + FDN-8 reverb + master limiter</text>
-  <rect x="264.0" y="97" width="144.1" height="13" rx="1.5" fill="#e6edf3"/>
-  <text x="416.1" y="108" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">371 µs (7.0%)</text>
-  <rect x="264.0" y="114" width="175.1" height="13" rx="1.5" fill="#ff5c39"/>
-  <text x="447.1" y="125" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">451 µs</text>
-  <text x="250.0" y="161" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">Everything at once (64 real)</text>
-  <text x="250.0" y="177" text-anchor="end" class="s" font-size="11" fill="#9ca3af">FX + modal/friction synths + music + streams</text>
-  <rect x="264.0" y="150" width="174.0" height="13" rx="1.5" fill="#e6edf3"/>
-  <text x="446.0" y="161" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">448 µs (8.4%)</text>
-  <rect x="264.0" y="167" width="208.9" height="13" rx="1.5" fill="#ff5c39"/>
-  <text x="480.9" y="178" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">538 µs</text>
-  <text x="250.0" y="214" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">512 voices (128 real stress)</text>
-  <text x="250.0" y="230" text-anchor="end" class="s" font-size="11" fill="#9ca3af">2× real voice ceiling + full mixer rack</text>
-  <rect x="264.0" y="203" width="247.8" height="13" rx="1.5" fill="#e6edf3"/>
-  <text x="519.8" y="214" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">638 µs (12.0%)</text>
-  <rect x="264.0" y="220" width="373.2" height="13" rx="1.5" fill="#ff5c39"/>
-  <text x="645.2" y="231" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">961 µs</text>
+  <line x1="367.6" y1="72" x2="367.6" y2="254" stroke="#21262d" stroke-width="1"/>
+  <text x="367.6" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">200 µs</text>
+  <line x1="471.1" y1="72" x2="471.1" y2="254" stroke="#21262d" stroke-width="1"/>
+  <text x="471.1" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">400 µs</text>
+  <line x1="574.7" y1="72" x2="574.7" y2="254" stroke="#21262d" stroke-width="1"/>
+  <text x="574.7" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">600 µs</text>
+  <line x1="678.2" y1="72" x2="678.2" y2="254" stroke="#21262d" stroke-width="1"/>
+  <text x="678.2" y="274" text-anchor="middle" class="m" font-size="11" fill="#9ca3af">800 µs</text>
+  <line x1="678.2" y1="72" x2="678.2" y2="254" stroke="#ff5c39" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <text x="684.2" y="82" class="m" font-size="10.5" font-weight="600" fill="#ff5c39">800 µs N9.3 target</text>
+  <text x="250.0" y="108" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">64 real voices</text>
+  <text x="250.0" y="124" text-anchor="end" class="s" font-size="11" fill="#9ca3af">Default real voice limit</text>
+  <rect x="264.0" y="97" width="167.2" height="13" rx="1.5" fill="#e6edf3"/>
+  <text x="439.2" y="108" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">323 µs (6.1%)</text>
+  <rect x="264.0" y="114" width="188.5" height="13" rx="1.5" fill="#ff5c39"/>
+  <text x="460.5" y="125" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">364 µs</text>
+  <text x="250.0" y="161" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">128 real voices</text>
+  <text x="250.0" y="177" text-anchor="end" class="s" font-size="11" fill="#9ca3af">N9.3 · 800 µs p99 target</text>
+  <rect x="264.0" y="150" width="230.4" height="13" rx="1.5" fill="#e6edf3"/>
+  <text x="502.4" y="161" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">445 µs (8.3%)</text>
+  <rect x="264.0" y="167" width="253.7" height="13" rx="1.5" fill="#ff5c39"/>
+  <text x="525.7" y="178" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">490 µs</text>
+  <text x="250.0" y="214" text-anchor="end" class="s" font-size="12.5" font-weight="700" fill="#f3f4f6">192 real voices</text>
+  <text x="250.0" y="230" text-anchor="end" class="s" font-size="11" fill="#9ca3af">Higher polyphony</text>
+  <rect x="264.0" y="203" width="301.9" height="13" rx="1.5" fill="#e6edf3"/>
+  <text x="573.9" y="214" class="m" font-size="11.5" font-weight="600" fill="#f3f4f6">583 µs (10.9%)</text>
+  <rect x="264.0" y="220" width="349.5" height="13" rx="1.5" fill="#ff5c39"/>
+  <text x="621.5" y="231" class="m" font-size="11.5" font-weight="700" fill="#ff5c39">675 µs</text>
   <line x1="0" y1="292" x2="880" y2="292" stroke="#30363d" stroke-width="1"/>
-  <text x="0.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Audio-thread alloc</text>
-  <text x="0.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#ff5c39">0 B</text>
+  <text x="0.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Render heap ops</text>
+  <text x="0.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#ff5c39">0</text>
   <line x1="166.0" y1="304" x2="166.0" y2="346" stroke="#30363d" stroke-width="1"/>
-  <text x="176.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Engine footprint</text>
-  <text x="176.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">11.74 MiB</text>
+  <text x="176.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Engine + 16 rings</text>
+  <text x="176.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">15.75 MiB</text>
   <line x1="342.0" y1="304" x2="342.0" y2="346" stroke="#30363d" stroke-width="1"/>
-  <text x="352.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">61-ray Burst scan</text>
-  <text x="352.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">22.1 µs</text>
+  <text x="352.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Portal p95</text>
+  <text x="352.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">58.3 µs</text>
   <line x1="518.0" y1="304" x2="518.0" y2="346" stroke="#30363d" stroke-width="1"/>
-  <text x="528.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">1h music drift</text>
+  <text x="528.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">1 h clock drift</text>
   <text x="528.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">0 samples</text>
   <line x1="694.0" y1="304" x2="694.0" y2="346" stroke="#30363d" stroke-width="1"/>
-  <text x="704.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">True peak (32× sinc)</text>
-  <text x="704.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">-0.38 dBTP</text>
+  <text x="704.0" y="317" class="s" font-size="11" font-weight="500" fill="#9ca3af">Peak test (32×)</text>
+  <text x="704.0" y="340" class="m" font-size="16.5" font-weight="700" fill="#f3f4f6">−0.379 dBTP</text>
 </svg>

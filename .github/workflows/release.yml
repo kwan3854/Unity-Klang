@@ -6,7 +6,7 @@ name: Klang Release & OpenUPM Package
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Build the exact tagged commit across macOS, Linux, and Windows runners.
@@ -17,6 +17,8 @@ jobs:
 
   package:
     needs: native
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,22 +43,30 @@ jobs:
           for platform in macOS Linux Windows; do
             tar -xf "artifacts/klang-$platform.tar" -C "$package"
           done
-          bash scripts/check-all.sh --package
+          KLANG_DESKTOP=all bash scripts/check-all.sh --package
           cp -R "$package" package
           tarball="com.kwanjoong.klang-$version.tgz"
           tar -czf "$tarball" package
+          mkdir unpacked
+          tar -xzf "$tarball" -C unpacked
+          diff -qr "$package" unpacked/package
+          test -x unpacked/package/Editor/Tools~/macOS/klang-bake
+          test -x unpacked/package/Editor/Tools~/Linux/klang-bake
+          sha256sum "$tarball" > SHA256SUMS
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: klang-upm
-          path: com.kwanjoong.klang-*.tgz
+          path: |
+            com.kwanjoong.klang-*.tgz
+            SHA256SUMS
           if-no-files-found: error
-      - name: Publish GitHub Release (triggers OpenUPM SemVer tracker)
+      - name: Publish GitHub Release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "${{ steps.pkg.outputs.tarball }}" \
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.pkg.outputs.tarball }}" SHA256SUMS --verify-tag \
             --title "Unity-Klang ${GITHUB_REF_NAME}" \
             --generate-notes

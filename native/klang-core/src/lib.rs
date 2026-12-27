@@ -3,6 +3,17 @@
 //!
 //! Everything reachable from [`engine::Renderer::render_interleaved`] is allocation-free, lock-free,
 //! syscall-free and panic-free. Constructors run on the control thread and may allocate.
+//!
+//! The audio reader and the installation protocol are internal.
+//! ```compile_fail
+//! use klang_core::stream::StreamFeed;
+//! ```
+//! ```compile_fail
+//! use klang_core::store::shelf;
+//! ```
+//! ```compile_fail
+//! use klang_core::seat::seat;
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -37,12 +48,12 @@ pub mod pool;
 pub mod resample;
 pub mod reverb;
 pub mod rt;
-pub mod seat;
+mod seat;
 pub mod snapshots;
 pub mod source;
 pub mod spatial_stage;
 pub mod stats;
-pub mod store;
+mod store;
 pub mod stream;
 pub mod sync;
 mod valid;

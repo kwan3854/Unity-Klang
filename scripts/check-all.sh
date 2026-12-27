@@ -31,7 +31,9 @@ project=unity-test-project
 
 check_package() {
   "${PYTHON:-python3}" - "$package" "$project" <<'PY'
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -53,6 +55,41 @@ if manifest["dependencies"].get(package.name) != f"file:../../{package.as_posix(
     sys.exit("The test host must reference the local Klang package")
 if package.name not in manifest.get("testables", []):
     sys.exit("Klang is missing from the test host's testables")
+
+if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ.get("GITHUB_REF_NAME") != "v" + info["version"]:
+    sys.exit(f"Tag must match package version v{info['version']}")
+for source, name in [("LICENSE", "LICENSE.md"), ("Third-Party Notices.txt", "Third-Party Notices.txt")]:
+    target = package / name
+    if not target.is_file() or not target.stat().st_size or target.read_bytes() != Path(source).read_bytes():
+        sys.exit(f"Missing or stale legal file: {target}")
+
+desktop = {
+    "macOS": ("libaudioplugin_klang.dylib", "klang-bake"),
+    "Linux": ("libaudioplugin_klang.so", "klang-bake"),
+    "Windows": ("audioplugin_klang.dll", "klang-bake.exe"),
+}
+# The Git package includes the Mac pair. CI also checks the current runner's pair.
+# The release assembly requires all three, including tools Unity skips under Tools~.
+for platform, (library, tool) in desktop.items():
+    plugin = package / "Runtime/Plugins" / platform / library
+    baker = package / "Editor/Tools~" / platform / tool
+    if (platform == "macOS" or os.environ.get("KLANG_DESKTOP") in ("all", platform)
+            or plugin.parent.exists() or baker.parent.exists()):
+        for artifact in (plugin, baker):
+            if not artifact.is_file() or artifact.stat().st_size == 0:
+                sys.exit(f"Missing desktop artifact: {artifact}")
+        if platform != "Windows" and os.name != "nt" and not os.access(baker, os.X_OK):
+            sys.exit(f"Baker is not executable: {baker}")
+        print(f"Verified {platform} plugin and baker")
+
+audio = package / "Samples~/FoleyPlayground/Audio"
+assets = read_json(audio / "CORPUS_MANIFEST.json")["assets"]
+if len(assets) != 57 or {row["file"] for row in assets} != {p.name for p in audio.glob("*.wav")}:
+    sys.exit("Foley Playground must contain the 57 manifest WAVs")
+for row in assets:
+    wav = audio / row["file"]
+    if hashlib.sha256(wav.read_bytes()).hexdigest() != row["sha256"]:
+        sys.exit(f"Corpus hash mismatch: {wav}")
 
 # Unity ignores hidden and ~ folders. A macOS bundle is a single imported asset.
 guids = {}
@@ -105,10 +142,10 @@ results=$(mktemp)
 trap 'rm -f "$results"' EXIT
 (
   cd native
-  cargo clippy --workspace --all-targets -- -D warnings
-  cargo test --workspace
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo test --locked --workspace
   # Run single-threaded to avoid unrelated allocations contaminating allocator counts.
-  cargo test --workspace --release --color never "${KLANG_RT_TEST:-alloc}" -- \
+  cargo test --locked --workspace --release --color never "${KLANG_RT_TEST:-alloc}" -- \
     --test-threads=1 --format pretty | tee "$results"
 )
 # Rust also reports success when a filter selects nothing. Require an actual
@@ -121,7 +158,7 @@ if ! grep -Eq "^test .*($rt_name).* \.\.\. ok" "$results"; then
 fi
 
 if $full || $edit || $play; then
-  scripts/build-native.sh
+  scripts/build-native.sh --tools
 fi
 if $full; then
   check_package

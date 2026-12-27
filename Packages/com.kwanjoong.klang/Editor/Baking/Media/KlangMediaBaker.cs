@@ -140,7 +140,8 @@ namespace Klang.Editor.Baking
                 string result = Encode(wav, output, storage, kbps, index);
                 if (storage == KlangClipStorage.AdpcmInRam && request == KlangClipStorage.Auto)
                 {
-                    if (!double.TryParse(result, NumberStyles.Float, CultureInfo.InvariantCulture, out double snr)) throw new InvalidDataException("Missing ADPCM SNR");
+                    if (!double.TryParse(result, NumberStyles.Float, CultureInfo.InvariantCulture, out double snr) || !double.IsFinite(snr))
+                        throw new InvalidDataException("Invalid ADPCM SNR");
                     if (snr < 25)
                     {
                         storage = KlangClipStorage.PcmInRam;

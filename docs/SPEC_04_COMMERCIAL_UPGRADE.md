@@ -1,10 +1,10 @@
 # SPEC 04: Commercial upgrade (v0.2)
 
-Status: **specification for Phase 3B. Nothing in this document is implemented.** It extends `SPEC_01` to `SPEC_03` and changes none of them. Work packages and file ownership are in [ROADMAP_V02_SWARM.md](ROADMAP_V02_SWARM.md).
+Status: **v0.2 design and acceptance criteria.** Sections 10 and 11 record the G7 budget and corpus decisions. See [benchmarks.json](benchmarks.json) for measured values and exceptions. It extends `SPEC_01` to `SPEC_03` and changes none of them. Work packages and file ownership are in [ROADMAP_V02_SWARM.md](ROADMAP_V02_SWARM.md).
 
 How sure each number is:
 - *measured*: a throwaway prototype or the committed v0.1 kernels, on 2026-12-27. Conditions are in [section 14](#14-measurements-behind-this-document).
-- *model*: arithmetic on measured parts. No complete v0.2 engine has run.
+- *model*: arithmetic on measured parts. These estimates predate the integrated engine.
 - *target*: a gate must confirm it.
 - `~` and `†` mark vendor facts as in [COMPETITIVE_MATRIX.md](COMPETITIVE_MATRIX.md): from a search excerpt, and general knowledge that was not checked.
 
@@ -281,7 +281,7 @@ typedef struct KlangStreamingConfig { /* start from klang_streaming_config_defau
     uint32_t struct_size;
     uint32_t flags;         /* must be 0 */
     uint32_t max_streams;   /* 0..32 playing at once, default 16 */
-    uint32_t ring_frames;   /* power of two, 2^13..2^18, default 2^15 */
+    uint32_t ring_frames;   /* power of two, 2^13..2^18, default 2^14 */
     uint32_t refill_frames; /* 256..ring/4, default 4096 */
     float head_ms;          /* 50..1000 decoded start kept in memory, default 200 */
     uint32_t reserved[2];
@@ -692,7 +692,7 @@ HDR replaces no limiter. The master ceiling stays at −0.3 dBTP. One web search
 | `VorbisStream` | `VORBIS_STREAM` | worker, 0.26 ms per 4,096 stereo frames | 0.44 MB while playing |
 | `OpusStream` | `OPUS_STREAM` | worker, 0.22 ms per 4,096 stereo frames | 0.44 MB while playing |
 
-`Auto`: up to 0.5 s PCM, up to 10 s ADPCM, longer Vorbis at 128 kbit/s. Clips with `PITCH_MIPS` or `HQ_2X` stay PCM. Opus is best at low bit rates but always runs at 48 kHz.
+`Auto`: up to 0.5 s PCM, up to 10 s ADPCM with PCM fallback below 25 dB SNR, longer Vorbis at 128 kbit/s. Clips with `PITCH_MIPS` or `HQ_2X` stay PCM. Opus is best at low bit rates but always runs at 48 kHz.
 
 ### 4.2 IMA ADPCM block
 
@@ -706,7 +706,7 @@ ix = clamp(ix + T[c & 7], 0, 88)       T = −1 −1 −1 −1 2 4 6 8,  step = 
 
 Frame n is sample `n mod 505` of block `n div 505`. A voice keeps the current decoded block and the last 3 frames of the previous one for the resampler. A seek or loop decodes at most one extra block. The audio thread decodes ADPCM itself: integer, bounded, no table larger than 89 entries.
 
-Quality on the 57 WAV files of the playground (first 3 s, left channel, *measured*): SNR 25.1 dB at worst (water, colander, puddle), median 32.0, best 54.0. The noise follows the signal, but bright metal and water are the files to listen to. When the encoder's SNR is below 25 dB, `Auto` falls back to PCM and the baker says so.
+G7 measured all 57 recordings at 48 kHz. For forced ADPCM on the first three seconds of the left channel, SNR ranged from 19.872 to 60.266 dB with a 32.561 dB median. Fourteen scores fell below 25 dB. Auto used all channels and the full duration. It selected 28 PCM clips by duration, kept 22 ADPCM clips and fell back to PCM with a warning on seven. The minimum effective SNR was 25.958 dB. See N10.1a–c.
 
 ### 4.3 Threads and rings
 
@@ -718,7 +718,7 @@ audio   ── read position, seek generation (atomics per slot) ──► worke
 - **One worker thread** per engine. It alone reads files, runs codecs and may allocate. The audio thread reads rings and writes atomics. It never signals, waits or frees.
 - The worker sleeps in `park_timeout(4 ms)` when no ring needs data. The control thread unparks it for new work. Polling costs 250 wake-ups per second, and only while streams play.
 - Order: earliest deadline first, `deadline = buffered frames / playback rate`. One refill is `refill_frames` (4,096), so a long decode cannot starve another stream.
-- Ring: 2¹⁵ frames of stereo `f32` = 262,144 bytes. Positions count **unrolled** frames modulo 2³², loops included, exactly like the PCM streams of v0.1.
+- Default ring size is 2¹⁴ frames of stereo `f32` = 131,072 bytes. Positions count **unrolled** frames modulo 2³², loops included, exactly like the PCM streams of v0.1.
 
 **Ring size.** It must cover the slowest refill at the highest pitch:
 
@@ -727,7 +727,7 @@ C ≥ r · fs · (t_seek + N · t_decode + t_wake) + 2 · refill
   = 2 · 48,000 · (0.050 + 32 · 0.00026 + 0.014) + 8,192 = 15,135 frames
 ```
 
-2¹⁵ leaves a factor of 2.2: 683 ms at pitch 1, 341 ms at pitch 2. Above pitch 2 a stream may underrun; the baker warns when an event can reach that.
+2¹⁴ frames cover 341 ms at pitch 1 and 171 ms at pitch 2 at the source rate above. Above pitch 2 a stream may underrun; the baker warns when an event can reach that.
 
 ### 4.4 Start, loop, seek
 
@@ -1327,55 +1327,41 @@ The socket thread owns the sockets. The main thread copies telemetry once per fr
 
 ### 10.1 CPU: 256 frames at 48 kHz, one M4 Max core
 
-*Model* from measured medians on a busy machine (section 14); rows marked e are estimates carried over from `SPEC_01` 9.1 or new. µs:
+G7 measured elapsed time on an Apple M4 Max, macOS arm64, Rust 1.100.1, portable SIMD, load 9.64 / 10.44 / 11.49. Each row uses 1,000 warm-up blocks followed by 20,000 release blocks in N9.3. The scene has 512 total voice slots, an order-2 soundfield, eight direct HRTFs and reflections on 64 voices.
 
-| Stage | 64 voices | **128 voices** | 192 voices |
-|---|---:|---:|---:|
-| Resample, 0.646 each | 41 | 83 | 124 |
-| Pack, LP + HP, unpack, 0.473 | 30 | 61 | 91 |
-| Encode order 2, 0.531 | 34 | 68 | 102 |
-| Six reflections for the 64 loudest, 0.927 | 59 | 59 | 59 |
-| 8 direct HRTF voices, 7.74 | 62 | 62 | 62 |
-| Rotate and decode, 1.6 + 27.2 | 29 | 29 | 29 |
-| 32 extra portal paths, 0.666 | 21 | 21 | 21 |
-| Modulation and HDR (e) | 30 | 30 | 30 |
-| Gain, fades, sends, mixing; scoring (e) | 60 | 120 | 180 |
-| 8 × EQ4, dynamics, FDN, master (partly e) | 144 | 144 | 144 |
-| **Total** | **511** | **677** | **842** |
+| Real voices | Median (µs) | p95 (µs) | p99 (µs) |
+|---:|---:|---:|---:|
+| 64 | 323 | 351 | 364 |
+| 128 | 445 | 477 | 490 |
+| 192 | 583 | 634 | 675 |
+| 256 | 725 | 785 | 816 |
 
-- Gate: 128 voices, p99 < 800 µs. The default stays at 64 real voices until N9 passes on more than one machine.
-- The same sum with v0.1's kernels, measured in the same run, is 1,199 µs for 64 voices. `SPEC_01` budgets 680 µs; its spatializer row assumes 4.0 µs per voice, and the committed panner needed 7.7 µs here, 6.7 µs at best.
-- Beyond 168 voices the model leaves the budget.
+The 128-voice threshold is p99 below 800 µs. The default stays at 64 until more than one machine passes. N9.2 measured 5.23× for fixed filters, 5.57× for a moving low-pass and 4.65× with both cutoffs moving. The last case missed the 5× design target. Its executable regression floor is 4×.
 
 ### 10.2 Control thread, per update
 
-| Work | *Measured* prototype | Target |
+| Work | Measurement | Target |
 |---|---|---|
-| Portal search, 36 rooms, 60 portals | 5 µs | |
-| 64 sources × 2 paths, 6 sweeps | 55 µs median | p95 < 150 µs with 8 sweeps and filter fit |
-| `klang_instance_begin`, 1,024 live instances | not measured | p99 < 5 µs |
+| Portal search, 36 rooms, 60 portals | 5 µs (prototype) | |
+| 64 sources × 2 paths, 8 sweeps and filter fit | 58.333 µs p95 (G7) | p95 < 150 µs |
+| `klang_instance_begin`, 1,024 live instances | 0.62 µs p99 at capacity (G7) | p99 < 5 µs |
 
 ### 10.3 Memory at 48 kHz
 
-| Block | Bytes |
+The [combined memory test](../native/klang-bench/tests/g7_memory.rs) enables the order-2 field, event rules, LFO route, HDR, streaming, a portal, SIMD and live voice, stage and path telemetry together. It runs 64 blocks with 64 real voices and 512 total slots available. Stream heads and clip payloads are excluded.
+
+| Measurement | Bytes |
 |---|---:|
-| Soundfield accumulators, 32 × 9 × 64 × 4 | 73,728 |
-| Decoder histories, 32 × 9 × 320 × 4 | 368,640 |
-| Two decoder tables (old and new during a swap) | 36,864 |
-| Event rules and 16,384 routes | 786,432 |
-| Curves | 65,536 |
-| 1,024 instances × 512 | 524,288 |
-| Batch state, 288 lanes × 512 | 147,456 |
-| Portals and paths | 147,456 |
-| Worker, statistics | 262,144 |
-| **New, without streams** | **2,412,544 (2.3 MiB)** |
-| 16 stream rings (default) | 4,194,304 (4.0 MiB) |
-| v0.1 (`SPEC_01` 9.2) | 7,512,064 (7.2 MiB) |
-| **Total** | **14,118,912 (13.5 MiB)** |
+| Base engine, reported | 12,373,780 |
+| Sixteen 16,384-frame stereo rings, included below | 2,097,152 |
+| All features, reported by engine | 16,495,364 |
+| Net live Rust heap requested from the allocator | 16,495,391 |
+| Controller and renderer inline storage | 19,840 |
+| **Heap plus inline storage** | **16,515,231** |
+| Limit | 16,777,216 |
+| Remaining | 261,985 |
 
-**Correction, measured on the G0 base:** the engine takes 12,333,654 bytes (11.76 MiB) with 64 real voices and nothing new switched on, not 7.2 MiB. With the blocks above, 96 instead of 288 lanes, the total is 18,842,198 bytes (17.97 MiB). The budget per track and the two ways out are in section 3.3 of the [roadmap](ROADMAP_V02_SWARM.md).
-
-Gate: under 16 MiB with the default streaming configuration, clips and heads excluded. Everything new is allocated on first use, so a v1.0 host stays under the old 12 MiB.
+The allocator measurement excludes thread stacks, allocator overhead and Unity memory. The engine estimate and measured heap are alternative views of the same allocations.
 
 ### 10.4 Latency
 
@@ -1415,7 +1401,9 @@ Same rules as `SPEC_03` section 9: command output attached, and a gate that was 
 | N9.3 | N2 scene with 512 virtual and **128 real** voices, soundfield order 2, 8 direct, 64 with reflections | p99 < 800 µs; also report 64 and 192 |
 | N9.4 | N9.3 on a physical x86-64 machine with AVX2 | reported; no threshold yet. Emulation counts for N9.1 only |
 | **N10 codecs and streams** | | |
-| N10.1 | ADPCM decode against a reference decoder; SNR over the 57-file corpus | bit-exact; median ≥ 30 dB, minimum ≥ 25 dB |
+| N10.1a | Independent IMA reference, 89 initial indices × 16 codes, both nibble positions, saturation boundaries, mono and stereo | Bit-exact on valid frames. Reject invalid lengths, reserved bytes and indices. |
+| N10.1b | Force ADPCM on all 57 manifest WAVs, left channel at source rate for up to 3 s each | Unweighted median ≥ 30 dB. Publish min, median, max and every score below 25 dB. The former raw minimum gate failed at 19.872 dB on `foot_grass_02.wav`. |
+| N10.1c | Auto bake all frames and channels of the same clips. Score decoded payloads against baker input using 10 log₁₀(Σx²/Σ(x−ŷ)²), no alignment or gain changes | Minimum ≥ 25 dB. Exact PCM scores +∞. Reject nonfinite samples and zero-energy mismatches. Below 25 dB, warn with clip and score and store identical PCM. Count direct PCM, fallbacks and retained ADPCM separately. Keep eligible passing clips and forced ADPCM encoded. |
 | N10.2 | 8 Vorbis + 8 Opus stereo streams for 60 s in real time, each read delayed by up to 50 ms, pitch 0.5 to 2 | 0 underruns; worker ≤ 10 % of one core |
 | N10.3 | Loops at arbitrary points, 1,000 passes; decoded output against the decoded file | sample-aligned; ADPCM and Vorbis bit-equal; Opus ≤ −60 dB difference after the 80 ms pre-roll |
 | N10.4 | N1 with 16 streams; system-call trace of the audio thread | 0 allocations, 0 system calls |

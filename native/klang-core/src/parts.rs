@@ -110,7 +110,7 @@ pub struct Parts {
 
 impl Parts {
     /// Swaps in a block that the control thread has built.
-    pub fn install(&mut self, place: Place, cell: u8) {
+    pub(crate) fn install(&mut self, place: Place, cell: u8) {
         match place {
             Place::Field => self.field.install(cell),
             Place::Modulation => self.modulation.install(cell),
@@ -234,12 +234,15 @@ impl Features {
 }
 
 /// Both halves of every feature, all off.
-pub fn parts(kernels: Kernels) -> (Features, Parts) {
-    let (field_supply, field) = seat();
-    let (modulation_supply, modulation) = seat();
-    let (media_supply, media) = seat();
-    let (paths_supply, paths) = seat();
-    let (live_supply, live) = seat();
+pub(crate) fn parts(
+    kernels: Kernels,
+    clock: &std::sync::Arc<core::sync::atomic::AtomicU64>,
+) -> (Features, Parts) {
+    let (field_supply, field) = seat(clock);
+    let (modulation_supply, modulation) = seat(clock);
+    let (media_supply, media) = seat(clock);
+    let (paths_supply, paths) = seat(clock);
+    let (live_supply, live) = seat(clock);
     (
         Features {
             field: field::Soundfield::new(field_supply),
@@ -318,13 +321,14 @@ pub struct Desk<'a> {
     pub room: Option<&'a KlangAcousticState>,
     pub curves: &'a Curves,
     pub graph: &'a Graph,
-    pub clips: &'a mut ControlShelf<ClipData>,
+    pub(crate) clips: &'a mut ControlShelf<ClipData>,
     /// Events for the application.
-    pub inbox: &'a mut Inbox,
+    pub(crate) inbox: &'a mut Inbox,
     pub stats: &'a mut ControlStats,
     pub(crate) published: &'a Published,
     pub(crate) issued: &'a [Issued],
     pub(crate) board: &'a [Status],
+    pub(crate) clock: &'a core::sync::atomic::AtomicU64,
     pub(crate) commands: &'a mut Producer<Command, COMMANDS>,
     pub(crate) rejected: &'a mut u64,
 }
@@ -344,18 +348,23 @@ impl Desk<'_> {
     }
 
     /// Sends messages to audio halves. All of them take effect at one block boundary, or none does.
-    pub fn post(&mut self, messages: impl IntoIterator<Item = Extra>) -> Outcome {
+    pub(crate) fn post(&mut self, messages: impl IntoIterator<Item = Extra>) -> Outcome {
         self.send(messages.into_iter().map(Command::Extra), RESERVE)
     }
 
     /// Sends a block to its seat, and after it the messages that need it there.
-    pub fn install<T: Part>(
+    pub(crate) fn install<T: Part>(
         &mut self,
         supply: &mut Supply<T>,
         place: Place,
         block: Box<T>,
         messages: impl IntoIterator<Item = Extra>,
     ) -> Outcome {
+        // A feature can be passed a different controller's Desk through Controller::feature.
+        // Never publish a cell index to a renderer other than its owner.
+        if !supply.belongs_to(self.clock) {
+            return Err(KlangStatus::InvalidState);
+        }
         supply.collect();
         let full = |_| KlangStatus::CommandRingFull;
         let cell = supply.put(block).map_err(full)?;
@@ -425,9 +434,6 @@ impl Desk<'_> {
         }
     }
 }
-
-/// The refusal of a function whose track has not landed yet.
-pub(crate) const MISSING: KlangStatus = KlangStatus::NotImplemented;
 
 /// A documented range that a value missed.
 pub(crate) fn check(valid: bool) -> Outcome {

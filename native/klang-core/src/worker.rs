@@ -764,6 +764,7 @@ impl Streaming {
         {
             return Err(KlangStatus::InvalidState);
         }
+        desk.inbox.reserve_clip()?;
         let input = match bytes {
             Bytes::Memory(data) => Input::Owned(data.into()),
             Bytes::Provider(p) if stream => Input::Provider(p.clone()),
@@ -836,6 +837,7 @@ impl Streaming {
             return Err(status);
         }
         desk.commands.commit();
+        desk.inbox.admitted();
         Ok(id)
     }
     pub(crate) fn hold(&mut self, clip: Box<ClipData>) -> Option<Box<ClipData>> {
@@ -903,8 +905,8 @@ impl Streaming {
             } else {
                 0
             };
-            if status != 0 && a.notified.swap(status, Relaxed) != status {
-                desk.inbox.event(KlangEvent {
+            if status != 0 && a.notified.load(Relaxed) != status {
+                desk.inbox.lifecycle(KlangEvent {
                     kind: KLANG_EVENT_CLIP_READY,
                     sample_time: desk.now,
                     user_data: a.desc.user_data,
@@ -915,6 +917,7 @@ impl Streaming {
                     },
                     ..Default::default()
                 });
+                a.notified.store(status, Relaxed);
             }
         }
         if failed {

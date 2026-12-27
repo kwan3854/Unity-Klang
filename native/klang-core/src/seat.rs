@@ -7,7 +7,7 @@
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak, atomic::AtomicU64};
 
 /// Changes that may be on their way at once.
 const CELLS: usize = 4;
@@ -39,6 +39,8 @@ unsafe impl<T: Send> Sync for Cell<T> {}
 
 /// Control end.
 pub struct Supply<T> {
+    // Keep the identity alive even if a client moves a feature out of its controller.
+    owner: Weak<AtomicU64>,
     cells: Cells<T>,
 }
 
@@ -65,13 +67,14 @@ impl<T> core::fmt::Debug for Seat<T> {
 }
 
 /// An empty seat and its supply.
-pub fn seat<T: Part>() -> (Supply<T>, Seat<T>) {
+pub(crate) fn seat<T: Part>(clock: &Arc<AtomicU64>) -> (Supply<T>, Seat<T>) {
     let cells = Arc::new(core::array::from_fn(|_| Cell {
         lent: AtomicBool::new(false),
         block: UnsafeCell::new(None),
     }));
     (
         Supply {
+            owner: Arc::downgrade(clock),
             cells: Arc::clone(&cells),
         },
         Seat {
@@ -83,6 +86,10 @@ pub fn seat<T: Part>() -> (Supply<T>, Seat<T>) {
 }
 
 impl<T: Part> Supply<T> {
+    pub(crate) fn belongs_to(&self, clock: &AtomicU64) -> bool {
+        core::ptr::eq(self.owner.as_ptr(), clock)
+    }
+
     /// Puts `block` into a cell and returns its number, or gives it back if every cell is on its
     /// way. The caller sends the number to [`Seat::install`], or calls [`Self::cancel`].
     pub fn put(&mut self, block: Box<T>) -> Result<u8, Box<T>> {
@@ -99,7 +106,7 @@ impl<T: Part> Supply<T> {
     }
 
     /// Takes back a block whose number was never sent.
-    pub fn cancel(&mut self, index: u8) -> Option<Box<T>> {
+    pub(crate) fn cancel(&mut self, index: u8) -> Option<Box<T>> {
         let cell = self.cells.get(usize::from(index))?;
         cell.lent.store(false, Ordering::Relaxed);
         // SAFETY: the audio thread never heard of the cell.
@@ -129,7 +136,7 @@ impl<T: Part> Seat<T> {
     }
 
     /// Swaps in the block of a cell that [`Supply::put`] has filled. Frees nothing.
-    pub fn install(&mut self, index: u8) {
+    pub(crate) fn install(&mut self, index: u8) {
         let Some(cell) = self.cells.get(usize::from(index)) else {
             return;
         };
@@ -231,7 +238,7 @@ mod tests {
     fn blocks_change_hands_and_are_freed_by_the_control_side() {
         let alive = Arc::new(AtomicUsize::new(0));
         let count = || alive.load(Ordering::Relaxed);
-        let (mut supply, mut seat) = seat::<Block>();
+        let (mut supply, mut seat) = seat::<Block>(&Arc::new(AtomicU64::new(0)));
         assert!(seat.get().is_none());
 
         let first = supply.put(Block::new(1, 0, &alive)).unwrap_or(9);
