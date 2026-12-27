@@ -114,3 +114,55 @@ fn vorbis_reads_what_the_c_encoder_wrote() {
     let likeness = likeness(&sent, &heard, 1);
     assert!(likeness > 0.99, "{likeness}");
 }
+
+#[cfg(feature = "codec-vorbis")]
+#[test]
+fn vorbis_seeks_match_sequential_pcm_across_window_changes() {
+    use klang_codec::Decoder;
+    use ogg::PacketReader;
+    use std::io::Cursor;
+    use std::num::{NonZeroU8, NonZeroU32};
+    use vorbis_rs::VorbisEncoderBuilder;
+
+    // Transients force short windows. Small pages put the long -> short
+    // transition right across a seek anchor, even in this tiny fixture.
+    let mut signal = tone(144_000);
+    for (i, sample) in signal.iter_mut().enumerate() {
+        *sample *= if i % 6001 < 3000 { 0.01 } else { 1.0 };
+    }
+    let mut encoder = VorbisEncoderBuilder::new_with_serial(
+        NonZeroU32::new(RATE).unwrap(),
+        NonZeroU8::MIN,
+        Vec::new(),
+        17,
+    )
+    .minimum_page_data_size(Some(1))
+    .build()
+    .unwrap();
+    encoder.encode_audio_block([&signal]).unwrap();
+    let bytes = encoder.finish().unwrap();
+    let mut decoder = Decoder::open(Cursor::new(&bytes)).unwrap();
+    let mut pcm = vec![0.; signal.len()];
+    assert_eq!(decoder.read(&mut pcm).unwrap(), pcm.len());
+    let mut pages = PacketReader::new(Cursor::new(&bytes));
+    let mut positions = vec![0, 1, 8192, pcm.len() - 1, pcm.len()];
+    while let Some(p) = pages.read_packet().unwrap() {
+        let frame = p.absgp_page() as usize + 3840;
+        if p.last_in_page() && frame < pcm.len() {
+            positions.push(frame);
+        }
+    }
+    assert!(positions.len() > 20);
+    // Backwards so every comparison enters via the page index.
+    positions.sort_unstable();
+    for &position in positions.iter().rev() {
+        decoder.seek(position as u64).unwrap();
+        let mut buffer = [0.; 512];
+        let count = decoder.read(&mut buffer).unwrap();
+        assert_eq!(count, buffer.len().min(pcm.len() - position));
+        assert!(
+            buffer[..count] == pcm[position..position + count],
+            "seek {position}"
+        );
+    }
+}

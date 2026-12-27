@@ -318,7 +318,7 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
             seed.rotate_left(16),
             links,
         ),
-        player: Player::new(config.sample_rate),
+        player: Player::with_tracks(config.sample_rate, config.max_music_tracks as usize),
         master: Master::new(&params, sample_rate),
         params,
         snapshot_ids: [0; SNAPSHOTS],

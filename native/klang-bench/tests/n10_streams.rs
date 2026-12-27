@@ -14,7 +14,7 @@ use std::{
     io::{self, Cursor, Read, Seek, SeekFrom},
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -254,6 +254,182 @@ fn render(c: &mut Controller, r: &mut Renderer, quantum: &mut [f32]) {
     assert_eq!(heap_operations(), before);
     c.update();
 }
+
+fn music_track(id: u64, count: u32) -> KlangMusicTrackDesc {
+    KlangMusicTrackDesc {
+        struct_size: size_of::<KlangMusicTrackDesc>() as u32,
+        stem_count: count,
+        stems: [id; 8],
+        stem_gain: [1.; 8],
+        bus: KLANG_BUS_MUSIC,
+        bpm: 120.,
+        beats_per_bar: 2,
+        beat_unit: 4,
+        subdivisions: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn insufficient_music_rings_release_the_reservation_without_a_false_start() {
+    let (mut c, mut r) = setup(1);
+    let bytes = audio(RATE).encode(Format::Vorbis, 128, 16).unwrap();
+    let clip = c
+        .feature(|f, d| {
+            f.media.create(
+                &desc(KLANG_STORAGE_VORBIS_STREAM, RATE, 1),
+                Bytes::Memory(&bytes),
+                d,
+            )
+        })
+        .unwrap();
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 1);
+    let pair = c.create_track(&music_track(clip, 2), &[]).unwrap();
+    let single = c.create_track(&music_track(clip, 1), &[]).unwrap();
+    let start = |track| KlangMusicTransition {
+        track,
+        ..Default::default()
+    };
+    c.transition(&start(pair)).unwrap();
+    let mut block = [0.; 512];
+    for _ in 0..200 {
+        render(&mut c, &mut r, &mut block);
+        assert_eq!(c.music_position().running, 0);
+        assert!(block.iter().all(|&s| s == 0.));
+    }
+    assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.active), 0);
+    c.transition(&start(single)).unwrap();
+    render(&mut c, &mut r, &mut block);
+    assert_eq!(c.music_position().track, single);
+    assert!(block.iter().any(|s| s.abs() > 0.01));
+    let mut events = [KlangEvent::default(); 32];
+    let count = c.poll_events(&mut events);
+    assert_eq!(
+        events[..count]
+            .iter()
+            .filter(|e| e.kind == KLANG_EVENT_MUSIC_TRANSITION)
+            .map(|e| e.track)
+            .collect::<Vec<_>>(),
+        [single]
+    );
+}
+
+#[test]
+fn late_music_readers_keep_the_old_grid_then_enter_at_the_next_beat() {
+    // Allow head loading but hold subsequent opens on the worker until the
+    // first exit has passed. No sleeps or I/O in the render call.
+    #[derive(Debug)]
+    struct Gate {
+        bytes: Arc<[u8]>,
+        closed: AtomicBool,
+    }
+    impl Provider for Gate {
+        fn open(&self) -> io::Result<Box<dyn Reader>> {
+            let start = Instant::now();
+            while self.closed.load(Ordering::Acquire) {
+                if start.elapsed().as_secs() >= 5 {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            Ok(Box::new(Cursor::new(self.bytes.clone())))
+        }
+    }
+    let n = 2 * RATE;
+    let bytes = audio(n).encode(Format::Vorbis, 128, 17).unwrap();
+    let mut reference = vec![0.; n * 2];
+    let mut decoder = Decoder::open(Cursor::new(&bytes)).unwrap();
+    assert_eq!(decoder.read(&mut reference).unwrap(), n);
+    let gate = Arc::new(Gate {
+        bytes: bytes.into(),
+        closed: AtomicBool::new(false),
+    });
+    let provider: Arc<dyn Provider> = gate.clone();
+    let (mut c, mut r) = setup(2);
+    let latency = c.info().latency_frames as usize;
+    let stream = c
+        .feature(|f, d| {
+            f.media.create(
+                &desc(KLANG_STORAGE_VORBIS_STREAM, n, 1),
+                Bytes::Provider(&provider),
+                d,
+            )
+        })
+        .unwrap();
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 1);
+    gate.closed.store(true, Ordering::Release);
+    let flat = adpcm::encode(&vec![8192; n * 2], 2).unwrap();
+    let old = c
+        .feature(|f, d| {
+            f.media.create(
+                &desc(KLANG_STORAGE_ADPCM_RAM, n, 2),
+                Bytes::Memory(&flat),
+                d,
+            )
+        })
+        .unwrap();
+    let a = c.create_track(&music_track(old, 1), &[]).unwrap();
+    let b = c.create_track(&music_track(stream, 2), &[]).unwrap();
+    c.transition(&KlangMusicTransition {
+        track: a,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut pcm = vec![0.; 2 * 59_392];
+    render(&mut c, &mut r, &mut pcm[..512]);
+    c.transition(&KlangMusicTransition {
+        track: b,
+        sync_position: 1,
+        quantize: KLANG_QUANTIZE_NEXT_BEAT,
+        fade_in_ms: 85.,
+        fade_out_ms: 85.,
+        ..Default::default()
+    })
+    .unwrap();
+    c.set_stem_gain(b, 0, 0.5, 0., KLANG_QUANTIZE_IMMEDIATE)
+        .unwrap();
+    c.set_stem_gain(b, 1, 0., 0., KLANG_QUANTIZE_IMMEDIATE)
+        .unwrap();
+    for block in pcm[512..2 * 24_576].chunks_mut(512) {
+        render(&mut c, &mut r, block);
+    }
+    gate.closed.store(false, Ordering::Release);
+    assert_eq!(c.music_position().track, a);
+    for block in pcm[2 * 24_576..2 * 54_016].chunks_mut(512) {
+        render(&mut c, &mut r, block);
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Raising a muted fader outside the head cache must not drop the deck.
+    c.set_stem_gain(b, 1, 0.25, 0., KLANG_QUANTIZE_IMMEDIATE)
+        .unwrap();
+    for block in pcm[2 * 54_016..].chunks_mut(512) {
+        render(&mut c, &mut r, block);
+    }
+    let mut events = [KlangEvent::default(); 64];
+    let count = c.poll_events(&mut events);
+    let times: Vec<_> = events[..count]
+        .iter()
+        .filter(|e| e.kind == KLANG_EVENT_MUSIC_TRANSITION)
+        .map(|e| (e.track, e.sample_time))
+        .collect();
+    assert_eq!(times, [(a, 0), (b, RATE as u64)]);
+    let heard = &pcm[2 * latency..];
+    assert!(heard[..2 * RATE].iter().all(|&v| v == 0.25));
+    for i in RATE..59_000 {
+        let x = ((i - RATE + 1) as f32 / 4080.).min(1.) * std::f32::consts::FRAC_PI_2;
+        let gain = 0.5 + 0.25 * ((i + 1).saturating_sub(54_016) as f32 / 64.).min(1.);
+        for k in [2 * i, 2 * i + 1] {
+            let expected = 0.25 * x.cos() + gain * x.sin() * reference[k];
+            assert!(
+                (heard[k] - expected).abs() < 5e-6,
+                "at {i}: {} vs {expected}",
+                heard[k]
+            );
+        }
+    }
+    assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.underruns), 0);
+}
+
 #[test]
 fn n10_3_loops() {
     let frames = 48000;
