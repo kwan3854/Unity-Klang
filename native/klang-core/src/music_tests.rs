@@ -157,6 +157,58 @@ fn stems_stay_aligned_to_the_bit() {
 }
 
 #[test]
+fn a_dormant_segments_faders_survive_entry_and_reentry_but_not_slot_reuse() {
+    let mut rig = Rig::with(|cfg| cfg.max_music_tracks = 2);
+    let clip = rig.clip(&[0.25; 16_384]);
+    let mut track = desc(&[clip]);
+    track.stem_gain[0] = 0.;
+    let home = rig.control.create_track(&track, &[]).unwrap();
+    let other = rig.control.create_track(&track, &[]).unwrap();
+    rig.control.transition(&change(home)).unwrap();
+    // One update for both native tracks, as sent by the managed stem cache.
+    for id in [home, other] {
+        rig.control
+            .set_stem_gain(id, 0, 0.5, 120., KLANG_QUANTIZE_IMMEDIATE)
+            .unwrap();
+    }
+    rig.render(512);
+    same(rig.heard(0, 256), &[0.125; 256]);
+    for id in [other, home] {
+        let from = rig.left.len();
+        rig.control.transition(&change(id)).unwrap();
+        rig.render(512);
+        same(rig.heard(from + 64, 256), &[0.125; 256]);
+    }
+    rig.control.destroy_track(other).unwrap();
+    rig.render(1024);
+    let fresh = rig.control.create_track(&track, &[]).unwrap();
+    assert_ne!(fresh, other);
+    rig.control.transition(&change(fresh)).unwrap();
+    rig.render(512);
+    assert!(silent(&rig.left[rig.left.len() - 128..]));
+}
+
+#[test]
+fn a_future_dormant_gain_does_not_replace_the_current_target_early() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&vec![0.25; BAR]);
+    let home = rig.control.create_track(&desc(&[clip]), &[]).unwrap();
+    let other = rig.control.create_track(&desc(&[clip]), &[]).unwrap();
+    rig.control.transition(&change(home)).unwrap();
+    rig.render(512);
+    rig.control
+        .set_stem_gain(other, 0, 0.5, 0., KLANG_QUANTIZE_IMMEDIATE)
+        .unwrap();
+    rig.control
+        .set_stem_gain(other, 0, 0., 0., KLANG_QUANTIZE_NEXT_BEAT)
+        .unwrap();
+    rig.control.transition(&change(other)).unwrap();
+    rig.render(BEAT + 512);
+    same(rig.heard(1024, BEAT - 1024), &vec![0.125; BEAT - 1024]);
+    assert!(silent(rig.heard(BEAT + 64, 128)));
+}
+
+#[test]
 fn transitions_wait_for_the_bar_and_can_keep_the_position() {
     for sync in [0, 1] {
         let mut rig = Rig::new();

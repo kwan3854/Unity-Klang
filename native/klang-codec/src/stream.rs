@@ -236,7 +236,9 @@ impl<R: Read + Seek> Decoder<R> {
         decoder.discard(skip)?;
         Ok(decoder)
     }
-    fn decode(&mut self) -> Result<bool> {
+    /// On the first packet after a Vorbis page seek, `anchor` is the last
+    /// packet of the page that established overlap and the granule position.
+    fn decode(&mut self, _anchor: Option<&Packet>) -> Result<Packet> {
         let p = self.pages.packet()?;
         if p.data.is_empty() {
             return Err(Error::Invalid);
@@ -249,6 +251,25 @@ impl<R: Read + Seek> Decoder<R> {
                     lewton::audio::read_audio_packet_generic(info, setup, &p.data, window)
                         .map_err(|_| Error::Invalid)?;
                 self.packet = decoded.samples;
+                if let Some(last) = _anchor {
+                    // Granules count to the block centre. Lewton emits to the start
+                    // of the right overlap, further along only for long -> short.
+                    // A long block emits at least (long + short) / 4 frames. Ask
+                    // for the nominal count of the already validated last packet
+                    // since a one-packet priming page actually emitted zero.
+                    let short = 1usize << info.blocksize_0;
+                    let long = 1usize << info.blocksize_1;
+                    if self.packet.len() / self.channels == short / 2
+                        && lewton::audio::get_decoded_sample_count(info, setup, &last.data)
+                            .map_err(|_| Error::Invalid)?
+                            > short / 2
+                    {
+                        self.position = self
+                            .position
+                            .checked_add(((long - short) / 4) as u64)
+                            .ok_or(Error::Invalid)?;
+                    }
+                }
             }
             #[cfg(feature = "codec-opus")]
             Codec::Opus(opus) => {
@@ -291,11 +312,11 @@ impl<R: Read + Seek> Decoder<R> {
             }
         }
         self.next = 0;
-        Ok(p.last_in_page())
+        Ok(p)
     }
     fn available(&mut self) -> Result<usize> {
         while self.next == self.packet.len() && !self.eos {
-            if let Err(e) = self.decode() {
+            if let Err(e) = self.decode(None) {
                 self.next = 0;
                 self.packet.clear();
                 self.eos = true;
@@ -374,14 +395,15 @@ impl<R: Read + Seek> Decoder<R> {
                     // Establish overlap with a complete preceding page. Its last granule
                     // anchors the output even when the first window had no predecessor.
                     let boundary = self.pages.index[i - 1];
-                    loop {
-                        let end = self.decode()?;
+                    let last = loop {
+                        let packet = self.decode(None)?;
                         self.packet.clear();
-                        if end && self.pages.offset >= boundary.1 {
-                            break;
+                        if packet.last_in_page() && self.pages.offset >= boundary.1 {
+                            break packet;
                         }
-                    }
+                    };
                     self.position = boundary.0;
+                    self.decode(Some(&last))?;
                 }
             }
         }

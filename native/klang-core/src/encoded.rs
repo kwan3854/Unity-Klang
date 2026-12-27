@@ -255,6 +255,15 @@ struct Slot {
     resting: bool,
     event: Option<KlangEvent>,
 }
+impl Slot {
+    fn matches(&self, reader: Reader, key: u64, frame: u32, region: Loop) -> bool {
+        self.owner == Some(reader)
+            && self.key == key
+            && self.expected == frame
+            && self.region == (region.start, region.end)
+            && self.passes == region.passes
+    }
+}
 #[derive(Debug)]
 pub struct Media {
     rings: Arc<[Ring]>,
@@ -301,6 +310,60 @@ impl Media {
     }
     pub fn ring_stats(&self) -> RingStats {
         self.stats
+    }
+    fn slot_index(&self, reader: Reader) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|s| s.owner == Some(reader))
+            .or_else(|| self.slots.iter().position(|s| s.owner.is_none()))
+    }
+
+    /// Reserve the incoming deck's real reader. Leave it stationary until
+    /// feed_region takes over, including when waiting across multiple quanta.
+    pub(crate) fn prepare_stem(
+        &mut self,
+        reader: Reader,
+        encoded: &Encoded,
+        frame: u32,
+        passes: u32,
+        bounds: (u32, u32),
+    ) -> bool {
+        let asset = &encoded.asset;
+        let Some(heads) = asset.heads() else {
+            return false;
+        };
+        let Some(i) = self.slot_index(reader) else {
+            return false;
+        };
+        let (Some(slot), Some(ring)) = (self.slots.get_mut(i), self.rings.get(i)) else {
+            return false;
+        };
+        let rate = asset.desc.sample_rate;
+        let region = Loop {
+            start: bounds.0,
+            end: bounds.1,
+            passes,
+            wrapped: false,
+        };
+        if !slot.matches(reader, asset.key, frame, region) || slot.played != 0 || slot.delay != 0 {
+            *slot = Slot {
+                owner: Some(reader),
+                key: asset.key,
+                generation: ring.activate(asset.key, frame, passes, bounds),
+                expected: frame,
+                region: bounds,
+                passes,
+                gain: 1.,
+                ..Default::default()
+            };
+            ring.speed.store(rate, Relaxed);
+        }
+        slot.seen = true;
+        let head = heads.start.len() / (asset.desc.channels as usize).max(1);
+        let cached = (head as u32).saturating_sub(frame);
+        let buffered = ring.available(slot.generation, 0).max(cached);
+        buffered >= (rate / 20).min(ring.samples.len() as u32 / 2)
+            || (passes == 0 && u64::from(frame) + u64::from(buffered) >= asset.desc.frame_count)
     }
     pub fn feed<'a>(
         &'a mut self,
@@ -354,23 +417,14 @@ impl Media {
             asset.waiting.store(true, Release);
             return None;
         };
-        let i = self
-            .slots
-            .iter()
-            .position(|slot| slot.owner == Some(reader))
-            .or_else(|| self.slots.iter().position(|s| s.owner.is_none()))?;
+        let i = self.slot_index(reader)?;
         let slot = self.slots.get_mut(i)?;
         let ring = self.rings.get(i)?;
         let channels = clip.channels().max(1);
         let head_frames = (heads.start.len() / channels) as u32;
         let speed = place.cursor.head.step as f32 / 4294967296.;
         let advance = (self.rate as f32 * speed) as u32;
-        if slot.owner != Some(reader)
-            || slot.key != asset.key
-            || slot.expected != frame
-            || slot.region != bounds
-            || slot.passes != place.passes
-        {
+        if !slot.matches(reader, asset.key, frame, region) {
             let cached = frame < head_frames;
             let delay = if cached { 0 } else { advance / 10 };
             let (start, passes) = region.forward(u64::from(frame) + u64::from(delay));

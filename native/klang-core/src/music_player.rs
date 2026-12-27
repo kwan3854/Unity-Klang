@@ -18,8 +18,9 @@ use crate::resample::{Cursor, Resampler, Scratch};
 use crate::rt::{QUANTUM, SILENCE, Stereo, at, limit};
 use crate::store::{Assets, Kind};
 use crate::stream::apply_fade;
-use crate::voice::{Edge, NEVER};
+use crate::voice::{Edge, NEVER, slot_of};
 use alloc::boxed::Box;
+use core::sync::atomic::Ordering::Acquire;
 float_math!();
 
 const STEMS: usize = KLANG_MAX_MUSIC_STEMS as usize;
@@ -130,6 +131,19 @@ impl Track {
         self.stems.get(..self.count).unwrap_or_default()
     }
 
+    fn bounds(&self) -> (u32, u32) {
+        self.looped
+            .map_or((0, self.frames as u32), |(a, b)| (a as u32, b as u32))
+    }
+
+    fn passes(&self, entry: u64) -> u32 {
+        if self.looped.is_some_and(|(_, end)| entry < end) {
+            u32::MAX
+        } else {
+            0
+        }
+    }
+
     /// Source frames of one tick.
     fn frames_per_tick(&self) -> f64 {
         self.clock.samples_per_tick * f64::from(self.rates.1) / f64::from(self.rates.0.max(1))
@@ -238,6 +252,31 @@ impl Glide {
     }
 }
 
+/// The control side sends changes for dormant segments too. Keep the latest
+/// target and any future quantized change independently of deck lifetimes.
+#[derive(Clone, Copy, Debug, Default)]
+struct Setting {
+    gain: Option<f32>,
+    next: Option<Glide>,
+}
+
+impl Setting {
+    fn advance(&mut self, time: u64) {
+        if let Some(next) = self.next
+            && next.start <= time
+        {
+            self.gain = Some(next.to);
+            self.next = None;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct TrackMix {
+    track: u64,
+    settings: [Setting; STEMS],
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Stem {
     glide: Glide,
@@ -275,6 +314,8 @@ struct Stinger {
 struct Pending {
     at: u64,
     change: KlangMusicTransition,
+    deck: Option<usize>,
+    retry_until: u64,
 }
 
 /// The music of one engine.
@@ -289,6 +330,8 @@ pub struct Player {
     next_tick: u64,
     next_marker: usize,
     pending: Option<Pending>,
+    mixes: Box<[TrackMix]>,
+    rendered_until: u64,
     stingers: [Stinger; STINGERS],
     scratch: Box<Scratch>,
     half_band: HalfBand,
@@ -298,6 +341,10 @@ pub struct Player {
 
 impl Player {
     pub fn new(sample_rate: u32) -> Self {
+        Self::with_tracks(sample_rate, 64)
+    }
+
+    pub(crate) fn with_tracks(sample_rate: u32, tracks: usize) -> Self {
         let deck = |_| Deck {
             track: 0,
             anchor: Anchor::default(),
@@ -325,6 +372,8 @@ impl Player {
             next_tick: 0,
             next_marker: 0,
             pending: None,
+            mixes: vec![TrackMix::default(); tracks].into_boxed_slice(),
+            rendered_until: 0,
             stingers: core::array::from_fn(|_| Stinger {
                 clip: 0,
                 start: 0,
@@ -340,7 +389,7 @@ impl Player {
     }
 
     pub fn heap_bytes(&self) -> usize {
-        size_of_val(&*self.decks) + size_of::<Scratch>()
+        size_of_val(&*self.decks) + size_of_val(&*self.mixes) + size_of::<Scratch>()
     }
 
     fn frames(&self, ms: f32) -> f32 {
@@ -447,22 +496,38 @@ impl Player {
     /// Replaces any transition that has not started.
     pub fn transition(&mut self, change: &KlangMusicTransition, now: u64, assets: &Assets) {
         self.transitions += 1;
+        let at = self.quantize(now, change.quantize, change.exit_marker, assets);
         self.pending = Some(Pending {
-            at: self.quantize(now, change.quantize, change.exit_marker, assets),
+            at,
             change: *change,
+            deck: None,
+            retry_until: at.saturating_add(u64::from(self.sample_rate)),
         });
     }
 
     pub fn set_stem_gain(&mut self, track: u64, stem: usize, gain: f32, ramp_ms: f32, start: u64) {
         let frames = self.frames(ramp_ms).max(QUANTUM as f32);
+        let next = Some(Glide {
+            from: 0.0,
+            to: gain,
+            start,
+            frames,
+        });
+        if let Some(mix) = self.mixes.get_mut(slot_of(track)) {
+            if mix.track != track {
+                *mix = TrackMix {
+                    track,
+                    ..Default::default()
+                };
+            }
+            if let Some(setting) = mix.settings.get_mut(stem) {
+                setting.advance(self.rendered_until);
+                setting.next = next;
+            }
+        }
         for deck in self.decks.iter_mut().filter(|deck| deck.track == track) {
             if let Some(stem) = deck.stems.get_mut(stem).filter(|stem| !stem.dying) {
-                stem.next = Some(Glide {
-                    from: 0.0,
-                    to: gain,
-                    start,
-                    frames,
-                });
+                stem.next = next;
             }
         }
     }
@@ -567,15 +632,11 @@ impl Player {
 
     /// Renders one quantum into the buses and reports what happened on the grid.
     pub fn render(&mut self, cx: &mut Context<'_>) {
-        let (now, end) = (cx.now, cx.now + QUANTUM as u64);
-        if let Some(pending) = self.pending
-            && pending.at < end
-        {
-            let time = pending.at.max(now);
-            self.report(time, cx.assets, cx.outbox);
-            self.pending = None;
-            self.begin(&pending.change, time, cx);
+        let end = cx.now + QUANTUM as u64;
+        if let Some(pending) = self.pending.take() {
+            self.prepare(pending, end, cx);
         }
+        self.rendered_until = end;
         self.report(end, cx.assets, cx.outbox);
         for index in 0..DECKS {
             self.render_deck(index, cx);
@@ -586,9 +647,91 @@ impl Player {
         cx.parts.lap(Stage::Sources);
     }
 
+    /// Prime at the actual entry frame. A late worker must not take the
+    /// outgoing grid, trigger the stinger or start either fade.
+    fn prepare(&mut self, mut pending: Pending, end: u64, cx: &mut Context<'_>) {
+        let change = &pending.change;
+        let time = pending.at.max(cx.now);
+        let mut entry = 0;
+        let mut ready = true;
+        if change.track != 0 {
+            let Some(track) = cx.assets.tracks.get(change.track) else {
+                return;
+            };
+            entry = if change.sync_position != 0 {
+                self.same_position(track, time, cx.assets)
+            } else {
+                track
+                    .marker(change.entry_marker)
+                    .map_or(0, |marker| marker.frame)
+            };
+            // Do not short-circuit on a cold reader: start every stem together.
+            for (stem, &id) in track.stems().iter().enumerate() {
+                let Some(clip) = cx.assets.clips.get(id) else {
+                    return;
+                };
+                if cx.assets.clips.is_leaving(id) {
+                    return;
+                }
+                let Some(encoded) = clip.encoded().filter(|e| e.asset.stream()) else {
+                    continue;
+                };
+                if encoded.asset.failed.load(Acquire) {
+                    return;
+                }
+                let deck = pending
+                    .deck
+                    .or_else(|| self.decks.iter().position(|d| d.track == 0));
+                pending.deck = deck;
+                ready &= deck
+                    .zip(cx.parts.media.get_mut())
+                    .is_some_and(|(deck, media)| {
+                        media.prepare_stem(
+                            Reader::Stem { deck, stem },
+                            encoded,
+                            entry as u32,
+                            track.passes(entry),
+                            track.bounds(),
+                        )
+                    });
+            }
+        }
+        if time < end {
+            if ready {
+                self.report(time, cx.assets, cx.outbox);
+                self.begin(&pending, time, entry, cx);
+                return;
+            }
+            // Allow a fresh boundary even on slow grids. Bound retries if
+            // there is no spare reader. A replacement or stop still wins.
+            if time >= pending.retry_until {
+                return;
+            }
+            pending.at = self.quantize(end, change.quantize, change.exit_marker, cx.assets);
+            if change.quantize == KLANG_QUANTIZE_IMMEDIATE
+                && change.sync_position != 0
+                && self.clock.is_some()
+            {
+                // A moving target would restart the decoder every quantum.
+                pending.at = end.saturating_add(u64::from(self.sample_rate / 10));
+            }
+        }
+        self.pending = Some(pending);
+    }
+
     /// Source frame at which `next` sits on the same bar and beat as the playing track at `time`.
-    fn same_position(&self, next: &Track, time: u64) -> u64 {
-        let Some(clock) = self.clock else { return 0 };
+    fn same_position(&self, next: &Track, time: u64, assets: &Assets) -> u64 {
+        let Some(mut clock) = self.clock else {
+            return 0;
+        };
+        if let Some((deck, track)) = self.playing(assets)
+            && time >= deck.anchor.until
+        {
+            if !deck.anchor.loops(track) {
+                return 0;
+            }
+            clock = deck.anchor.next(track).clock(track);
+        }
         let position = clock.position(time);
         let beat = f64::from(position.beat) + f64::from(position.beat_phase);
         let per_beat = next.frames_per_tick() * f64::from(next.clock.ticks_per_beat);
@@ -603,19 +746,11 @@ impl Player {
         (frame.round() as u64).min(next.frames)
     }
 
-    fn begin(&mut self, change: &KlangMusicTransition, time: u64, cx: &mut Context<'_>) {
+    fn begin(&mut self, pending: &Pending, time: u64, entry: u64, cx: &mut Context<'_>) {
+        let change = &pending.change;
         let curve = Fade::from_abi(change.fade_curve).unwrap_or(Fade::EqualPower);
         let edge = self.frames(EDGE_MS);
         let track = cx.assets.tracks.get(change.track);
-        let entry = track.map_or(0, |track| {
-            if change.sync_position != 0 {
-                self.same_position(track, time)
-            } else {
-                track
-                    .marker(change.entry_marker)
-                    .map_or(0, |marker| marker.frame)
-            }
-        });
         let out = self.frames(change.fade_out_ms).max(edge);
         if let Some(old) = self
             .current
@@ -626,7 +761,7 @@ impl Player {
             self.clock = None;
         }
         if let Some(track) = track {
-            let place = self.free_deck(time);
+            let place = self.free_deck(time, pending.deck);
             let fade_in = self.frames(change.fade_in_ms);
             let rise = if fade_in > 0.0 {
                 let curve = curve.gentle(fade_in, edge);
@@ -650,7 +785,16 @@ impl Player {
                 };
                 deck.wrapped = false;
                 (deck.rise, deck.fall) = (rise, None);
-                for (stem, gain) in deck.stems.iter_mut().zip(track.gains) {
+                let settings = self
+                    .mixes
+                    .get(slot_of(change.track))
+                    .filter(|m| m.track == change.track)
+                    .map_or_else(Default::default, |m| m.settings);
+                for ((stem, authored), mut setting) in
+                    deck.stems.iter_mut().zip(track.gains).zip(settings)
+                {
+                    setting.advance(time);
+                    let gain = setting.gain.unwrap_or(authored);
                     *stem = Stem {
                         glide: Glide {
                             from: gain,
@@ -658,7 +802,7 @@ impl Player {
                             start: 0,
                             frames: 1.0,
                         },
-                        next: None,
+                        next: setting.next,
                         resampler: Resampler::default(),
                         dying: false,
                     };
@@ -680,7 +824,7 @@ impl Player {
     }
 
     /// A deck for a new track. If that leaves none, the quietest of the others has to hurry.
-    fn free_deck(&mut self, now: u64) -> usize {
+    fn free_deck(&mut self, now: u64, reserved: Option<usize>) -> usize {
         let quietest = |decks: &[Deck; DECKS], skip: usize| {
             let level = |deck: &Deck| deck.fall.map_or(2.0, |fall| fall.position(now));
             decks
@@ -691,7 +835,9 @@ impl Player {
                 .map_or(0, |(index, _)| index)
         };
         let free = |decks: &[Deck; DECKS]| decks.iter().position(|deck| deck.track == 0);
-        let place = free(&self.decks).unwrap_or_else(|| quietest(&self.decks, DECKS));
+        let place = reserved
+            .or_else(|| free(&self.decks))
+            .unwrap_or_else(|| quietest(&self.decks, DECKS));
         let others = self.decks.iter().enumerate();
         let spare = others
             .filter(|(index, deck)| *index != place && deck.track == 0)
@@ -828,14 +974,7 @@ impl Player {
             return;
         };
         let offset = deck.anchor.start.saturating_sub(now).min(QUANTUM as u64) as usize;
-        let passes = if track
-            .looped
-            .is_some_and(|(_, end)| deck.wrapped || deck.anchor.entry < end)
-        {
-            u32::MAX
-        } else {
-            0
-        };
+        let passes = track.passes(deck.anchor.entry);
         let cursor = Cursor {
             head: deck.head,
             ..Default::default()
@@ -863,7 +1002,10 @@ impl Player {
             }
             let to = stem.glide.value(end);
             let clip = cx.assets.clips.get(at(&track.stems, place));
-            let Some(clip) = clip.filter(|_| from != 0.0 || to != 0.0) else {
+            let muted = from == 0.0 && to == 0.0;
+            let Some(clip) =
+                clip.filter(|c| !muted || c.encoded().is_some_and(|e| e.asset.stream()))
+            else {
                 // Nothing to hear, so its interpolator starts afresh later.
                 stem.resampler.reset();
                 continue;
@@ -881,11 +1023,14 @@ impl Player {
                     offset,
                 };
                 let media = cx.parts.media.get_mut();
-                let bounds = track
-                    .looped
-                    .map_or((0, clip.frames as u32), |(a, b)| (a as u32, b as u32));
-                let feed = media
-                    .and_then(|media| media.feed_region(reader, clip, encoded, &place, bounds));
+                let feed = media.and_then(|media| {
+                    media.feed_region(reader, clip, encoded, &place, track.bounds())
+                });
+                // A zero fader does not virtualize a synchronized music reader.
+                if muted {
+                    stem.resampler.reset();
+                    continue;
+                }
                 let Some(feed) = feed else {
                     group_fade = Some((0., 0.));
                     stem.resampler.reset();
