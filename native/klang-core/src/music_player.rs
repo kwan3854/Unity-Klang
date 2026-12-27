@@ -313,6 +313,9 @@ struct Pending {
     at: u64,
     change: KlangMusicTransition,
     deck: Option<usize>,
+    /// Boundaries missed so far.
+    tries: u32,
+    /// How long it may go without a deck or a ring to reserve.
     retry_until: u64,
 }
 
@@ -499,6 +502,7 @@ impl Player {
             at,
             change: *change,
             deck: None,
+            tries: 0,
             retry_until: at.saturating_add(u64::from(self.sample_rate)),
         });
     }
@@ -651,7 +655,7 @@ impl Player {
         let change = &pending.change;
         let time = pending.at.max(cx.now);
         let mut entry = 0;
-        let mut ready = true;
+        let (mut ready, mut full) = (true, false);
         if change.track != 0 {
             let Some(track) = cx.assets.tracks.get(change.track) else {
                 return;
@@ -681,9 +685,9 @@ impl Player {
                     .deck
                     .or_else(|| self.decks.iter().position(|d| d.track == 0));
                 pending.deck = deck;
-                ready &= deck
+                let filled = deck
                     .zip(cx.parts.media.get_mut())
-                    .is_some_and(|(deck, media)| {
+                    .and_then(|(deck, media)| {
                         media.prepare_stem(
                             Reader::Stem { deck, stem },
                             encoded,
@@ -692,6 +696,8 @@ impl Player {
                             track.bounds(),
                         )
                     });
+                ready &= filled == Some(true);
+                full |= filled.is_none();
             }
         }
         if time < end {
@@ -700,19 +706,26 @@ impl Player {
                 self.begin(&pending, time, entry, cx);
                 return;
             }
-            // Allow a fresh boundary even on slow grids. Bound retries if
-            // there is no spare reader. A replacement or stop still wins.
-            if time >= pending.retry_until {
+            // Without a spare reader it may never be ready, so do not hold the others for ever.
+            // A slow disk is only late: the old deck plays on until the new one can take over.
+            // A replacement or stop still wins.
+            if !full {
+                pending.retry_until = end.saturating_add(u64::from(self.sample_rate));
+            } else if time >= pending.retry_until {
                 return;
             }
-            pending.at = self.quantize(end, change.quantize, change.exit_marker, cx.assets);
-            if change.quantize == KLANG_QUANTIZE_IMMEDIATE
-                && change.sync_position != 0
-                && self.clock.is_some()
-            {
-                // A moving target would restart the decoder every quantum.
-                pending.at = end.saturating_add(u64::from(self.sample_rate / 10));
+            let mut from = end;
+            if change.sync_position != 0 && self.clock.is_some() {
+                // Every retry aims at a new frame and drops what the ring holds. Leave more time
+                // on each, but stay in this pass: the grid is known up to the start of the next.
+                let lead = u64::from(self.sample_rate / 10) << pending.tries.min(3);
+                let room = self
+                    .playing(cx.assets)
+                    .map_or(u64::MAX, |(deck, _)| deck.anchor.until.saturating_sub(end));
+                from = end.saturating_add(lead.min(room));
+                pending.tries = pending.tries.saturating_add(1);
             }
+            pending.at = self.quantize(from, change.quantize, change.exit_marker, cx.assets);
         }
         self.pending = Some(pending);
     }

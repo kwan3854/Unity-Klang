@@ -119,6 +119,9 @@ pub(crate) struct Ring {
     pub read: AtomicU32,
     pub published: AtomicU64,
     pub speed: AtomicU32,
+    /// Filled ahead of a transition. Nobody hears it yet, so it must not cost
+    /// a ring that is heard its refill.
+    pub ahead: AtomicBool,
     generation: AtomicU32,
     key: AtomicU64,
     frame: AtomicU32,
@@ -127,6 +130,8 @@ pub(crate) struct Ring {
 }
 const HISTORY: u32 = 512;
 const SCRATCH_FRAMES: u32 = 4096;
+/// Page headers per step of a seek ahead, some 32 KiB of file at 128 kbit/s.
+const SEEK_PAGES: usize = 8;
 impl Ring {
     fn new(frames: u32) -> Self {
         Self {
@@ -134,6 +139,7 @@ impl Ring {
             read: 0.into(),
             published: 0.into(),
             speed: 1.into(),
+            ahead: false.into(),
             generation: 0.into(),
             key: 0.into(),
             frame: 0.into(),
@@ -369,9 +375,19 @@ impl Playback {
             written: 0,
         })
     }
-    fn refill(&mut self, ring: &Ring, buffer: &mut [f32], counter: &Arc<AtomicU64>) -> Outcome {
+    /// Fills `buffer` and publishes it, and returns whether it got all of it. For a ring that is
+    /// not heard yet, opening the file and indexing the way to a seek target are steps of their
+    /// own: each may wait for the disk, and a ring that is heard may need the worker first.
+    fn refill(
+        &mut self,
+        ring: &Ring,
+        buffer: &mut [f32],
+        counter: &Arc<AtomicU64>,
+    ) -> Outcome<bool> {
         let ch = self.asset.desc.channels as usize;
-        let n = buffer.len() / 2;
+        let mut n = buffer.len() / 2;
+        let wanted = n;
+        let ahead = ring.ahead.load(Relaxed);
         let heads = self.asset.heads.get().ok_or(BAD)?;
         let mut done = 0;
         while done < n {
@@ -413,15 +429,31 @@ impl Playback {
             } else {
                 if self.decoder.is_none() {
                     self.decoder = Some(open(&self.asset, counter)?);
+                    if ahead {
+                        n = done;
+                        break;
+                    }
+                }
+                let decoder = self.decoder.as_mut().ok_or(BAD)?;
+                if ahead
+                    && !decoder
+                        .locate(u64::from(self.frame), SEEK_PAGES)
+                        .map_err(|_| BAD)?
+                {
+                    n = done;
+                    break;
                 }
                 decode(
-                    self.decoder.as_mut().ok_or(BAD)?,
+                    decoder,
                     self.frame,
                     &mut buffer[done * ch..(done + take) * ch],
                 )?;
             }
             self.frame += take as u32;
             done += take;
+        }
+        if n == 0 {
+            return Ok(false);
         }
         for x in buffer[..n * ch].chunks_exact(ch) {
             let slot = &ring.samples[self.written as usize & (ring.samples.len() - 1)];
@@ -433,7 +465,7 @@ impl Playback {
             (u64::from(self.generation) << 32) | u64::from(self.written),
             Release,
         );
-        Ok(())
+        Ok(n == wanted)
     }
 }
 
@@ -461,8 +493,9 @@ impl std::fmt::Debug for Job {
     }
 }
 impl Job {
-    /// At most one refill or head chunk per turn. Defer background opens to
-    /// times when every playing reader has more than two refills in hand.
+    /// At most one refill or head chunk per turn. Rings that are heard come first,
+    /// then those of a transition to come. Defer background opens to times when
+    /// every playing reader has more than two refills in hand.
     fn turn(&mut self) -> bool {
         while let Ok(Request(asset)) = self.inbox.try_recv() {
             self.assets.push(asset)
@@ -476,25 +509,32 @@ impl Job {
             self.warm = None;
         }
         let mut first = None;
-        let mut deadline = f32::INFINITY;
+        let mut deadline = (true, f32::INFINITY);
         for (i, (ring, player)) in self.rings.iter().zip(&mut self.active).enumerate() {
             let generation = ring.generation.load(SeqCst);
-            if player.as_ref().is_some_and(|p| {
+            let stale = player.take_if(|p| {
                 p.generation != generation
                     || p.asset.retired.load(Acquire)
                     || p.asset.failed.load(Acquire)
-            }) {
-                *player = None;
-            }
+            });
             if player.is_none() && ring.active() {
                 *player = Playback::begin(ring, &self.assets, generation);
+                // A new target in the same clip keeps the open file and its page index.
+                if let (Some(p), Some(old)) = (player.as_mut(), stale)
+                    && Arc::ptr_eq(&p.asset, &old.asset)
+                {
+                    p.decoder = old.decoder;
+                }
             }
             let Some(p) = player else { continue };
             let buffered = p.written.wrapping_sub(ring.read.load(Acquire)) as i32;
             if buffered > (self.cfg.ring_frames - HISTORY - self.cfg.refill_frames) as i32 {
                 continue;
             }
-            let due = buffered as f32 / ring.speed.load(Relaxed).max(1) as f32;
+            let due = (
+                ring.ahead.load(Relaxed),
+                buffered as f32 / ring.speed.load(Relaxed).max(1) as f32,
+            );
             if due < deadline {
                 deadline = due;
                 first = Some(i);
@@ -507,7 +547,9 @@ impl Job {
                 let mut left = self.cfg.refill_frames as usize;
                 while left > 0 {
                     let n = left.min(SCRATCH_FRAMES as usize);
-                    p.refill(&self.rings[i], &mut self.buffer[..2 * n], &self.counter)?;
+                    if !p.refill(&self.rings[i], &mut self.buffer[..2 * n], &self.counter)? {
+                        break;
+                    }
                     left -= n;
                 }
                 Ok(())
@@ -614,8 +656,14 @@ impl Worker {
                                 signal.idle.store(true, Release);
                                 if job.rings.iter().any(Ring::active) {
                                     std::thread::park_timeout(Duration::from_millis(4));
-                                } else {
+                                } else if job.assets.is_empty() {
                                     std::thread::park();
+                                } else {
+                                    // The audio thread cannot wake anyone, and the control thread
+                                    // may be busy loading a scene. Look in well before a head ends.
+                                    std::thread::park_timeout(Duration::from_secs_f32(
+                                        job.cfg.head_ms / 4000.,
+                                    ));
                                 }
                                 signal.idle.store(false, Release);
                             }

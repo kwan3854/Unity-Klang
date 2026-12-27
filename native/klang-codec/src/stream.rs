@@ -12,6 +12,8 @@ use std::io::{Read, Seek, SeekFrom};
 use unsafe_libopus as unsafe_opus;
 
 type Result<T> = std::result::Result<T, Error>;
+/// Frames decoded ahead of a seek target: 80 ms at 48 kHz, as Opus asks for.
+const PREROLL: u64 = 3840;
 
 struct Pages<R> {
     input: R,
@@ -80,6 +82,10 @@ impl<R: Read + Seek> Pages<R> {
         self.offset = pos;
         self.packets.update_after_seek();
         Ok(())
+    }
+    /// Whether the index reaches past `granule`, or to the end of the stream.
+    fn covers(&self, granule: u64) -> bool {
+        self.indexed == u64::MAX || self.index.last().is_some_and(|&(g, _)| g >= granule)
     }
 }
 
@@ -358,22 +364,44 @@ impl<R: Read + Seek> Decoder<R> {
         }
         Ok(done / self.channels)
     }
+    /// Whether the decoder reaches `target` by reading on.
+    fn is_near(&self, target: u64) -> bool {
+        target >= self.position && target - self.position < 8192
+    }
     /// The index grows on sequential reads. For a first forward jump scan just
-    /// the missing page headers and lacing tables, then bisect by granule.
-    pub fn seek(&mut self, frame: u64) -> Result<()> {
+    /// the missing page headers and lacing tables, at most `pages` of them per call.
+    /// Returns whether `seek` can go to `frame` without a scan. Until then, and
+    /// until that `seek`, there is nothing to read.
+    pub fn locate(&mut self, frame: u64, pages: usize) -> Result<bool> {
         let target = frame.checked_add(self.skip).ok_or(Error::Invalid)?;
-        if target >= self.position && target - self.position < 8192 {
-            return self.discard(target - self.position);
+        if self.is_near(target) {
+            return Ok(true);
         }
-        let before = target.saturating_sub(3840);
-        if self.pages.indexed != u64::MAX {
+        let before = target.saturating_sub(PREROLL);
+        if !self.pages.covers(before) {
+            // The input leaves the packet in progress. Only a seek may resume from here.
+            self.packet.clear();
+            self.next = 0;
+            self.eos = true;
+            self.position = u64::MAX;
             self.pages.jump(self.pages.indexed)?;
-            while self.pages.indexed != u64::MAX
-                && self.pages.index.last().is_none_or(|&(g, _)| g < before)
-            {
+            for _ in 0..pages {
                 self.pages.page(true)?;
+                if self.pages.covers(before) {
+                    break;
+                }
             }
         }
+        Ok(self.pages.covers(before))
+    }
+    /// Bisects the index by granule, once `locate` has filled it up to the target.
+    pub fn seek(&mut self, frame: u64) -> Result<()> {
+        let target = frame.checked_add(self.skip).ok_or(Error::Invalid)?;
+        if self.is_near(target) {
+            return self.discard(target - self.position);
+        }
+        self.locate(frame, usize::MAX)?;
+        let before = target.saturating_sub(PREROLL);
         let i = self.pages.index.partition_point(|&(g, _)| g <= before);
         let (granule, offset) = if i >= 2 {
             self.pages.index[i - 2]
