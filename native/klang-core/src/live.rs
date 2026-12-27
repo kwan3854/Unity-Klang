@@ -73,15 +73,18 @@ impl Shelf {
 
     /// Audio thread. `overdue` replaces records that nobody has read yet.
     fn put(&self, overdue: bool, fill: impl FnOnce(&mut [KlangVoiceRecord]) -> usize) -> bool {
-        match self.state.swap(BUSY, Ordering::Acquire) {
-            BUSY => return false,
-            FULL if !overdue => {
-                self.state.store(FULL, Ordering::Release);
-                return false;
-            }
-            _ => {}
+        let expected = self.state.load(Ordering::Relaxed);
+        if expected == BUSY || (expected == FULL && !overdue) {
+            return false;
         }
-        // SAFETY: the swap has made this thread the only one here.
+        if self
+            .state
+            .compare_exchange(expected, BUSY, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return false;
+        }
+        // SAFETY: the CAS into BUSY has made this thread the only one here.
         let count = fill(unsafe { &mut *self.records.get() });
         self.count.store(count, Ordering::Relaxed);
         self.state.store(FULL, Ordering::Release);
@@ -90,22 +93,24 @@ impl Shelf {
 
     /// Control thread. Returns the number of new records.
     fn take(&self, out: &mut [KlangVoiceRecord]) -> Option<usize> {
-        let state = self.state.swap(BUSY, Ordering::Acquire);
-        if state == BUSY {
+        if self
+            .state
+            .compare_exchange(FULL, BUSY, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             return None;
         }
-        let taken = (state == FULL).then(|| {
-            // SAFETY: the swap has made this thread the only one here.
-            let records = unsafe { &*self.records.get() };
-            let count = self.count.load(Ordering::Relaxed);
-            let records = records.iter().take(count);
-            out.iter_mut()
-                .zip(records)
-                .map(|(out, record)| *out = *record)
-                .count()
-        });
+        // SAFETY: the CAS from FULL into BUSY has made this thread the only one here.
+        let records = unsafe { &*self.records.get() };
+        let count = self.count.load(Ordering::Relaxed);
+        let records = records.iter().take(count);
+        let copied = out
+            .iter_mut()
+            .zip(records)
+            .map(|(out, record)| *out = *record)
+            .count();
         self.state.store(EMPTY, Ordering::Release);
-        taken
+        Some(copied)
     }
 }
 
@@ -604,6 +609,8 @@ mod tests {
                     taken += 1;
                 } else if over {
                     break;
+                } else {
+                    core::hint::spin_loop();
                 }
             }
             assert!(taken > 0);
