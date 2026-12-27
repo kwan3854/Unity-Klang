@@ -24,8 +24,8 @@ native.klang_capabilities.restype = ctypes.c_uint64
 abi = native.klang_abi_version()
 bits = native.klang_capabilities()
 print(f"{platform} ABI {abi:#010x}, capabilities {bits:#010x}")
-if abi != 0x00010001 or bits & 0x07ffffff != 0x07ffffff:
-    sys.exit("Missing Klang ABI 1.1 or desktop feature bits")
+if abi != 0x00010002 or bits & 0x0fffffff != 0x0fffffff:
+    sys.exit("Missing Klang ABI 1.2 or desktop feature bits")
 
 # The encoder computes its score by decoding the blocks it just wrote.
 source = package / "Samples~/FoleyPlayground/Audio/foot_wood_01.wav"

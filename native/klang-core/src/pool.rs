@@ -43,6 +43,7 @@ const HOLD_DB: f32 = 3.0;
 /// All voices of an engine.
 pub struct Pool {
     kit: Kit,
+    capacity: usize,
     most: usize,
     voices: Box<[Voice]>,
     lanes: Box<[Lane]>,
@@ -94,6 +95,7 @@ impl Pool {
         let tick_s = TICK as f32 / rate;
         Self {
             kit: Kit::new(sample_rate),
+            capacity: most.min(REAL),
             most: most.min(REAL),
             voices: vec![NEW_VOICE; slots].into_boxed_slice(),
             lanes: (0..most.min(REAL) + TAILS)
@@ -125,6 +127,22 @@ impl Pool {
             stolen: 0,
             underruns: 0,
         }
+    }
+
+    pub(crate) fn with_tier(mut self, tier: KlangCapabilityTier) -> Self {
+        self.set_tier(tier);
+        self
+    }
+
+    pub(crate) fn set_tier(&mut self, tier: KlangCapabilityTier) {
+        self.most = tier.voice_budget(self.capacity);
+        let ms = if tier == KlangCapabilityTier::Full {
+            STEAL_MS
+        } else {
+            8.0
+        };
+        self.kit.steal = ms * self.kit.sample_rate as f32 / 1_000.0;
+        self.stale = true;
     }
 
     pub fn heap_bytes(&self) -> usize {
@@ -950,7 +968,12 @@ impl Pool {
                 if voice.audibility + voice.lift < floor || !real && fading {
                     continue;
                 }
-                ((voice.score + voice.lift + bonus + 1_000.0) * 1_024.0) as u32
+                // Prefer the attack of tactile one-shots above ambience, even
+                // when every lane is occupied. Pinned voices still rank first.
+                let tactile = self.most < self.capacity
+                    && (u32::from(voice.bus) == KLANG_BUS_FOLEY || voice.sound == Sound::Modal);
+                let score = ((voice.score + voice.lift + bonus + 1_000.0) * 1_024.0) as u32;
+                score | (u32::from(tactile) << 31)
             };
             best.offer(
                 u64::from(score) << 32 | u64::from(!voice.sequence),
@@ -964,6 +987,33 @@ impl Pool {
         }
     }
 
+    /// A quick reversal can give a clip its own lane back before its
+    /// eight-millisecond tail ends. Turn that fade around in place so that
+    /// a second copy cannot double the peak or crowd out another attack.
+    fn realize(&mut self, slot: usize, now: u64) -> bool {
+        if let Some(voice) = self.voices.get_mut(slot)
+            && voice.sound == Sound::Clip
+            && voice.start < now
+            && let Some(lane) = self.lanes.iter_mut().find(|lane| {
+                lane.owner == Owner::Tail
+                    && !lane.hurry
+                    && lane.voice.id == voice.id
+                    && lane.voice.head == voice.head
+            })
+        {
+            voice.lane = lane.index;
+            lane.owner = Owner::Voice;
+            lane.fade = lane.fade.map(|f| f.turned(now, self.kit.steal, true));
+            self.real += 1;
+            return true;
+        }
+        if let Some(place) = self.free_lane() {
+            self.attach(slot, place, now);
+            return true;
+        }
+        false
+    }
+
     /// Hands out lanes according to the last choice.
     fn settle(&mut self, cx: &mut Context<'_>) {
         let now = cx.now;
@@ -974,7 +1024,10 @@ impl Pool {
             if voice.phase != Phase::Playing || voice.wanted {
                 return;
             }
-            if voice.has(KLANG_VOICE_FLAG_END_WHEN_INAUDIBLE) {
+            // A budget change alone must never cancel an authored cue.
+            if voice.has(KLANG_VOICE_FLAG_END_WHEN_INAUDIBLE)
+                && (pool.most == pool.capacity || voice.audibility + voice.lift < FLOOR_DB)
+            {
                 return pool.finish(slot, KLANG_END_INAUDIBLE, now, cx);
             }
             if voice.lane != NO_LANE {
@@ -995,10 +1048,7 @@ impl Pool {
             }
             let returns = voice.start < now;
             let event = voice.event(KLANG_EVENT_VOICE_REALIZED, now);
-            if self.real < self.most
-                && let Some(place) = self.free_lane()
-            {
-                self.attach(slot, place, now);
+            if self.real < self.most && self.realize(slot, now) {
                 if returns {
                     cx.outbox.event(event);
                 }

@@ -4,13 +4,27 @@ using Klang.Native;
 namespace Klang
 {
     /// <summary>
-    /// Where the features of ABI 1.1 join the engine. Each has its own file, KlangEngine.{Soundfield, Hdr, Modulation, Media,
+    /// Where the optional native features join the engine. Each has its own file, KlangEngine.{Soundfield, Hdr, Modulation, Media,
     /// Portals, Live}.cs, and implements the hooks it needs there. The compiler drops the call of a hook without a body.
     /// All hooks run on the main thread while an engine exists; those that run every frame must not allocate.
     /// </summary>
     public sealed unsafe partial class KlangEngine
     {
         private ulong _capabilities;
+
+        /// <summary>Last accepted budget, also used when the audio device restarts.</summary>
+        public KlangCapabilityTier Tier { get; private set; }
+
+        /// <summary>Queues a native budget change without restarting sounds or the output device.</summary>
+        public KlangResult SetTier(KlangCapabilityTier tier)
+        {
+            if (_engine == 0UL) return KlangError.EngineNotRunning;
+            if ((uint)tier > KlangAbi.KLANG_TIER_ULTRA_COMPACT) return KlangError.InvalidArgument;
+            if (!Has(KlangAbi.KLANG_CAP_TIERS)) return KlangError.NotImplemented;
+            int status = _api.SetTier(_engine, (uint)tier);
+            if (status == KlangAbi.KLANG_STATUS_OK) Tier = tier;
+            return KlangResult.FromNative(status);
+        }
 
         /// <summary>
         /// Whether the library makes good on a KLANG_CAP_* bit. Without the bit its functions return NOT_IMPLEMENTED, and the

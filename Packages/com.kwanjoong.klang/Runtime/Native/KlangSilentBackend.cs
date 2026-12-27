@@ -96,6 +96,7 @@ namespace Klang.Native
         internal override int Create(NativeEngineConfig* config, out ulong engine)
         {
             engine = 0;
+            if (config->tier != KLANG_TIER_FULL) return KLANG_STATUS_NOT_IMPLEMENTED;
             if (config->sample_rate < 22050 || config->sample_rate > 192000) return KLANG_STATUS_INVALID_ARGUMENT;
             for (uint i = 0; i < KLANG_MAX_ENGINES; i++)
             {
@@ -181,6 +182,7 @@ namespace Klang.Native
             return KLANG_STATUS_OK;
         }
 
+        internal override int SetTier(ulong engine, uint tier) => Missing(engine);
         internal override int StopAll(ulong engine, float fadeMs)
         {
             Engine? e = Find(engine);

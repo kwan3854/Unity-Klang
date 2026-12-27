@@ -1344,3 +1344,39 @@ fn a_voice_of_an_unknown_instance_does_not_start() {
     rig.render(512);
     assert!(rig.events.is_empty() && rig.left.iter().all(|x| *x == 0.0));
 }
+
+#[cfg(not(feature = "desktop"))]
+#[test]
+fn portable_engine_plays_memory_banks_without_a_file_worker() {
+    use crate::worker::Bytes;
+    let mut rig = Rig::with(|config| config.tier = KLANG_TIER_ULTRA_COMPACT);
+    let pcm = [4096i16; klang_codec::adpcm::FRAMES];
+    let bank = klang_codec::adpcm::encode(&pcm, 1).unwrap();
+    let desc = KlangEncodedClipDesc {
+        struct_size: size_of::<KlangEncodedClipDesc>() as u32,
+        storage: KLANG_STORAGE_ADPCM_RAM,
+        channels: 1,
+        sample_rate: 48000,
+        frame_count: pcm.len() as u64,
+        rms_db: -18.,
+        ..Default::default()
+    };
+    let id = rig
+        .control
+        .feature(|features, desk| {
+            assert_eq!(
+                features.media.configure(&defaults::streaming(), desk),
+                Err(KlangStatus::UnsupportedFormat)
+            );
+            features.media.create(&desc, Bytes::Memory(&bank), desk)
+        })
+        .unwrap();
+    drop(bank);
+    rig.control.play(&command(id), None).unwrap();
+    rig.render(512);
+    assert!(rig.heard(0, 256).iter().all(|x| (*x - 0.125).abs() < 1e-5));
+    assert_eq!(
+        rig.control.info().capabilities & u64::from(KLANG_CAP_CODEC_VORBIS | KLANG_CAP_CODEC_OPUS),
+        0
+    );
+}

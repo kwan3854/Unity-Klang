@@ -1,5 +1,5 @@
 /*
- * klang.h - Unity-Klang native engine, C ABI v1.1, everything of v1.0 frozen  (MIT)
+ * klang.h - Unity-Klang native engine, C ABI v1.2, compatible with v1.0 and v1.1 hosts  (MIT)
  *
  * Rules that hold for the whole header (docs/SPEC_01_DSP_AND_ABI.md, section 8, and for v1.1
  * docs/SPEC_04_COMMERCIAL_UPGRADE.md, section 1):
@@ -44,7 +44,7 @@ typedef uint32_t KlangBusId; /* 0..KLANG_MAX_BUSES-1 */
 /* ---- Constants ----------------------------------------------------------------------------- */
 
 enum {
-    KLANG_ABI_VERSION = 0x00010001, /* major << 16 | minor */
+    KLANG_ABI_VERSION = 0x00010002, /* major << 16 | minor */
     KLANG_INVALID_ID = 0,
     KLANG_MAX_ENGINES = 8,
     KLANG_MAX_VIRTUAL_VOICES = 512,
@@ -119,6 +119,15 @@ enum {
     KLANG_BUS_FIRST_CUSTOM = 8,
     KLANG_BUS_NONE = 0x7FFFFFFF
 };
+
+/* Optional capability. The config and setter use uint32_t on the wire so
+   short-enum builds are compatible and invalid values can be rejected. */
+enum { KLANG_CAP_TIERS = 1 << 27 };
+typedef enum KlangCapabilityTier {
+    KLANG_TIER_FULL = 0,          /* configured real voice count */
+    KLANG_TIER_HANDHELD_LITE = 1, /* half, up to 40 */
+    KLANG_TIER_ULTRA_COMPACT = 2  /* 24, direct mix */
+} KlangCapabilityTier;
 
 enum { KLANG_ENGINE_FLAG_TEST_TONE = 1 << 0 }; /* 1 kHz, -20 dBFS peak sine into Master */
 
@@ -290,7 +299,8 @@ typedef struct KlangEngineConfig { /* start from klang_engine_config_default() *
     float limiter_release_ms;    /* 10..1000, default 80 */
     float master_gain;           /* 0..4, default 1 */
     uint64_t random_seed;        /* same seed and same commands give the same output */
-    uint32_t reserved[8];
+    uint32_t tier;               /* v1.2 KlangCapabilityTier, default Full. Older hosts must write 0 */
+    uint32_t reserved[7];
 } KlangEngineConfig;
 KLANG_ASSERT_SIZE(KlangEngineConfig, 96);
 
@@ -1016,6 +1026,10 @@ KLANG_API KlangStatus klang_engine_render_interleaved_f32(KlangEngineHandle engi
 KLANG_API KlangStatus klang_engine_update(KlangEngineHandle engine);
 /* Next frame to be rendered. */
 KLANG_API KlangStatus klang_engine_get_sample_clock(KlangEngineHandle engine, uint64_t* out_sample);
+/* Control thread. Queues an in-place transition at the next render boundary.
+   The sample clock, handles and allocated max_real_voices remain unchanged.
+   VOICE_LIMIT leaves the current tier intact if too many voices are pinned. */
+KLANG_API KlangStatus klang_engine_set_tier(KlangEngineHandle engine, uint32_t tier);
 KLANG_API KlangStatus klang_engine_stop_all(KlangEngineHandle engine, float fade_ms);
 
 /* ---- Assets and streams -------------------------------------------------------------------- */

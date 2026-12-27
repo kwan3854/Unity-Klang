@@ -190,7 +190,7 @@ fn rust_signatures() -> BTreeMap<String, String> {
 fn header_and_rust_agree_on_every_signature() {
     let (c, rust) = (c_signatures(), rust_signatures());
     assert_eq!(c, rust);
-    assert_eq!(c.len(), 79);
+    assert_eq!(c.len(), 80);
     assert_eq!(ABI_STRUCTS.len(), 41);
 }
 
@@ -216,6 +216,51 @@ fn turn() -> MutexGuard<'static, ()> {
     // Whatever a failed test left behind.
     klang_shutdown();
     turn
+}
+
+#[test]
+fn tiers_validate_wire_values_and_share_the_existing_config_layout() {
+    let _turn = turn();
+    assert_eq!(size_of::<KlangEngineConfig>(), 96);
+    assert_eq!(core::mem::offset_of!(KlangEngineConfig, tier), 64);
+    assert_ne!(klang_capabilities() & u64::from(KLANG_CAP_TIERS), 0);
+    let mut config = core_engine::default_config();
+    assert_eq!(config.tier, KLANG_TIER_FULL);
+    config.tier = 3;
+    let mut engine = 42;
+    assert_eq!(
+        // SAFETY: both pointers refer to live, correctly aligned locals.
+        unsafe { klang_engine_create(&config, &mut engine) },
+        KlangStatus::InvalidArgument
+    );
+    assert_eq!(engine, 0);
+    config.tier = KLANG_TIER_HANDHELD_LITE;
+    for version in [0x0001_0000, 0x0001_0001] {
+        config.abi_version = version;
+        // The first reserved word still has to be zero for these hosts.
+        assert_eq!(core_engine::validate(&config), KlangStatus::InvalidArgument);
+    }
+    config.abi_version = KLANG_ABI_VERSION;
+    // SAFETY: same locals.
+    ok(unsafe { klang_engine_create(&config, &mut engine) });
+    assert_eq!(
+        klang_engine_set_tier(engine, u32::MAX),
+        KlangStatus::InvalidArgument
+    );
+    for raw in [
+        KLANG_TIER_HANDHELD_LITE,
+        KLANG_TIER_ULTRA_COMPACT,
+        KLANG_TIER_FULL,
+    ] {
+        ok(klang_engine_set_tier(engine, raw));
+        ok(render_block(engine).0);
+        assert_eq!(
+            slots::with_controller(engine, |c| Ok(c.tier() as u32)),
+            Ok(raw)
+        );
+    }
+    ok(klang_engine_destroy(engine));
+    assert_eq!(klang_engine_set_tier(engine, 3), KlangStatus::InvalidEngine);
 }
 
 #[test]
@@ -965,7 +1010,7 @@ fn hosts_get_what_their_version_promised() {
     };
     let (ok, refused) = (KlangStatus::Ok, KlangStatus::InvalidArgument);
     let mismatch = KlangStatus::AbiMismatch;
-    assert_eq!(klang_abi_version(), 0x0001_0001);
+    assert_eq!(klang_abi_version(), 0x0001_0002);
     for (version, real_voices, expected) in [
         (0x0001_0000, 64, ok),
         (0x0001_0000, 128, ok),
@@ -973,7 +1018,8 @@ fn hosts_get_what_their_version_promised() {
         (0x0001_0001, 129, ok),
         (0x0001_0001, 256, ok),
         (0x0001_0001, 257, refused),
-        (0x0001_0002, 64, mismatch),
+        (0x0001_0002, 64, ok),
+        (0x0001_0003, 64, mismatch),
         (0x0002_0000, 64, mismatch),
         (0x0000_0001, 64, mismatch),
     ] {

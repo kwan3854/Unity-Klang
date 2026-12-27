@@ -151,6 +151,13 @@ pub unsafe extern "C" fn klang_engine_get_sample_clock(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn klang_engine_set_tier(engine: KlangEngineHandle, tier: u32) -> KlangStatus {
+    with(engine, |control| {
+        control.set_tier(KlangCapabilityTier::try_from(tier)?)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn klang_engine_stop_all(engine: KlangEngineHandle, fade_ms: f32) -> KlangStatus {
     with(engine, |control| control.stop_all(fade_ms))
 }

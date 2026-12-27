@@ -14,7 +14,7 @@
 use crate::abi::*;
 use crate::field::{Way, images};
 use crate::live::Stage;
-use crate::mixer::{Mixer, mix};
+use crate::mixer::{Mixer, crossfade, mix};
 use crate::parts::Parts;
 use crate::rt::{Block, SILENCE, Stereo, at, limit};
 #[cfg(test)]
@@ -328,6 +328,48 @@ pub fn place(
     }
 }
 
+/// Mono path for distant handheld voices and the direct tier. Pan,
+/// occlusion and filter coefficients glide even when the listener jumps.
+#[derive(Debug, Default)]
+struct SimplePath {
+    started: bool,
+    amount: f32,
+    previous: Option<[f32; 3]>,
+    z: f32,
+}
+
+impl SimplePath {
+    fn fade(&mut self, simple: bool, rate: f32) -> [f32; 2] {
+        let goal = f32::from(simple);
+        let step = 1.0 / crate::tier::fade_quanta(rate as u32) as f32;
+        let old = if self.started { self.amount } else { goal };
+        self.started = true;
+        self.amount = old + limit(goal - old, -step, step);
+        [old, self.amount]
+    }
+
+    fn process(&mut self, x: &Block, p: &Placement, octaves: f32, rate: f32, audio: &mut Stereo) {
+        let [l, r] = crate::lane::pan(p.direction[0]);
+        let gain = 1.0 - p.occlusion;
+        let hz = limit(
+            octaves.exp2().min(p.air_hz).min(p.wall_hz),
+            20.0,
+            0.49 * rate,
+        );
+        let pole = (-core::f32::consts::TAU * hz / rate).exp();
+        let to = [l * gain, r * gain, pole];
+        let from = self.previous.replace(to).unwrap_or(to);
+        let [left, right] = audio;
+        for (i, ((l, r), sample)) in left.iter_mut().zip(right).zip(x).enumerate() {
+            let t = (i + 1) as f32 / crate::rt::QUANTUM as f32;
+            let ramp = |i: usize| from[i] + t * (to[i] - from[i]);
+            self.z = sample + ramp(2) * (self.z - sample) + crate::rt::ANTI_DENORMAL;
+            *l = self.z * ramp(0);
+            *r = self.z * ramp(1);
+        }
+    }
+}
+
 /// Processors of one lane.
 #[derive(Debug)]
 struct Chain {
@@ -349,6 +391,7 @@ pub struct Outlet<'a> {
     /// Loudness of the spatial part. The caller applies it to `direct` and `reflected`, but not to
     /// what goes into a soundfield.
     pub space: [f32; 2],
+    pub lowpass_octaves: f32,
     /// The caller sends `direct` to these returns. Whatever goes into a soundfield has to be sent
     /// from here.
     pub reverb: [f32; 2],
@@ -360,6 +403,8 @@ pub struct Outlet<'a> {
 pub struct SpatialLane {
     /// `None` only at sample rates no engine accepts.
     chain: Option<Chain>,
+    simple: SimplePath,
+    rate: f32,
     placement: Option<Placement>,
     echoes: Option<Echoes>,
 }
@@ -375,6 +420,8 @@ impl SpatialLane {
         };
         Self {
             chain: chain(),
+            simple: SimplePath::default(),
+            rate: sample_rate as f32,
             placement: None,
             echoes: None,
         }
@@ -388,6 +435,11 @@ impl SpatialLane {
 
     /// Forgets what it heard. The next placement applies at once.
     pub fn reset(&mut self) {
+        self.simple = SimplePath::default();
+        self.reset_full();
+    }
+
+    fn reset_full(&mut self) {
         if self.placement.take().is_some()
             && let Some(chain) = &mut self.chain
         {
@@ -417,15 +469,82 @@ impl SpatialLane {
         let (lane, voice) = (outlet.lane, outlet.voice);
         let mut branch = None;
         if let Some(paths) = outlet.parts.paths.get_mut() {
-            if self.placement.is_none() {
+            if !self.simple.started {
                 paths.reset(lane);
             }
             branch = paths.split(lane, voice, x);
         }
+        // Keep the portal split running exactly once, even when the panner
+        // and the field are asleep. Both paths hear the same portal ramp.
+        let simple = outlet.parts.tier.target.simple(placement.distance);
+        let [old, new] = self.simple.fade(simple, self.rate);
+        if old == 0.0 && new == 0.0 {
+            return self.full(
+                x,
+                placement,
+                echoes,
+                branch.as_ref(),
+                direct,
+                reflected,
+                outlet,
+            );
+        }
+        let mut light = SILENCE;
+        self.simple
+            .process(x, placement, outlet.lowpass_octaves, self.rate, &mut light);
+        if let Some(second) = &branch
+            && let Some(paths) = outlet.parts.paths.get_mut()
+        {
+            paths.pan(lane, second, &mut light);
+        }
+        if old == 1.0 && new == 1.0 {
+            *direct = light;
+            outlet.parts.lap(Stage::Spatial);
+            return;
+        }
+        // The field is mixed elsewhere, so it needs the same envelope at
+        // its input. Its short convolution history can drain naturally.
+        let space = outlet.space;
+        outlet.space = [space[0] * (1.0 - old), space[1] * (1.0 - new)];
+        self.full(
+            x,
+            placement,
+            echoes,
+            branch.as_ref(),
+            direct,
+            reflected,
+            outlet,
+        );
+        outlet.space = space;
+        crossfade(direct, &light, 1.0 - old, 1.0 - new);
+        crossfade(reflected, &SILENCE, 1.0 - old, 1.0 - new);
+        if new == 1.0 {
+            self.reset_full();
+        } else if new == 0.0 {
+            self.simple.previous = None;
+            self.simple.z = 0.0;
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "both outputs share the portal split and field outlet"
+    )]
+    fn full(
+        &mut self,
+        x: &Block,
+        placement: &Placement,
+        echoes: &Echoes,
+        branch: Option<&crate::paths::Branch>,
+        direct: &mut Stereo,
+        reflected: &mut Stereo,
+        outlet: &mut Outlet<'_>,
+    ) {
+        let lane = outlet.lane;
         let way = self.way(placement, outlet);
         let Some(way) = way else {
             let mono = self.through(x, placement, direct);
-            if let Some(branch) = &branch
+            if let Some(branch) = branch
                 && let Some(paths) = outlet.parts.paths.get_mut()
             {
                 paths.pan(lane, branch, direct);
@@ -455,7 +574,7 @@ impl SpatialLane {
                 }
                 panner.process_aligned(&mono, &way.align, &mut heard);
             }
-            if let Some(branch) = &branch
+            if let Some(branch) = branch
                 && let Some(paths) = outlet.parts.paths.get_mut()
             {
                 paths.pan(lane, branch, &mut heard);
@@ -478,7 +597,7 @@ impl SpatialLane {
                 near = Some([first, last]);
                 send(outlet.mixer, &mono, gain, [outlet.reverb, outlet.delay]);
             }
-            match &branch {
+            match branch {
                 Some(branch) if gain != [0.0; 2] => {
                     let (sound, from) = (&branch.audio, branch.direction);
                     field.add_branch(outlet.bus, lane, sound, from, outlet.listener, gain);

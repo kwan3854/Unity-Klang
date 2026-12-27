@@ -72,6 +72,8 @@ pub mod stats;
 mod store;
 pub mod stream;
 pub mod sync;
+mod tier;
+pub use abi::KlangCapabilityTier;
 mod valid;
 pub mod voice;
 pub mod worker;

@@ -19,6 +19,7 @@ namespace Klang.Native
         internal abstract int Render(ulong engine, float* output, uint frames, uint channels);
         internal abstract int Update(ulong engine);
         internal abstract int SampleClock(ulong engine, out ulong sample);
+        internal abstract int SetTier(ulong engine, uint tier);
         internal abstract int StopAll(ulong engine, float fadeMs);
 
         internal abstract int ClipCreate(ulong engine, NativeClipDesc* desc, void* pcm, out ulong clip);

@@ -363,7 +363,7 @@ fn moved(value: f32, by: f32, low: f32, high: f32) -> f32 {
 /// Where the filters of a voice go in this quantum. Returns which of them have to run.
 ///
 /// Each one glides in from and out to its own all-pass setting.
-fn aim(lane: &mut Lane, voice: &Voice, sample_rate: f32) -> [bool; 2] {
+fn aim(lane: &mut Lane, voice: &Voice, sample_rate: f32, simple: bool) -> [bool; 2] {
     let shape = lane.shape;
     let (bottom, top) = (HIGHPASS_OFF.log2(), LOWPASS_OFF.log2());
     let low = moved(voice.lowpass.value, shape.lowpass, bottom + 1.0, top);
@@ -390,8 +390,8 @@ fn aim(lane: &mut Lane, voice: &Voice, sample_rate: f32) -> [bool; 2] {
     };
     let mut aim = aim;
     [
-        aim(SvfKind::LowPass, low < top - 1e-3, low, 0),
-        aim(SvfKind::HighPass, high > bottom + 1e-3, high, 1),
+        aim(SvfKind::LowPass, !simple && low < top - 1e-3, low, 0),
+        aim(SvfKind::HighPass, !simple && high > bottom + 1e-3, high, 1),
     ]
 }
 
@@ -468,7 +468,12 @@ pub(crate) fn begin(
     // Borrowed clips and renderers from outside may hold anything. The filters below must not.
     let wild = guard(take.audio.get_mut(..take.channels).unwrap_or_default());
     cx.mixer.sanitized += u64::from(wild);
-    take.on = aim(lane, voice, kit.sample_rate as f32);
+    // Glide the SVFs to unity when the mono one-pole takes over. A
+    // partially spatial voice still needs its filters on the flat signal.
+    let simple = voice
+        .placement
+        .is_some_and(|p| !p.flat && p.blend == 1.0 && cx.parts.tier.target.simple(p.distance));
+    take.on = aim(lane, voice, kit.sample_rate as f32, simple);
     cx.parts.lap(Stage::Sources);
 }
 
@@ -689,6 +694,7 @@ pub(crate) fn deliver(lane: &mut Lane, voice: &mut Voice, take: &mut Take, cx: &
             voice: voice.id,
             bus: usize::from(voice.bus),
             space: [from.space, to.space],
+            lowpass_octaves: voice.lowpass.value + shape.lowpass,
             reverb: [from.reverb, to.reverb],
             delay: [from.delay, to.delay],
         };

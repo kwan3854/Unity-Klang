@@ -40,6 +40,7 @@ const CHECKS: usize = 8;
 
 /// Bits of `klang_capabilities()` that this build implements. Every feature of v1.1 raises its own.
 pub const CAPABILITIES: u32 = CORE
+    | KLANG_CAP_TIERS
     | crate::field::CAPABILITIES
     | crate::instances::CAPABILITIES
     | crate::hdr::CAPABILITIES
@@ -73,6 +74,7 @@ pub(crate) const BATCH: usize = 15;
 /// Control-to-audio message (section 2.2).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Command {
+    Tier(KlangCapabilityTier),
     SetClock(Option<MusicClock>),
     Voice(KlangVoiceCommand),
     Strike {
@@ -226,7 +228,9 @@ pub fn validate(config: &KlangEngineConfig) -> KlangStatus {
         && (-12.0..=-0.3).contains(&config.limiter_ceiling_db)
         && (10.0..=1000.0).contains(&config.limiter_release_ms)
         && (0.0..=4.0).contains(&config.master_gain)
-        && config.reserved == [0; 8];
+        && (config.abi_version >= 0x0001_0002 || config.tier == KLANG_TIER_FULL)
+        && KlangCapabilityTier::try_from(config.tier).is_ok()
+        && config.reserved == [0; 7];
     if valid {
         KlangStatus::Ok
     } else {
@@ -285,7 +289,8 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
         continuous,
         board: Arc::clone(&board),
     };
-    let (features, parts) = parts(Kernels::detect(), &clock);
+    let tier = KlangCapabilityTier::try_from(config.tier)?;
+    let (features, parts) = parts(Kernels::detect(), tier, &clock);
     let renderer = Renderer {
         sample_rate: config.sample_rate,
         test_tone: config.flags & KLANG_ENGINE_FLAG_TEST_TONE != 0,
@@ -319,7 +324,8 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
             config.max_real_voices as usize,
             seed.rotate_left(16),
             links,
-        ),
+        )
+        .with_tier(tier),
         player: Player::new(config.sample_rate),
         master: Master::new(&params, sample_rate),
         params,
@@ -564,6 +570,10 @@ impl Renderer {
         let now = self.now;
         let world = &mut self.world;
         match command {
+            Command::Tier(tier) => {
+                world.parts.tier.set(*tier, self.sample_rate);
+                self.pool.set_tier(*tier);
+            }
             Command::SetClock(clock) => self.player.set_clock(*clock, now),
             Command::Voice(command) => self.apply_voice(command),
             Command::Strike { voice, trigger } => self.pool.strike(*voice, trigger, now),

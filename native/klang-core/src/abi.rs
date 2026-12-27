@@ -70,6 +70,29 @@ pub enum KlangStatus {
     NotImplemented = -13,
 }
 
+/// Rendering policy. The wire format stays a checked u32, so even a corrupt
+/// config can never put an invalid Rust enum discriminant across the ABI.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KlangCapabilityTier {
+    #[default]
+    Full = KLANG_TIER_FULL,
+    HandheldLite = KLANG_TIER_HANDHELD_LITE,
+    UltraCompact = KLANG_TIER_ULTRA_COMPACT,
+}
+
+impl TryFrom<u32> for KlangCapabilityTier {
+    type Error = KlangStatus;
+    fn try_from(raw: u32) -> Result<Self, Self::Error> {
+        match raw {
+            KLANG_TIER_FULL => Ok(Self::Full),
+            KLANG_TIER_HANDHELD_LITE => Ok(Self::HandheldLite),
+            KLANG_TIER_ULTRA_COMPACT => Ok(Self::UltraCompact),
+            _ => Err(KlangStatus::InvalidArgument),
+        }
+    }
+}
+
 pub type KlangEngineHandle = u64;
 pub type KlangVoiceId = u64;
 pub type KlangClipId = u64;
@@ -81,7 +104,7 @@ pub type KlangBusId = u32;
 pub type KlangInstanceId = u64;
 
 abi_consts! {
-    KLANG_ABI_VERSION = 0x00010001;
+    KLANG_ABI_VERSION = 0x00010002;
     KLANG_INVALID_ID = 0;
     KLANG_MAX_ENGINES = 8;
     KLANG_MAX_VIRTUAL_VOICES = 512;
@@ -131,6 +154,10 @@ abi_consts! {
     KLANG_BUS_FIRST_CUSTOM = 8;
     KLANG_BUS_NONE = 0x7FFFFFFF;
     KLANG_ENGINE_FLAG_TEST_TONE = 1 << 0;
+    KLANG_CAP_TIERS = 1 << 27;
+    KLANG_TIER_FULL = 0;
+    KLANG_TIER_HANDHELD_LITE = 1;
+    KLANG_TIER_ULTRA_COMPACT = 2;
     KLANG_FORMAT_F32 = 1;
     KLANG_FORMAT_I16 = 2;
     KLANG_CLIP_FLAG_BORROW_PCM = 1 << 0;
@@ -455,7 +482,8 @@ abi_structs! {
         limiter_release_ms: f32,
         master_gain: f32,
         random_seed: u64,
-        reserved: [u32; 8],
+        tier: u32,
+        reserved: [u32; 7],
     }
     KlangEngineInfo: 64 {
         abi_version: u32,

@@ -87,6 +87,7 @@ namespace Klang
         {
             _api = api;
             _config = config;
+            Tier = config.tier;
             _rng = config.randomSeed != 0 ? config.randomSeed : (uint)Environment.TickCount * 2654435761u | 1u;
             _scratch = new KlangScratch();
             _instances = new KlangInstance[config.maxInstances];
@@ -130,6 +131,8 @@ namespace Klang
             if (_config.output != KlangOutputMode.Offline && AudioSettings.outputSampleRate > 0) _sampleRate = AudioSettings.outputSampleRate;
             if (_sampleRate <= 0) _sampleRate = 48000;
             native.sample_rate = (uint)_sampleRate;
+            if ((uint)Tier > KlangAbi.KLANG_TIER_ULTRA_COMPACT) return KlangError.InvalidArgument;
+            native.tier = (uint)Tier;
             native.flags = _config.testTone ? KlangAbi.KLANG_ENGINE_FLAG_TEST_TONE : 0u;
             native.max_virtual_voices = (uint)_config.maxVirtualVoices;
             native.max_real_voices = (uint)_config.maxRealVoices;

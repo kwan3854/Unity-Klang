@@ -142,6 +142,8 @@ results=$(mktemp)
 trap 'rm -f "$results"' EXIT
 (
   cd native
+  # Isolate the portable graph before host dependencies unify Cargo features.
+  cargo check --locked -p klang-core --no-default-features
   cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo test --locked --workspace
   # Run single-threaded to avoid unrelated allocations contaminating allocator counts.

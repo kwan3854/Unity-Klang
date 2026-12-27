@@ -168,6 +168,7 @@ pub struct Surroundings<'a> {
 
 #[derive(Debug)]
 struct Pools {
+    full: [f32; 2],
     sample_rate: f32,
     half_band: HalfBand,
     eq: Box<[Eq4]>,
@@ -191,6 +192,7 @@ impl Pools {
         }
         Self {
             sample_rate,
+            full: [1.0; 2],
             half_band: HalfBand::new(),
             eq: fill(Pool::Eq, Eq4::default),
             dynamics: fill(Pool::Dynamics, Dynamics::default),
@@ -355,7 +357,7 @@ impl Pools {
             }
             KLANG_DSP_REVERB => {
                 if let Some(reverb) = self.reverbs.get_mut(index) {
-                    reverb.process(wet, audio);
+                    reverb.process_tiered(self.full, wet, audio);
                 }
             }
             _ => {}
@@ -571,6 +573,8 @@ impl Mixer {
         if self.solo_stale {
             self.update_solo();
         }
+        self.pools.full = parts.tier.full;
+        let effects = parts.tier.effects;
         let gate_step = 2.0 * self.fade_step;
         let mut keys = 0;
         if let Some(field) = parts.field.get_mut() {
@@ -597,6 +601,7 @@ impl Mixer {
             let old_fader = core::mem::replace(&mut bus.fader, fader);
 
             // A bus that does nothing to its sound but fade it leaves the field to its parent.
+            let is_return = matches!(index as u32, KLANG_BUS_REVERB_SEND | KLANG_BUS_DELAY_SEND);
             let mut passes = false;
             if let Some(field) = parts.field.get_mut()
                 && field.sounds(index)
@@ -605,7 +610,10 @@ impl Mixer {
                     && keys >> index & 1 == 0
                     && [old_matrix, matrix] == [IDENTITY; 2]
                     && !bus.sends.iter().any(|send| send.taps_fader(index, params));
-                let up = self.route.parent(index).filter(|_| plain);
+                let up = self
+                    .route
+                    .parent(index)
+                    .filter(|_| plain && (!is_return || effects == [1.0; 2]));
                 let settled = field.settle(index, up, [old_fader, fader], &mut audio);
                 passes = settled == Settled::Forwarded;
                 // The rack takes its dry signal from here.
@@ -614,7 +622,19 @@ impl Mixer {
                 }
                 parts.lap(Stage::Decode);
             }
-            self.rack(index, &mut audio, params, at(changed, index), around);
+            self.rack(
+                index,
+                &mut audio,
+                params,
+                at(changed, index),
+                around,
+                effects,
+            );
+            // A bypassed return would double the dry input. Fade the entire
+            // return, including pre-fader sends, before it reaches the graph.
+            if is_return && effects != [1.0; 2] {
+                crossfade(&mut audio, &SILENCE, effects[0], effects[1]);
+            }
             let Some(bus) = self.buses.get_mut(index) else {
                 continue;
             };
@@ -725,6 +745,7 @@ impl Mixer {
         params: &Params,
         changed: u8,
         around: &Surroundings<'_>,
+        effects: [f32; 2],
     ) {
         // A dynamics module follows its key even while there is nothing to turn down.
         let keyed = self.buses.get(index).is_some_and(|bus| {
@@ -808,6 +829,15 @@ impl Mixer {
                 slot.tail_quanta = quanta((tail + 0.5) * 1000.0, self.sample_rate);
                 slot.dirty = false;
             }
+            // Keep edits, bypass and slot retirement live while the rack sleeps.
+            // On waking, clear old histories so no frozen tail can reappear.
+            if effects == [0.0; 2] {
+                slot.stale = true;
+                if let Some((old, ..)) = slot.old.take() {
+                    self.pools.release(old);
+                }
+                continue;
+            }
             if bus.asleep {
                 continue;
             }
@@ -838,12 +868,23 @@ impl Mixer {
                 }
                 crossfade(audio, &input, start, slot.blend);
             }
+            if effects[1] == 0.0 {
+                slot.stale = true;
+            }
         }
         bus.used = used;
-        if old_rack < 1.0 || bus.rack < 1.0 {
+        if effects == [0.0; 2] {
+            return;
+        }
+        let [start, end] = if matches!(index as u32, KLANG_BUS_REVERB_SEND | KLANG_BUS_DELAY_SEND) {
+            [old_rack, bus.rack]
+        } else {
+            [old_rack * effects[0], bus.rack * effects[1]]
+        };
+        if start < 1.0 || end < 1.0 {
             // The dry signal is what the slots were given.
             let dry = self.audio.get(index).copied().unwrap_or(SILENCE);
-            crossfade(audio, &dry, old_rack, bus.rack);
+            crossfade(audio, &dry, start, end);
         }
     }
 
@@ -989,7 +1030,7 @@ pub fn apply_matrix([left, right]: &mut Stereo, from: [f32; 4], to: [f32; 4]) {
 }
 
 /// Blends from `other` to what is in `audio`; the share of `audio` goes from `from` to `to`.
-fn crossfade(audio: &mut Stereo, other: &Stereo, from: f32, to: f32) {
+pub(crate) fn crossfade(audio: &mut Stereo, other: &Stereo, from: f32, to: f32) {
     let step = (to - from) * (1.0 / QUANTUM as f32);
     for (audio, other) in audio.iter_mut().zip(other) {
         for (index, (y, x)) in audio.iter_mut().zip(other).enumerate() {

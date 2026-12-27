@@ -234,6 +234,24 @@ impl Controller {
         self.ends.sample_clock.load(Ordering::Acquire)
     }
 
+    /// Queue a live change. State only follows commands accepted by the ring.
+    pub fn set_tier(&mut self, tier: KlangCapabilityTier) -> Outcome {
+        if self.config.tier != tier as u32 {
+            // A successful downgrade must honor both the hard budget and
+            // every outstanding NEVER_VIRTUAL reservation (including pending).
+            if self.pinned() > tier.voice_budget(self.config.max_real_voices as usize) {
+                return Err(KlangStatus::VoiceLimit);
+            }
+            self.send(Command::Tier(tier), RESERVE)?;
+            self.config.tier = tier as u32;
+        }
+        Ok(())
+    }
+
+    pub fn tier(&self) -> KlangCapabilityTier {
+        KlangCapabilityTier::try_from(self.config.tier).unwrap_or_default()
+    }
+
     pub fn stop_all(&mut self, fade_ms: f32) -> Outcome {
         check(valid::time_ms(fade_ms))?;
         self.send(Command::StopAll { fade_ms }, 0)
@@ -356,18 +374,25 @@ impl Controller {
         }
     }
 
+    fn pinned(&self) -> usize {
+        self.voices
+            .iter()
+            .enumerate()
+            .filter(|(slot, voice)| voice.never_virtual && !self.ended(*slot, voice))
+            .count()
+    }
+
     /// A slot for a voice of this score: a free one, or that of the least important voice below it.
     fn claim(&self, score: f32, never_virtual: bool) -> Outcome<usize> {
         let count = self.voices.len();
         let live = |slot: &usize| !self.ended(*slot, &self.voices[*slot]);
-        if never_virtual {
-            let taken = (0..count)
-                .filter(|slot| self.voices[*slot].never_virtual)
-                .filter(live)
-                .count();
-            if taken >= self.config.max_real_voices as usize {
-                return Err(KlangStatus::VoiceLimit);
-            }
+        if never_virtual
+            && self.pinned()
+                >= self
+                    .tier()
+                    .voice_budget(self.config.max_real_voices as usize)
+        {
+            return Err(KlangStatus::VoiceLimit);
         }
         let free = (0..count)
             .map(|offset| (self.next_slot + offset) % count)

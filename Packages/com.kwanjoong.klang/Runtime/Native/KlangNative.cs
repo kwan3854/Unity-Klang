@@ -5,7 +5,7 @@ using System.Security;
 namespace Klang.Native
 {
     /// <summary>
-    /// The C ABI of klang.h in header order: 52 functions of v1.0 here, 27 of v1.1 in KlangNative.V11.cs. Read every status with <see cref="KlangResult.FromNative"/>.
+    /// The C ABI of klang.h in header order: the base API and tier extension here, with v1.1 in KlangNative.V11.cs. Read every status with <see cref="KlangResult.FromNative"/>.
     /// Engine handles are generational, 0 is none. Nothing here takes a delegate: managed code on the mixer thread would
     /// attach that thread to the scripting runtime, and garbage collections would interrupt all sound again.
     /// </summary>
@@ -39,6 +39,7 @@ namespace Klang.Native
         /// <summary>Once per frame, before events, meters and envelopes are read.</summary>
         [DllImport(Lib)] internal static extern int klang_engine_update(ulong engine);
         [DllImport(Lib)] internal static extern int klang_engine_get_sample_clock(ulong engine, out ulong outSample);
+        [DllImport(Lib)] internal static extern int klang_engine_set_tier(ulong engine, uint tier);
         [DllImport(Lib)] internal static extern int klang_engine_stop_all(ulong engine, float fadeMs);
 
         // ---- Assets and streams

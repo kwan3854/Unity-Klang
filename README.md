@@ -31,6 +31,8 @@ The mixer supports 32 buses, sends, sidechain ducking, snapshots and a master tr
 </picture>
 </details>
 
+For the unreleased ABI 1.2 changes, see [Native capability tiers](docs/CONSOLE_TIERS.md) for the portable Rust build and live budget changes.
+
 ## Install
 
 For desktop builds, choose the **`com.kwanjoong.klang-0.2.0.tgz`** asset from [GitHub Releases](https://github.com/kwan3854/Unity-Klang/releases) when published. In Package Manager, choose **Install package from tarball**. The release workflow assembles the native plugin and `klang-bake` for macOS universal, Windows x64 and Linux x64.

@@ -132,7 +132,7 @@ namespace Klang.Tests
             var extra = new List<string>();
             foreach (FieldInfo field in typeof(KlangAbi).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)) if (field.IsLiteral && !seen.Contains(field.Name)) extra.Add(field.Name);
             Assert.That(extra, Is.Empty, "constants that klang.h does not have");
-            Assert.That(seen.Count, Is.EqualTo(369));
+            Assert.That(seen.Count, Is.EqualTo(373));
         }
 
         [Test]
@@ -147,7 +147,7 @@ namespace Klang.Tests
                 expected.Add(m.Groups[2].Value, signature);
             }
 
-            Assert.That(expected.Count, Is.EqualTo(79));
+            Assert.That(expected.Count, Is.EqualTo(80));
             var actual = new SortedDictionary<string, string>();
             foreach (MethodInfo method in typeof(KlangNative).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
             {
@@ -185,6 +185,7 @@ namespace Klang.Tests
         [Test]
         public void U7_PublicEnumsAndStatusMappingFollowTheHeader()
         {
+            foreach (KlangCapabilityTier tier in Enum.GetValues(typeof(KlangCapabilityTier))) Assert.That(Constant("KLANG_TIER_" + Snake(tier.ToString())), Is.EqualTo((long)tier));
             foreach (KlangMaterialKind material in Enum.GetValues(typeof(KlangMaterialKind))) Assert.That(Constant("KLANG_MATERIAL_" + Snake(material.ToString())), Is.EqualTo((long)material));
             Assert.That(Enum.GetValues(typeof(KlangMaterialKind)).Length, Is.EqualTo((int)KlangAbi.KLANG_MATERIAL_COUNT));
             foreach (KlangBusKind bus in Enum.GetValues(typeof(KlangBusKind))) Assert.That(Constant("KLANG_BUS_" + Snake(bus.ToString())), Is.EqualTo((long)bus));
@@ -292,6 +293,24 @@ namespace Klang.Tests
             Assert.That(created.Error, Is.EqualTo(KlangError.None));
             _engines.Add(created.Value);
             return created.Value;
+        }
+
+        [Test]
+        public void NativeTierChangesKeepTheEngineAndSurviveRebuild()
+        {
+            if (KlangNativeBackend.Instance.Probe() == KlangError.NativeLibraryMissing) Assert.Ignore("audioplugin_klang is missing");
+            KlangEngine engine = Create(null, KlangBackendMode.Native);
+            Assert.That(engine.Tier, Is.EqualTo(KlangCapabilityTier.Full));
+            ulong handle = engine.NativeHandle;
+            Assert.That(engine.SetTier(KlangCapabilityTier.HandheldLite).IsOk);
+            Run(engine, 0.1f);
+            Assert.That(engine.NativeHandle, Is.EqualTo(handle));
+            Assert.That(engine.SetTier((KlangCapabilityTier)99).Error, Is.EqualTo(KlangError.InvalidArgument));
+            Assert.That(engine.Tier, Is.EqualTo(KlangCapabilityTier.HandheldLite));
+            Assert.That(engine.LoadBank(Bank()).IsOk);
+            Assert.That(engine.Tier, Is.EqualTo(KlangCapabilityTier.HandheldLite));
+            Assert.That(engine.SetTier(KlangCapabilityTier.UltraCompact).IsOk);
+            Assert.That(engine.SetTier(KlangCapabilityTier.Full).IsOk);
         }
 
         /// <summary>Renders and updates like a game would. Allocates nothing after the first call.</summary>

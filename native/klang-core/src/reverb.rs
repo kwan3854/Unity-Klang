@@ -56,6 +56,7 @@ pub struct Reverb {
     sample_rate: f32,
     low_cut: StereoSvf,
     low_cut_target: SvfCoefficients,
+    lite: Lite,
     history: [DelayLine; 2],
     lines: [DelayLine; LINES],
     damping: [f32; LINES],
@@ -105,6 +106,7 @@ impl Reverb {
             sample_rate,
             low_cut: StereoSvf::new(through),
             low_cut_target: through,
+            lite: Lite::new(sample_rate),
             history: [history(), history()],
             lines: FDN_DELAYS_48K
                 .map(|delay| DelayLine::new((delay as f32 * sample_rate / 24_000.0) as usize + 8)),
@@ -133,6 +135,7 @@ impl Reverb {
     pub fn heap_bytes(&self) -> usize {
         self.history
             .iter()
+            .chain(&self.lite.lines)
             .chain(&self.lines)
             .chain(&self.output)
             .map(DelayLine::heap_bytes)
@@ -140,12 +143,18 @@ impl Reverb {
     }
 
     pub fn reset(&mut self) {
+        self.lite.clear();
+        self.clear_full();
+        self.fresh = true;
+    }
+
+    fn clear_full(&mut self) {
         let lines = self.history.iter_mut().chain(&mut self.lines);
         lines.chain(&mut self.output).for_each(DelayLine::clear);
         self.low_cut = StereoSvf::new(self.low_cut_target);
         self.damping = [0.0; LINES];
         self.blend = 1.0;
-        self.fresh = true;
+        self.geometry = self.wanted;
     }
 
     /// Sets the targets for the end of the next quantum. `room` is the listener's room for a reverb
@@ -185,6 +194,12 @@ impl Reverb {
             }),
         };
         self.rt60 = limit(rt60, 0.2, 12.0);
+        self.lite.configure(
+            self.rt60,
+            limit(hf_ratio, 0.1, 1.0),
+            fs,
+            limit(late, 0.0, 4.0),
+        );
         let mut mean = 0.0;
         for index in 0..LINES {
             let delay = self.wanted.lines[index];
@@ -228,6 +243,26 @@ impl Reverb {
     /// Seconds after which the tail is 100 dB down.
     pub fn tail_seconds(&self) -> f32 {
         self.rt60 * (100.0 / 60.0) + 0.001 * (MAX_PRE_DELAY_MS + MAX_TAP_MS)
+    }
+
+    /// Only a transition needs both networks. Discard the outgoing history
+    /// after its last audible sample, without freeing the preallocated lines.
+    pub(crate) fn process_tiered(&mut self, full: [f32; 2], wet: f32, audio: &mut Stereo) {
+        if full == [1.0; 2] {
+            self.process(wet, audio);
+        } else if full == [0.0; 2] {
+            self.lite.process(wet, audio);
+        } else {
+            let mut other = *audio;
+            self.process(wet, audio);
+            self.lite.process(wet, &mut other);
+            crate::mixer::crossfade(audio, &other, full[0], full[1]);
+            if full[1] == 0.0 {
+                self.clear_full();
+            } else if full[1] == 1.0 {
+                self.lite.clear();
+            }
+        }
     }
 
     pub fn process(&mut self, wet: f32, audio: &mut Stereo) {
@@ -437,6 +472,75 @@ fn read(
                 let share = from + (to - from) * t;
                 frame[index] = x + (frame[index] - x) * share;
             }
+        }
+    }
+}
+
+/// Four mutually prime delays at 48 kHz and an orthogonal Householder
+/// reflection. Fixed lengths keep changes in room decay free of pitch shifts.
+#[derive(Clone, Debug)]
+struct Lite {
+    lines: [DelayLine; 4],
+    delays: [usize; 4],
+    damping: [f32; 4],
+    filters: [(f32, f32); 4],
+    level: f32,
+    previous: Option<[f32; 2]>,
+}
+
+impl Lite {
+    fn new(rate: f32) -> Self {
+        let delays = [557, 701, 883, 1069].map(|n| (n as f32 * rate / 48_000.0).round() as usize);
+        Self {
+            lines: delays.map(DelayLine::new),
+            delays,
+            damping: [0.0; 4],
+            filters: [(0.0, 0.0); 4],
+            level: 0.0,
+            previous: None,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::clear);
+        self.damping = [0.0; 4];
+        self.previous = None;
+    }
+
+    fn configure(&mut self, rt60: f32, hf_ratio: f32, fs: f32, late: f32) {
+        self.filters = self
+            .delays
+            .map(|delay| fdn_damping(delay as f32, rt60, hf_ratio, fs));
+        let mean = self.filters.iter().map(|(gain, _)| *gain).sum::<f32>() * 0.25;
+        self.level = late * FRAC_1_SQRT_2 * (1.0 - mean * mean).max(0.0).sqrt();
+    }
+
+    fn process(&mut self, wet: f32, audio: &mut Stereo) {
+        let goal = [wet, self.level];
+        let [old_wet, old_level] = self.previous.replace(goal).unwrap_or(goal);
+        let read: [&Block; 4] = core::array::from_fn(|i| self.lines[i].block(self.delays[i]));
+        let mut back = [[0.0; QUANTUM]; 4];
+        let [left, right] = audio;
+        for i in 0..QUANTUM {
+            let mut sum = 0.0;
+            for (line, samples) in read.iter().enumerate() {
+                let (gain, pole) = self.filters[line];
+                let z = &mut self.damping[line];
+                *z = pole * *z + (1.0 - pole) * gain * samples[i] + ANTI_DENORMAL;
+                sum += *z;
+            }
+            for (line, block) in back.iter_mut().enumerate() {
+                let input = if line % 2 == 0 { left[i] } else { right[i] };
+                block[i] = input + self.damping[line] - 0.5 * sum;
+            }
+            let t = (i + 1) as f32 / QUANTUM as f32;
+            let level = old_level + t * (self.level - old_level);
+            let share = old_wet + t * (wet - old_wet);
+            left[i] += (level * (read[0][i] - read[2][i]) - left[i]) * share;
+            right[i] += (level * (read[1][i] - read[3][i]) - right[i]) * share;
+        }
+        for (line, block) in self.lines.iter_mut().zip(&back) {
+            line.push_block(block);
         }
     }
 }

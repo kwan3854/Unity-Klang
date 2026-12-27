@@ -7,7 +7,7 @@ namespace Klang.Native
 {
     internal static partial class KlangAbi
     {
-        internal const uint KLANG_ABI_VERSION = 0x00010001; // major << 16 | minor
+        internal const uint KLANG_ABI_VERSION = 0x00010002; // major << 16 | minor
         internal const uint KLANG_INVALID_ID = 0;
         internal const uint KLANG_MAX_ENGINES = 8;
         internal const uint KLANG_MAX_VIRTUAL_VOICES = 512;
@@ -76,6 +76,10 @@ namespace Klang.Native
         internal const uint KLANG_BUS_FIRST_CUSTOM = 8;
         internal const uint KLANG_BUS_NONE = 0x7FFFFFFF;
 
+        internal const uint KLANG_CAP_TIERS = 1 << 27;
+        internal const uint KLANG_TIER_FULL = 0;
+        internal const uint KLANG_TIER_HANDHELD_LITE = 1;
+        internal const uint KLANG_TIER_ULTRA_COMPACT = 2;
         internal const uint KLANG_ENGINE_FLAG_TEST_TONE = 1 << 0;
 
         // 1 kHz, -20 dBFS peak sine into Master

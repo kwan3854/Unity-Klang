@@ -20,5 +20,9 @@ klang-bake.workspace = true
 klang-codec = { workspace = true, features = ["codec-vorbis", "codec-opus"] }
 realfft.workspace = true
 
+# Offline hardware cycle counts outside the render call.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "=0.2.192"
+
 [lints]
 workspace = true

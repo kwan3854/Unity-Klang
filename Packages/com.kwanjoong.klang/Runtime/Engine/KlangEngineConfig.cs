@@ -6,6 +6,14 @@ using UnityEngine.Audio;
 
 namespace Klang
 {
+    /// <summary>Native mixing budget. All settings retain the device rate and sample clock.</summary>
+    public enum KlangCapabilityTier : uint
+    {
+        Full = KlangAbi.KLANG_TIER_FULL,
+        HandheldLite = KlangAbi.KLANG_TIER_HANDHELD_LITE,
+        UltraCompact = KlangAbi.KLANG_TIER_ULTRA_COMPACT,
+    }
+
     public enum KlangOutputMode : byte
     {
         /// <summary>The native mixer effect, or the managed filter where the effect does not exist.</summary>
@@ -46,6 +54,8 @@ namespace Klang
         [Tooltip("The same seed and the same calls give the same sound. 0 picks one")] public uint randomSeed;
         [Tooltip("Cleaner pitch shifting for twice the sample memory")] public bool highQualityResampling;
         [Tooltip("1 kHz at -20 dBFS into the master bus")] public bool testTone;
+        [Tooltip("Full uses the configured voice count. Handheld Lite uses half, up to 40. Ultra Compact mixes 24 directly.")]
+        public KlangCapabilityTier tier;
         public KlangOutputMode output;
         public KlangBackendMode backend;
         [Tooltip("Empty: the KlangOutput mixer of the package. Your own group needs the 'Klang Master Output' effect")]

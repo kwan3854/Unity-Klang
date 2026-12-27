@@ -906,6 +906,7 @@ impl Slot {
 /// What all evaluations of a quantum have in common.
 #[derive(Clone, Copy)]
 struct Scene<'a> {
+    interval: u64,
     shared: &'a Shared,
     rtpcs: &'a [Rtpc; RTPCS],
     now: u64,
@@ -917,6 +918,12 @@ impl Scene<'_> {
     /// Runs the routes of an instance for one of its voices.
     #[inline]
     fn run(&self, slot: &mut Slot, instance: &mut Instance, heard: &Heard<'_>, fresh: bool) {
+        // An edge, realization or release always evaluates immediately. Pitch
+        // stays sample-clock accurate and the audio-rate carriers keep running.
+        let edge = fresh
+            || heard.starts
+            || heard.real != slot.real
+            || heard.stopping != (slot.released != NEVER);
         (slot.seen, slot.age, slot.real) = (self.now, heard.age, heard.real);
         slot.ran |= heard.age > 0;
         if heard.stopping && slot.released == NEVER {
@@ -924,7 +931,10 @@ impl Scene<'_> {
         }
         instance.seek(self.end, self.rtpcs);
 
-        let every = heard.real || fresh || self.now.is_multiple_of(TICK);
+        let every = edge
+            || self
+                .now
+                .is_multiple_of(if heard.real { self.interval } else { TICK });
         let mut left = if every {
             u32::MAX >> (32 - u32::from(instance.routes)).min(31)
         } else {
@@ -1015,6 +1025,7 @@ impl Carrier {
 /// Modulation on the audio thread. There is one from the first definition on.
 #[derive(Debug)]
 pub struct Modulation {
+    pub(crate) interval: u64,
     shared: Arc<Shared>,
     /// Length of a frame in seconds.
     second: f64,
@@ -1040,6 +1051,7 @@ impl Modulation {
     fn new(shared: Arc<Shared>, sample_rate: u32, slots: usize) -> Self {
         Self {
             shared,
+            interval: QUANTUM as u64,
             second: 1.0 / f64::from(sample_rate.max(1)),
             now: 0,
             end: 0,
@@ -1148,6 +1160,7 @@ impl Modulation {
         }
 
         let scene = Scene {
+            interval: self.interval,
             shared: &self.shared,
             rtpcs: &self.rtpcs,
             now: self.now,
@@ -1253,6 +1266,7 @@ impl Modulation {
             self.runners += 1;
         }
         let scene = Scene {
+            interval: self.interval,
             shared: &self.shared,
             rtpcs: &self.rtpcs,
             now: self.now,
@@ -1828,6 +1842,34 @@ mod tests {
             peak * (1.0 - 128.0 / 480.0),
             1e-6,
         );
+    }
+
+    #[test]
+    fn tiers_thin_only_control_routes_and_refresh_on_release() {
+        let age = source(KLANG_MOD_SOURCE_BUILTIN, KLANG_BUILTIN_AGE_S);
+        let routes = [
+            route(age, KLANG_MOD_PITCH_SEMITONES),
+            route(age, KLANG_MOD_LOWPASS_OCTAVES),
+        ];
+        for (tier, stride) in [
+            (KlangCapabilityTier::Full, 1),
+            (KlangCapabilityTier::HandheldLite, 2),
+            (KlangCapabilityTier::UltraCompact, 4),
+        ] {
+            let mut bench = Bench::new(&routes, &[]);
+            bench.modulation.interval = tier.modulation_interval();
+            bench.begin(2);
+            let mut last = 0.0;
+            for step in 0..8 {
+                let made = bench.quantum(step * 64, true, step >= 5);
+                let seconds = ((step + 1) * 64) as f32 / 48_000.0;
+                assert_eq!(made.pitch, seconds);
+                if step % stride == 0 || step == 5 {
+                    last = seconds;
+                }
+                assert_eq!(made.lowpass, last, "{tier:?} step {step}");
+            }
+        }
     }
 
     #[test]

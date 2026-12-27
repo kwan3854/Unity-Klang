@@ -119,6 +119,10 @@ impl Engine {
         ok(unsafe { klang_engine_render_interleaved_f32(self.0, out.as_mut_ptr(), frames, 2) })
     }
 
+    pub fn set_tier(&self, tier: KlangCapabilityTier) -> Outcome {
+        ok(klang_engine_set_tier(self.0, tier as u32))
+    }
+
     pub fn update(&self) -> Outcome {
         ok(klang_engine_update(self.0))
     }

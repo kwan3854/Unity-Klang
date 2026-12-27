@@ -99,6 +99,7 @@ impl Shape {
 /// Audio halves of the features.
 #[derive(Debug)]
 pub struct Parts {
+    pub(crate) tier: crate::tier::Transition,
     pub field: Seat<field::Field>,
     pub modulation: Seat<modulation::Modulation>,
     pub media: Seat<encoded::Media>,
@@ -155,6 +156,7 @@ impl Parts {
 
     /// Before anything of a quantum is rendered: parameters have their new values.
     pub fn begin(&mut self, now: u64, params: &Params) {
+        self.tier.advance();
         self.field.tidy();
         self.modulation.tidy();
         self.media.tidy();
@@ -164,6 +166,7 @@ impl Parts {
             live.start();
         }
         if let Some(modulation) = self.modulation.get_mut() {
+            modulation.interval = self.tier.target.modulation_interval();
             modulation.tick(now, params);
         }
         self.hdr.follow(params);
@@ -237,6 +240,7 @@ impl Features {
 /// Both halves of every feature, all off.
 pub(crate) fn parts(
     kernels: Kernels,
+    tier: KlangCapabilityTier,
     clock: &alloc::sync::Arc<core::sync::atomic::AtomicU64>,
 ) -> (Features, Parts) {
     let (field_supply, field) = seat(clock);
@@ -255,6 +259,7 @@ pub(crate) fn parts(
             live: live::Live::new(live_supply),
         },
         Parts {
+            tier: crate::tier::Transition::new(tier),
             field,
             modulation,
             media,

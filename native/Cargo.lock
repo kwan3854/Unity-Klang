@@ -190,6 +190,7 @@ dependencies = [
  "klang-ffi",
  "klang-spatial",
  "klang-synth",
+ "libc",
  "realfft",
 ]
 

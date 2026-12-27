@@ -25,7 +25,8 @@ namespace Klang.Native
         public float limiter_release_ms; // 10..1000, default 80
         public float master_gain; // 0..4, default 1
         public ulong random_seed; // same seed and same commands give the same output
-        public fixed uint reserved[8];
+        public uint tier; // KlangCapabilityTier, previously reserved[0]
+        public fixed uint reserved[7];
     }
 
     /// <summary>64 bytes.</summary>

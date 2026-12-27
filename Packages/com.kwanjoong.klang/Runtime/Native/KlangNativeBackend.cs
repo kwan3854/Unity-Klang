@@ -80,12 +80,19 @@ namespace Klang.Native
         internal override int UnbindOutput(ulong token) => KlangNative.klang_unity_plugin_unbind_callback(token);
 
         internal override int ConfigDefault(NativeEngineConfig* config) => KlangNative.klang_engine_config_default(config);
-        internal override int Create(NativeEngineConfig* config, out ulong engine) => KlangNative.klang_engine_create(config, out engine);
+        internal override int Create(NativeEngineConfig* config, out ulong engine)
+        {
+            engine = 0;
+            if (config->tier != KlangAbi.KLANG_TIER_FULL && (KlangNative.klang_capabilities() & KlangAbi.KLANG_CAP_TIERS) == 0)
+                return KlangAbi.KLANG_STATUS_NOT_IMPLEMENTED;
+            return KlangNative.klang_engine_create(config, out engine);
+        }
         internal override int Destroy(ulong engine) => KlangNative.klang_engine_destroy(engine);
         internal override int Info(ulong engine, NativeEngineInfo* info) => KlangNative.klang_engine_get_info(engine, info);
         internal override int Render(ulong engine, float* output, uint frames, uint channels) => KlangNative.klang_engine_render_interleaved_f32(engine, output, frames, channels);
         internal override int Update(ulong engine) => KlangNative.klang_engine_update(engine);
         internal override int SampleClock(ulong engine, out ulong sample) => KlangNative.klang_engine_get_sample_clock(engine, out sample);
+        internal override int SetTier(ulong engine, uint tier) => KlangNative.klang_engine_set_tier(engine, tier);
         internal override int StopAll(ulong engine, float fadeMs) => KlangNative.klang_engine_stop_all(engine, fadeMs);
 
         internal override int ClipCreate(ulong engine, NativeClipDesc* desc, void* pcm, out ulong clip) => KlangNative.klang_clip_create(engine, desc, pcm, out clip);
