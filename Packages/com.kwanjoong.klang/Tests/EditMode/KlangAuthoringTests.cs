@@ -1454,9 +1454,17 @@ namespace Klang.Tests
             KlangResult<KlangCompiledBank> loaded = KlangBankBaker.Load(baked.BinaryPath, bank);
             Assert.That(loaded.IsOk, Is.True, loaded.ToString());
             Assert.That(loaded.Value.ToBytes(), Is.EqualTo(File.ReadAllBytes(baked.BinaryPath)));
-            // A bake may add how each clip is stored. Everything else is what was authored.
-            loaded.Value._media = Array.Empty<KlangCompiledMedia>();
-            Assert.That(loaded.Value.ToBytes(), Is.EqualTo(Compile(bank).ToBytes()));
+            var authored = Compile(bank);
+            Assert.That(loaded.Value.Media.Length, Is.EqualTo(2));
+            Assert.That(loaded.Value.ToBytes().Length, Is.EqualTo(authored.ToBytes().Length + 2 * 12));
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.That(loaded.Value.Media[i].Clip, Is.EqualTo(i));
+                Assert.That(loaded.Value.Media[i].Storage, Is.EqualTo(KlangClipStorage.AdpcmInRam));
+            }
+            // Compare every authored table, with the two storage decisions supplied by the bake.
+            authored._media = loaded.Value.Media.ToArray();
+            Assert.That(loaded.Value.ToBytes(), Is.EqualTo(authored.ToBytes()));
             Assert.That(KlangBankBaker.Load(Output + "/none", bank).Error, Is.EqualTo(KlangError.AssetNotBaked));
         }
     }

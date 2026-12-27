@@ -1,48 +1,35 @@
-# OpenUPM & Semantic Versioning Release Guide
+# Desktop release and OpenUPM
 
-Unity-Klang uses strict **Semantic Versioning (`vMAJOR.MINOR.PATCH`)** so OpenUPM and Unity Package Manager users can pin and upgrade releases safely.
+## Prepare the candidate
 
-## 1. Release Flow (Automated)
+Use a single commit for the package, native libraries, editor tools and gate results. Check that the package version, workspace and member versions, lockfile, changelog and release tag agree. The product version is 0.2.0 and the native ABI is 1.1.
 
-1. Ensure `Packages/com.kwanjoong.klang/package.json` `"version"` matches the target SemVer (e.g. `"0.1.0"`, `"0.2.0"` — never leave `-preview` on a stable release).
-2. Update `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD`.
-3. Commit on `main` and create an annotated tag matching `package.json`:
-   ```bash
-   git tag -a v0.1.0 -m "Release v0.1.0"
-   git push origin main --tags
-   ```
-4. `.github/workflows/release.yml` automatically:
-   - Runs full native CI builds across macOS (universal arm64+x64), Linux x64, and Windows x64.
-   - Verifies that `GITHUB_REF_NAME == v$version`.
-   - Stages all native libraries, validates the package via `scripts/check-all.sh --package`, bundles `com.kwanjoong.klang-X.Y.Z.tgz`, and publishes the GitHub Release.
-5. OpenUPM's automated pipeline detects the new `vX.Y.Z` Git tag within minutes and publishes `com.kwanjoong.klang@X.Y.Z` to `https://package.openupm.com`.
+1. Run `bash scripts/build-native.sh --tools` and `bash scripts/check-all.sh --fast`. On macOS add `--universal` to require both Rust targets. Run `python3 scripts/verify-desktop.py macOS`, substituting `Linux` or `Windows` on the other runners.
+2. Run the [native and Unity gates](SPEC_04_COMMERCIAL_UPGRADE.md#11-acceptance-gates), including `bash scripts/check-all.sh --unity --playmode`. Record the exact editor, backend, hardware, host load, failures and skipped checks. Keep the listening assessment separate.
+3. Run `bash scripts/update-docs.sh --check` and `bash scripts/check-all.sh --package`. Compare the two notice files and the package copy of the MIT license. Check that new dependencies, recordings and the pinned Rust toolchain are covered.
+4. Dispatch [the release workflow](../.github/workflows/release.yml) on the candidate commit for an unpublished test archive. Check the contents on all three hosts. Install from the tarball in a clean project, import a SOFA file and bake and load an encoded bank. Check the player with its matching media file.
+5. Once the candidate is approved, the maintainer creates an annotated tag matching the package version and pushes only that release ref. The tag job checks the version, builds all three pairs, verifies the unpacked package and publishes `com.kwanjoong.klang-0.2.0.tgz` and `SHA256SUMS` on GitHub Releases.
 
-## 2. One-Time OpenUPM Registration
+## Artifact contents
 
-Once `v0.1.0` is tagged and pushed to GitHub, register the package on OpenUPM (`https://openupm.com/packages/add/` or PR to `openupm/openupm` adding `data/packages/com.kwanjoong.klang.yml`):
+| Host | Under `Runtime/Plugins/` | Under `Editor/Tools~/` |
+|---|---|---|
+| macOS arm64 and x86_64 | `macOS/libaudioplugin_klang.dylib` | `macOS/klang-bake` |
+| Linux x64 | `Linux/libaudioplugin_klang.so` | `Linux/klang-bake` |
+| Windows x64 | `Windows/audioplugin_klang.dll` | `Windows/klang-bake.exe` |
+
+CI transfers each pair in a tar archive to preserve executable bits. The final package includes `LICENSE.md`, `Third-Party Notices.txt` and their Unity metadata. In an assembled checkout, `KLANG_DESKTOP=all bash scripts/check-all.sh --package` requires all three pairs. The Git subtree contains only the macOS pair.
+
+## OpenUPM registration
+
+Check for an existing registration before submitting [the package](https://openupm.com/packages/add/). Select GitHub Release tracking so the registry consumes the assembled desktop tarball. Use the registration form’s timestamp and the repository, owner and MIT metadata from [package.json](../Packages/com.kwanjoong.klang/package.json). Set these tracking fields in the registration.
 
 ```yaml
-name: com.kwanjoong.klang
-displayName: Klang Audio
-description: >-
-  Full-stack open-source native audio middleware for Unity (Unity 6+ & Unity 7
-  CoreCLR ready): Rust SIMD DSP, in-editor DAW, raytraced 3D acoustics,
-  interactive music, mixer & physical Foley.
-repoUrl: 'https://github.com/kwan3854/Unity-Klang'
-parentRepoUrl: null
-licenseSpdxId: MIT
-licenseName: MIT License
-topics:
-  - audio
-  - utilities
-hunter: kwan3854
+trackingMode: githubRelease
+githubReleaseAssetName: 'com.kwanjoong.klang-'
 gitTagPrefix: 'v'
-gitTagIgnore: ''
-minVersion: '0.1.0'
-image: 'https://raw.githubusercontent.com/kwan3854/Unity-Klang/main/docs/images/klang-mark.svg'
+minVersion: '0.2.0'
 readme: 'main:README.md'
-readme_zhCN: ''
-displayName_zhCN: ''
-description_zhCN: ''
-createdAt: 1735257600000
 ```
+
+After publication, check the registry version, compare its unpacked binaries and notices with the GitHub archive, then install from the registry in a clean project. Advertise registry installation only after that check succeeds.

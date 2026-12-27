@@ -1,12 +1,12 @@
 # Foley Playground
 
-[Quickstart](../../../../docs/QUICKSTART.md) · [Service contracts](../../Runtime/Core/IKlangEngine.cs) · [Audio manifest](Audio/CORPUS_MANIFEST.json)
+[Quickstart](https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/docs/QUICKSTART.md) · [Service contracts](https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) · [Audio manifest](Audio/CORPUS_MANIFEST.json)
 
 A mallet, six walking surfaces and four connected rooms. The sample pairs **57 CC0 WAVs** with three C# 9 examples. Listen to [boots on wet ground](Audio/foot_puddle_02.wav), [a hammer striking a colander](Audio/hit_colander_02.wav) or [a hemp rope under tension](Audio/loop_rope_creak.wav). Each sound comes from a microphone recording.
 
 ## Set up
 
-1. Install `com.kwanjoong.klang`. Copy `Samples~/FoleyPlayground` from this package into `Assets/FoleyPlayground`. This source preview has no Package Manager sample entry or prebuilt scene.
+1. In Package Manager, open **Klang Audio → Samples → Foley Playground** and choose **Import**. The sample contains scripts and recordings for your own scene.
 2. Import the 16-bit PCM WAVs at 48 kHz. Preserve mono for positioned clips and stereo for music, [room tone](Audio/loop_room_tone_warm.wav) and [flowing water](Audio/loop_water_flow.wav). Keep stem lengths and gains unchanged.
 3. Build the bank described below. The asset keys are **example conventions**. The package does not register them for you.
 4. In your scene controller, construct the classes once using services from one running engine. They are plain C# objects. Call their methods from the main thread and inspect every result. If your assembly uses an asmdef, reference `Klang.Runtime`.
@@ -156,15 +156,21 @@ Create four looping, four-bar segments in the order below. Give each the same fo
 
 `TransitionTo` requests the next bar once. When `TryReadPosition` confirms the segment, `SetStemGain` fades the four stems. The fades follow the reported boundary on the main thread. Only the segment change is quantized. Leave the [win stinger](Audio/music_120_stinger_win.wav) out of the loop.
 
+## 4 · Try a door, HDR and a streamed bank
+
+1. Put adjacent `KlangRoomZone` volumes on the living room and garage. At Z = 6, centre a `KlangPortal` on the doorway with its local XY plane in the opening. Assign both rooms and the door hinge. Play the rope loop on the other side, then close the door and inspect the path in Studio.
+2. Set a polyphony limit of eight and a 20 ms cooldown on the colander event. Repeat the same burst of impacts with the mixer’s HDR window off and on. Watch the window and listen for the room tone between impacts.
+3. The music stems are eight seconds long. To test streaming, explicitly select Vorbis or 48 kHz Opus on a stem in the bank’s media rules. Bake and copy the bank and media together. Load this additional bank with `KlangDirectBankLoader.Begin`, call `Poll` each frame and start the track once the state is `Ready`. Call `Release` when leaving the scene and keep the engine updating through `Released`.
+
 ## Asset provenance
 
 The 24 footsteps, 24 impacts and four texture loops use 25 Freesound recordings from 18 contributors, sourced as high-quality Ogg Vorbis previews. The gravel steps layer two recordings to bring out the crunch of loose stones. Wood impacts combine knocks and falling planks.
 
 The prop names describe the game events. A hollow plastic bowl stands in for the hard hat, three pan strikes for the enamel pot and stick strikes on pillows for cloth thumps. The three colander variations use different channel mixes and playback speeds from one stereo hammer strike.
 
-The four music stems and win stinger use 39 instrument recordings from [VS Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and the [Versilian Community Sample Library](https://github.com/sgossner/VCSL). All recordings and WAV edits are [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). Code is [MIT](../../../../LICENSE).
+The four music stems and win stinger use 39 instrument recordings from [VS Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and the [Versilian Community Sample Library](https://github.com/sgossner/VCSL). All recordings and WAV edits are [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). Code is [MIT](https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/LICENSE).
 
-See [Third-Party Notices](../../../../Third-Party%20Notices.txt) for credits and the [manifest](Audio/CORPUS_MANIFEST.json) for each file’s sources, SHA-256 hashes, format and loop flags. The legacy procedural generator overwrites the recordings if run against this folder. To verify the recorded set, run this command from the repository root.
+See [Third-Party Notices](https://github.com/kwan3854/Unity-Klang/blob/v0.2.0/Third-Party%20Notices.txt) for credits and the [manifest](Audio/CORPUS_MANIFEST.json) for each file’s sources, SHA-256 hashes, format and loop flags. The legacy procedural generator overwrites the recordings if run against this folder. To verify the recorded set, run this command from the repository root.
 
 ```sh
 python3 tools/audio_verify.py Packages/com.kwanjoong.klang/Samples~/FoleyPlayground/Audio --peak -1 --seam -60

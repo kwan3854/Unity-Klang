@@ -2,6 +2,32 @@
 
 [Unity-Klang](README.md) · [Package manifest](Packages/com.kwanjoong.klang/package.json) · [Contributing](CONTRIBUTING.md)
 
+## 0.2.0 · Unreleased
+
+### Added
+
+- First- and second-order Ambisonic soundfields with shared binaural decoding, direct HRTF voices and an offline SOFA importer for custom heads.
+- Room portals, animated door openings, diffraction and transmission. The profiler can show how a sound reaches the listener.
+- Event admission by cooldown, polyphony and audibility, an HDR mix window, shuffle containers, RTPC seek speeds, LFOs, envelopes and random modulation.
+- Media banks with resident PCM or IMA ADPCM and streamed Vorbis or Opus. Auto keeps PCM when an ADPCM candidate scores below 25 dB SNR. Additional banks load and retire by ticket, with optional Addressables and UniTask support.
+- Eight-lane SIMD voice filtering. ABI 1.1 supports up to 256 real voices within 512 voice slots. The default stays at 64 real voices.
+- LiveLink monitoring and temporary overrides for development players, with voice, path and stage timing views in Klang Studio.
+- A Package Manager entry for Foley Playground, desktop baker packaging and package-local licenses and notices.
+
+### Fixed
+
+- Moved CoreCLR initialization of the voice-state interop call to the ABI probe. Updated the Studio capture tool for Unity 7’s parameterless panel repaint.
+- PCM underruns hold the reader at its published boundary. A concurrent refill survives the fade, including across counter wrap and voice handover.
+- Restricted Rust asset and feature installation to the engine. Immediate writes cannot overwrite staged commands. Clip readiness and release notifications survive a saturated telemetry inbox.
+- Borrowed PCM validation rejects invalid float samples and oversized buffers before analysis. Plugin callbacks reject invalid byte strides and in-place channel expansion. Invalid music loop bounds return an error.
+
+### Upgrade notes
+
+- Update the managed package and native plugin together for ABI 1.1. The 60-second ABI 1.0 compatibility session rendered byte-for-byte identical audio and 5,931 matching events on macOS arm64.
+- Rebuild format 2 banks and deploy each `.klangbank` with its matching `.klangmedia`. Use readable mono or stereo sources. Explicit Opus encoding requires 48 kHz.
+- Keep borrowed buffers immutable until `CLIP_RELEASED`. Continue polling while banks retire. The 65,536-clip admission limit counts live clips and release events waiting to be polled.
+- Unity 6 (6000.3.30f1) and Unity 7 CoreCLR (7000.0.0b2) each passed 675 EditMode cases, including six explicit Studio captures, and 14 PlayMode tests. Spatial and codec quality is not yet confirmed by listening tests. See the [measurement record](docs/benchmarks.json) for timing limits and results.
+
 ## 0.1.0 · 2026-12-27
 
 ### Added

@@ -366,7 +366,11 @@ unsafe extern "system" fn get_float_buffer(
     buffer: *mut f32,
     numsamples: c_int,
 ) -> c_int {
-    if !buffer.is_null() && numsamples > 0 {
+    if !buffer.is_null()
+        && buffer.is_aligned()
+        && numsamples > 0
+        && numsamples as usize <= isize::MAX as usize / size_of::<f32>()
+    {
         // SAFETY: Unity provides `numsamples` writable samples.
         unsafe { buffer.write_bytes(0, numsamples as usize) };
     }
@@ -532,7 +536,7 @@ struct Block {
 impl Block {
     /// # Safety
     /// Non-null buffers must hold `length` frames of the given channel counts while the block is in
-    /// use.
+    /// use. Input must be initialized. Buffers must be disjoint or start at the same address.
     unsafe fn new(
         input: *const f32,
         output: *mut f32,
@@ -541,6 +545,16 @@ impl Block {
         outch: c_int,
     ) -> Option<Self> {
         if input.is_null() || output.is_null() || inch < 0 || outch <= 0 {
+            return None;
+        }
+        // Unity may pass more speakers than Klang mixes. Preserve those channels
+        // but reject impossible byte strides and destructive in-place expansion.
+        let samples = (length as usize).checked_mul(inch.max(outch) as usize)?;
+        if samples > isize::MAX as usize / size_of::<f32>()
+            || !input.is_aligned()
+            || !output.is_aligned()
+            || (core::ptr::eq(input, output) && outch > inch)
+        {
             return None;
         }
         Some(Self {

@@ -4,25 +4,27 @@
 
 Start with one scene you can play back the same way twice. A good first pass has a footstep, a moving loop, a door and a music cue. Capture the original mix before changing any routing.
 
-Klang 0.1 has been verified on macOS only. There is no FMOD project, Wwise project or compiled bank importer. Use source WAVs and settings you can reuse. Keep the existing integration available until you have verified the replacement on your target player. The mappings below describe the [public contracts](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) and asset model. Check the capabilities of your build before depending on a feature.
+The [Klang 0.2 measurements](benchmarks.json) cover macOS arm64. There is no FMOD project, Wwise project or compiled bank importer. Use source WAVs and settings you can reuse. Keep the existing integration available until you have verified the replacement on your target player. The mappings below describe the [public contracts](../Packages/com.kwanjoong.klang/Runtime/Core/IKlangEngine.cs) and asset model. Check the capabilities of your build before depending on a feature.
 
 ## Map by behavior
 
 | FMOD Studio | Wwise | Klang destination | First check |
 |---|---|---|---|
 | Event, event instance | Event, playing ID | [KlangEventSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangEventSO.cs), `Play` → `KlangHandle` | Give each event a stable key. Keep the handle for the instance you intend to stop. |
-| Bank | SoundBank | [KlangBankSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangBankSO.cs) | Rebuild the content list from source assets. Keep always-loaded UI separate from level content in your migration plan. |
+| Bank | SoundBank | [KlangBankSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangBankSO.cs) | Rebuild from source and keep each .klangbank with its matching .klangmedia. Use one KlangDirectBankLoader per independently released bank. |
 | Local or global parameter | Game Parameter, RTPC | `KlangRtpcId`, `SetRtpc` or `SetGlobalRtpc`, [KlangRtpcCurve](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangAssetSO.cs) | Write down input units, min/max, initial value, curve target and smoothing. Test both extremes and one middle value. |
 | Labeled parameter, parameter conditions | Switch, State, Switch Container | [KlangSwitchNode](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangNodes.cs), `SetSwitch` | Define group and value keys. Reapply shared game state when creating new instances. |
-| Multi instrument, playlist | Random or Sequence Container | `KlangRandomNode`, `KlangSequenceNode` | Verify weights, repeat avoidance, order and restart behavior. Use a fixed `WithSeed` for tests. |
+| Multi instrument, playlist | Random or Sequence Container | `KlangRandomNode`, `KlangSequenceNode`, `KlangShuffleNode` | Verify weights, repeat avoidance, order and restart behavior. Use a fixed `WithSeed` for tests. |
 | Snapshot | State-driven mix or bus overrides | [KlangSnapshotSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangSnapshotSO.cs), `SetSnapshot` | Recreate gain, low-pass and send overrides. Test priorities and fade both into and out of the mix. |
 | Bus, return, send | Audio Bus, Auxiliary Bus | [KlangMixerSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangMixerSO.cs), `IKlangMixer` | Recreate the bus tree, duck rules and return levels. Apply each reverb send once. |
 | Surface parameters, instrument variants | Material switches and impact events | [KlangMaterialMatrixSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangMaterialMatrixSO.cs), `IKlangFoley` | Preserve the order of striker and target. Vary closing speed, effective mass and surface independently. |
 | 3D event, distance curve | Positioning, Attenuation ShareSet | `KlangSpatialMode`, [KlangAttenuationSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangAttenuationSO.cs), `SetMotion` | Confirm metres, velocity in m/s, rolloff and speaker mode. Avoid duplicate distance attenuation. |
-| Occlusion parameter or geometry | Obstruction, occlusion, rooms and portals | `SetObstruction` per voice, `SetRoom` per listener, [acoustic materials](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangAcousticMaterialSO.cs) | Test open, partly blocked and shut. Klang models direct transmission and early reflections. Diffraction and path finding need separate solutions. |
+| Occlusion parameter or geometry | Obstruction, occlusion, rooms and portals | `SetObstruction` per voice, `SetRoom` per listener, [acoustic materials](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangAcousticMaterialSO.cs) | Test open, partly blocked and shut. Connect adjacent `KlangRoomZone` volumes with a `KlangPortal` and check the hinge angle, transmission and diffracted path in Studio. |
 | Timeline, transition regions, quantized instruments | Interactive Music, segments, transitions, stingers | [KlangMusicTrackSO](../Packages/com.kwanjoong.klang/Runtime/Authoring/KlangMusicTrackSO.cs), `IKlangMusic` | Match tempo, bar lengths and exit points. Use `TransitionTo` for quantized changes. `SetStemGain` starts a fade. |
 
 One Klang handle may own several layers. Save the asset key in a replay or save file and resolve it in the new session. A handle includes an engine token and a generation and expires with the instance.
+
+In 0.2, set per-event and group limits before enabling HDR. Check the admission result when several objects strike together. Once the dry mix is stable, add modulation routes and use LiveLink to compare the same bus levels in a development player.
 
 ## Port a small scene
 

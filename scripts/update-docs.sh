@@ -21,9 +21,11 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
 import json, pathlib, re, sys
 pkg = json.loads(pathlib.Path("Packages/com.kwanjoong.klang/package.json").read_text())
 bench = json.loads(pathlib.Path("docs/benchmarks.json").read_text())
+if pkg["version"] != bench["version"]:
+    sys.exit("Package and benchmark versions differ")
 for md in ("README.md", "README-KR.md"):
     text = pathlib.Path(md).read_text()
-    for img in re.findall(r'src="(docs/images/[^"]+)"', text):
+    for img in re.findall(r'(?:src|srcset)="(docs/images/[^"]+)"', text):
         if not pathlib.Path(img).exists():
             print(f"{md}: missing image {img}", file=sys.stderr)
             sys.exit(1)

@@ -205,11 +205,27 @@ impl ClipData {
             .ok()
             .and_then(|frames| frames.checked_mul(channels))
             .ok_or(KlangStatus::OutOfMemory)?;
+        let width = if desc.format == KLANG_FORMAT_F32 {
+            4
+        } else {
+            2
+        };
+        if pcm.is_null() || len > isize::MAX as usize / width {
+            return Err(KlangStatus::InvalidArgument);
+        }
         let borrow = desc.flags & KLANG_CLIP_FLAG_BORROW_PCM != 0;
         let pcm = if desc.format == KLANG_FORMAT_F32 {
             let pcm = pcm.cast::<f32>();
             if borrow {
                 if !pcm.is_aligned() {
+                    return Err(KlangStatus::InvalidArgument);
+                }
+                // SAFETY: aligned, byte length checked above, initialized by the caller.
+                let samples = unsafe { core::slice::from_raw_parts(pcm, len) };
+                if samples
+                    .iter()
+                    .any(|x| !x.is_finite() || x.is_subnormal() || x.abs() > SAMPLE_LIMIT)
+                {
                     return Err(KlangStatus::InvalidArgument);
                 }
                 Pcm::BorrowedF32(pcm, len)

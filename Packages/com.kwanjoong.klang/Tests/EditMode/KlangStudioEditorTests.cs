@@ -206,23 +206,32 @@ namespace Klang.Tests
             var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             target.Create();
             RenderTexture previous = RenderTexture.active;
-            for (int i = 0; i < 3; i++) // Glyphs enter the atlas during the first pass.
+            Texture2D? image = null;
+            try
             {
-                RenderTexture.active = target;
-                GL.Viewport(new Rect(0, 0, width, height));
-                GL.Clear(true, true, Color.black);
-                Layout();
-                Call(_panel, _panel.GetType(), "Repaint", new Event { type = EventType.Repaint });
-                Call(_panel, _panel.GetType(), "Render");
+                for (int i = 0; i < 3; i++) // Glyphs enter the atlas during the first pass.
+                {
+                    RenderTexture.active = target;
+                    GL.Viewport(new Rect(0, 0, width, height));
+                    GL.Clear(true, true, Color.black);
+                    Layout();
+                    // Unity 7 dropped the Event argument from Panel.Repaint.
+                    if (!Tick(_panel, "Repaint"))
+                        Call(_panel, _panel.GetType(), "Repaint", new Event { type = EventType.Repaint });
+                    Call(_panel, _panel.GetType(), "Render");
+                }
+                image = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                image.Apply();
+                File.WriteAllBytes(path, image.EncodeToPNG());
             }
-            var image = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
-            image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            image.Apply();
-            RenderTexture.active = previous;
-            File.WriteAllBytes(path, image.EncodeToPNG());
-            UnityEngine.Object.DestroyImmediate(image);
-            target.Release();
-            UnityEngine.Object.DestroyImmediate(target);
+            finally
+            {
+                RenderTexture.active = previous;
+                if (image != null) UnityEngine.Object.DestroyImmediate(image);
+                target.Release();
+                UnityEngine.Object.DestroyImmediate(target);
+            }
         }
 
         private static object? Call(object? target, Type type, string name, params object[] arguments)

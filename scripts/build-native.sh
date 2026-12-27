@@ -67,11 +67,11 @@ trap 'rm -rf "$work"' EXIT
   CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\037'; echo "${flags[*]}")
   export CARGO_ENCODED_RUSTFLAGS
   for target in "${targets[@]}"; do
-    cargo build --release -p klang-unity-plugin --target "$target" \
+    cargo build --locked --release -p klang-unity-plugin --target "$target" \
       --message-format=json-render-diagnostics > "$work/$target.jsonl"
     # On its own, so that the library is the same with and without the tool.
     if $tools; then
-      cargo build --release -p klang-bake --target "$target" \
+      cargo build --locked --release -p klang-bake --target "$target" \
         --message-format=json-render-diagnostics > "$work/$target.tools.jsonl"
     fi
   done

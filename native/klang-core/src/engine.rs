@@ -283,7 +283,7 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
         continuous,
         board: Arc::clone(&board),
     };
-    let (features, parts) = parts(Kernels::detect());
+    let (features, parts) = parts(Kernels::detect(), &clock);
     let renderer = Renderer {
         sample_rate: config.sample_rate,
         test_tone: config.flags & KLANG_ENGINE_FLAG_TEST_TONE != 0,

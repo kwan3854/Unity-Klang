@@ -358,6 +358,16 @@ fn malformed_tracks_are_refused() {
         },
         KlangMusicTrackDesc { bus: 20, ..good },
         KlangMusicTrackDesc {
+            loop_start_frame: u64::MAX,
+            loop_end_frame: 300,
+            ..good
+        },
+        KlangMusicTrackDesc {
+            loop_start_frame: 1,
+            loop_end_frame: 256,
+            ..good
+        },
+        KlangMusicTrackDesc {
             loop_end_frame: 9_001,
             ..good
         },

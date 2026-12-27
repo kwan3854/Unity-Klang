@@ -71,7 +71,7 @@ impl<T> core::fmt::Debug for AudioShelf<T> {
 }
 
 /// Makes both sides of a shelf with `count` slots.
-pub fn shelf<T: Send + Sync>(count: usize) -> (ControlShelf<T>, AudioShelf<T>) {
+pub(crate) fn shelf<T: Send + Sync>(count: usize) -> (ControlShelf<T>, AudioShelf<T>) {
     let shelf = Arc::new(Shelf {
         slots: (0..count).map(|_| UnsafeCell::new(None)).collect(),
     });
@@ -136,7 +136,7 @@ impl<T: Send + Sync> ControlShelf<T> {
     }
 
     /// Invalidates the id. The block stays until [`Self::take`].
-    pub fn retire(&mut self, id: u64) -> bool {
+    pub(crate) fn retire(&mut self, id: u64) -> bool {
         let slot = self.find(id);
         if let Some(slot) = slot {
             self.slots[slot].0 = Stage::Retiring;
@@ -145,12 +145,12 @@ impl<T: Send + Sync> ControlShelf<T> {
     }
 
     /// Takes back a block that the audio thread never heard of.
-    pub fn cancel(&mut self, id: u64) -> Option<Box<T>> {
+    pub(crate) fn cancel(&mut self, id: u64) -> Option<Box<T>> {
         if self.retire(id) { self.take(id) } else { None }
     }
 
     /// Removes a retired block once the audio thread has let go of it.
-    pub fn take(&mut self, id: u64) -> Option<Box<T>> {
+    pub(crate) fn take(&mut self, id: u64) -> Option<Box<T>> {
         let (slot, generation) = split(id);
         if self.slots.get(slot) != Some(&(Stage::Retiring, generation)) {
             return None;
@@ -175,7 +175,7 @@ impl<T: Send + Sync> AudioShelf<T> {
         unsafe { (*cell.get()).as_deref() }
     }
 
-    pub fn install(&mut self, id: u64) {
+    pub(crate) fn install(&mut self, id: u64) {
         let (slot, generation) = split(id);
         if let (Some(live), Some(leaving)) = (self.live.get_mut(slot), self.leaving.get_mut(slot)) {
             (*live, *leaving) = (generation, false);
@@ -183,7 +183,7 @@ impl<T: Send + Sync> AudioShelf<T> {
     }
 
     /// Marks the block for [`Self::is_leaving`]. It stays readable until [`Self::release`].
-    pub fn retire(&mut self, id: u64) {
+    pub(crate) fn retire(&mut self, id: u64) {
         let (slot, generation) = split(id);
         if let (Some(live), Some(leaving)) = (self.live.get(slot), self.leaving.get_mut(slot)) {
             *leaving |= *live == generation;
@@ -196,7 +196,7 @@ impl<T: Send + Sync> AudioShelf<T> {
     }
 
     /// Forgets the block. Nothing may use it after this.
-    pub fn release(&mut self, id: u64) {
+    pub(crate) fn release(&mut self, id: u64) {
         let (slot, generation) = split(id);
         if let Some(live) = self.live.get_mut(slot)
             && *live == generation
@@ -227,7 +227,7 @@ pub struct Assets {
 }
 
 impl Assets {
-    pub fn install(&mut self, kind: Kind, id: u64) {
+    pub(crate) fn install(&mut self, kind: Kind, id: u64) {
         match kind {
             Kind::Clip => self.clips.install(id),
             Kind::Patch => self.patches.install(id),
@@ -237,7 +237,7 @@ impl Assets {
         }
     }
 
-    pub fn retire(&mut self, kind: Kind, id: u64) {
+    pub(crate) fn retire(&mut self, kind: Kind, id: u64) {
         match kind {
             Kind::Clip => self.clips.retire(id),
             Kind::Patch => self.patches.retire(id),
@@ -247,7 +247,7 @@ impl Assets {
         }
     }
 
-    pub fn release(&mut self, kind: Kind, id: u64) {
+    pub(crate) fn release(&mut self, kind: Kind, id: u64) {
         match kind {
             Kind::Clip => self.clips.release(id),
             Kind::Patch => self.patches.release(id),

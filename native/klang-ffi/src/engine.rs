@@ -81,7 +81,10 @@ pub unsafe extern "C" fn klang_engine_render_interleaved_f32(
     if out.is_null() {
         return KlangStatus::NullPointer;
     }
-    if frames > MAX_RENDER_FRAMES || !(1..=KLANG_MAX_OUTPUT_CHANNELS).contains(&channels) {
+    if !out.is_aligned()
+        || frames > MAX_RENDER_FRAMES
+        || !(1..=KLANG_MAX_OUTPUT_CHANNELS).contains(&channels)
+    {
         return KlangStatus::InvalidArgument;
     }
     // SAFETY: the caller provides frames * channels samples; the limits above rule out overflow.

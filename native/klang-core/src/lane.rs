@@ -21,7 +21,7 @@ use crate::rt::{Block, QUANTUM, SILENCE, Stereo, at, limit};
 use crate::source::{Modal, Patch, Synth, strike_level};
 use crate::spatial_stage::{Curves, Listener, Outlet, SpatialLane};
 use crate::store::Assets;
-use crate::stream::{StreamFeed, StreamPlan, apply_fade};
+use crate::stream::{StreamPlan, apply_fade};
 use crate::voice::{Edge, NEVER, NEW_VOICE, NO_LANE, Sound, Voice};
 use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI, SQRT_2, TAU};
 
@@ -287,10 +287,9 @@ fn sound(
                 // Filters and walls ring on while the stream rests.
                 return lane.levels.map(|_| channels);
             }
-            let feed = StreamFeed {
-                source,
-                end: voice.stream.end,
-            };
+            let feed = voice.stream.feed(source, plan);
+            let mut cursor = cursor;
+            cursor.head.position = cursor.head.position.wrapping_add(feed.preview);
             lane.resampler.render(
                 &feed,
                 &cursor,

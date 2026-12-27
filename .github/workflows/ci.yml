@@ -30,7 +30,7 @@ jobs:
       run:
         shell: bash
     env:
-      RUSTUP_TOOLCHAIN: stable
+      RUSTUP_TOOLCHAIN: "1.100.1"
       PYTHON: python
       PLATFORM: ${{ matrix.platform }}
     steps:
@@ -48,22 +48,31 @@ jobs:
       - name: Check host and install Rust with Clippy
         run: |
           test "$RUNNER_ARCH" = "${{ matrix.arch }}"
-          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --no-self-update
           # The macOS library is universal.
           if [[ "$RUNNER_OS" == macOS ]]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
           rustc -vV
+          (cd native && cargo metadata --locked --format-version 1 > /dev/null)
       - name: Clippy, workspace tests and real-time zero-allocation tests
         run: bash scripts/check-all.sh --fast
-      - name: Build and stage release plugins
-        run: bash scripts/build-native.sh
-      - name: Check UPM JSON, asset metadata and test host
-        run: bash scripts/check-all.sh --package
+      - name: Build the desktop plugin and editor baker
+        run: |
+          if [[ "$PLATFORM" == macOS ]]; then
+            bash scripts/build-native.sh --tools --universal
+          else
+            bash scripts/build-native.sh --tools
+          fi
+          git diff --exit-code -- native/Cargo.lock
+      - name: Verify the host binaries, notices, corpus and metadata
+        run: |
+          KLANG_DESKTOP="$PLATFORM" bash scripts/check-all.sh --package
+          python scripts/verify-desktop.py "$PLATFORM"
       - name: Archive native files with Unity metadata and executable bits
         if: inputs.release
         working-directory: Packages/com.kwanjoong.klang
         run: |
           COPYFILE_DISABLE=1 tar -cf "../../klang-$PLATFORM.tar" Runtime/Plugins.meta \
-            "Runtime/Plugins/$PLATFORM.meta" "Runtime/Plugins/$PLATFORM"
+            "Runtime/Plugins/$PLATFORM.meta" "Runtime/Plugins/$PLATFORM" "Editor/Tools~/$PLATFORM"
       - uses: actions/upload-artifact@v7
         if: inputs.release
         with:

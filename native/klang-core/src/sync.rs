@@ -84,6 +84,9 @@ impl<T: Copy + Send, const N: usize> Producer<T, N> {
     /// the batch at once.
     #[inline]
     pub fn push_all(&mut self, items: &[T], reserve: usize) -> bool {
+        if self.staged != 0 {
+            return false;
+        }
         let needed = items.len().saturating_add(reserve);
         if N - self.tail.wrapping_sub(self.cached_head) < needed {
             self.cached_head = self.ring.head.0.load(Ordering::Acquire);

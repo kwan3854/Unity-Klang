@@ -51,6 +51,7 @@ namespace Klang.Tests
             tone.bus = KlangBusKind.Sfx;
             tone.spatial = KlangSpatialMode.Flat2D;
             tone.maxInstances = 64;
+            tone.reverbSendDb = -80f; // measure the SFX chain without the independent reverb return
             tone.gainDb = tone.pitchSemitones = new KlangRange(0f, 0f); // no variation: the tests compare levels
             tone.parameters.Add(new KlangRtpcCurve { parameter = "Level", target = KlangRtpcCurve.Target.GainDb, curve = AnimationCurve.Linear(0f, 0f, 1f, -40f), smoothingSeconds = 0f });
             Bank = New<KlangBankSO>("Live/Bank");

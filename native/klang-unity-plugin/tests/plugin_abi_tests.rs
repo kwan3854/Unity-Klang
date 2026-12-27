@@ -495,6 +495,20 @@ fn callbacks_survive_missing_state_and_buffers() {
             process(state, input.as_mut_ptr(), output.as_mut_ptr(), 0, 2, 2),
             UNITY_AUDIODSP_OK
         );
+        let shared = input.as_mut_ptr();
+        assert_eq!(
+            process(state, shared, shared, 2, 1, 2),
+            UNITY_AUDIODSP_ERR_UNSUPPORTED
+        );
+        assert_eq!(
+            process(state, shared, output.as_mut_ptr(), u32::MAX, i32::MAX, 2),
+            UNITY_AUDIODSP_ERR_UNSUPPORTED
+        );
+        assert_eq!(
+            process(state, shared.byte_add(1), output.as_mut_ptr(), 1, 1, 1),
+            UNITY_AUDIODSP_ERR_UNSUPPORTED
+        );
+        assert!(output.iter().all(|x| x.is_nan()));
         // Without an instance the effect still passes audio through.
         assert_eq!(
             process(null_mut(), input.as_mut_ptr(), output.as_mut_ptr(), 2, 2, 2),

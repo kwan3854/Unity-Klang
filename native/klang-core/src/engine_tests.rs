@@ -874,6 +874,41 @@ fn stream(rig: &mut Rig, flags: u32) -> (u64, crate::stream::StreamWriter) {
 }
 
 #[test]
+fn borrowed_floats_must_be_safe_before_analysis() {
+    let desc = KlangClipDesc {
+        struct_size: size_of::<KlangClipDesc>() as u32,
+        format: KLANG_FORMAT_F32,
+        sample_rate: 48_000,
+        channels: 1,
+        flags: KLANG_CLIP_FLAG_BORROW_PCM | KLANG_CLIP_FLAG_HQ_2X,
+        frame_count: 2,
+        ..Default::default()
+    };
+    for bad in [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::from_bits(1),
+        -1001.,
+    ] {
+        let samples = [0., bad];
+        // SAFETY: two initialized samples live throughout the call and result check.
+        let result = unsafe { ClipData::build(&desc, samples.as_ptr().cast()) };
+        assert_eq!(result.err(), Some(KlangStatus::InvalidArgument));
+    }
+}
+
+#[test]
+fn a_supply_cannot_install_into_another_engine() {
+    let (mut a, _) = create(&default_config()).unwrap();
+    let (mut b, _) = create(&default_config()).unwrap();
+    let result = a.feature(|features, _| {
+        b.feature(|_, desk| features.live.configure(KLANG_LIVE_FLAG_VOICES, desk))
+    });
+    assert_eq!(result, Err(KlangStatus::InvalidState));
+}
+
+#[test]
 fn streams_wait_for_their_prefill_and_survive_an_underrun() {
     let mut rig = Rig::new();
     let (id, mut writer) = stream(&mut rig, 0);
@@ -1204,9 +1239,9 @@ fn hostile_requests_are_refused_and_do_not_disturb_the_output() {
     assert!(rms(&rig.left[1_000..]) > 0.01);
 }
 
-/// Memory the game writes to behind our back is silenced, and the bus survives it.
+/// Bad loans are refused. Copied samples are repaired before the bus sees them.
 #[test]
-fn borrowed_garbage_becomes_silence() {
+fn damaged_pcm_is_rejected_or_repaired_before_rendering() {
     let mut rig = Rig::new();
     let mut pcm = vec![0.1f32; 20_000];
     pcm[5_000..5_010].fill(f32::NAN);
@@ -1221,7 +1256,11 @@ fn borrowed_garbage_becomes_silence() {
         frame_count: 20_000,
         ..Default::default()
     };
-    // SAFETY: `pcm` outlives the engine.
+    // SAFETY: initialized samples live through validation. Discard any unexpected result.
+    let refused = unsafe { ClipData::build(&desc, pcm.as_ptr().cast()) };
+    assert_eq!(refused.err(), Some(KlangStatus::InvalidArgument));
+    let desc = KlangClipDesc { flags: 0, ..desc };
+    // SAFETY: pcm contains frame_count mono samples and is copied immediately.
     let clip = unsafe { ClipData::build(&desc, pcm.as_ptr().cast()) }.unwrap();
     let clip = rig.control.add_clip(Box::new(clip)).unwrap();
     let play = KlangVoiceCommand {
@@ -1232,9 +1271,7 @@ fn borrowed_garbage_becomes_silence() {
     rig.render(19_200);
     assert!(rig.left.iter().all(|x| x.is_finite() && x.abs() < 1.0));
     assert!((rig.heard(18_000, 1)[0] - 0.1).abs() < 1e-3);
-    // The interpolator spreads each bad sample over its neighbours.
-    let bad = rig.control.telemetry().sanitized_samples;
-    assert!((12..=30).contains(&bad), "{bad}");
+    assert_eq!(rig.control.telemetry().sanitized_samples, 0);
 }
 
 #[test]

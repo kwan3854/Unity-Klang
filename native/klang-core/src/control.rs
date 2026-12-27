@@ -189,6 +189,7 @@ impl Controller {
             published: &self.published,
             issued: &self.voices,
             board: &ends.board,
+            clock: &ends.sample_clock,
             commands: &mut ends.commands,
             rejected: &mut self.commands_rejected,
         };
@@ -278,8 +279,11 @@ impl Controller {
 
     /// Takes over a finished clip. Building one is slow, so callers do it before they lock.
     pub fn add_clip(&mut self, clip: Box<ClipData>) -> Outcome<KlangClipId> {
+        self.inbox.reserve_clip()?;
         let id = self.ends.clips.put(clip);
-        self.install(Kind::Clip, id.map_err(|_| KlangStatus::CapacityExceeded)?)
+        let id = self.install(Kind::Clip, id.map_err(|_| KlangStatus::CapacityExceeded)?)?;
+        self.inbox.admitted();
+        Ok(id)
     }
 
     pub fn destroy_clip(&mut self, id: KlangClipId) -> Outcome {
@@ -301,7 +305,8 @@ impl Controller {
         &mut self,
         desc: &KlangPcmStreamDesc,
     ) -> Outcome<(KlangPcmStreamId, StreamWriter)> {
-        let (writer, source) = stream::create(desc)?;
+        let (writer, source) =
+            stream::create_for_host(desc, self.config.abi_version == 0x0001_0000)?;
         let id = self.ends.streams.put(Box::new(source));
         let id = self.install(Kind::Stream, id.map_err(|_| KlangStatus::CapacityExceeded)?)?;
         Ok((id, writer))
@@ -999,7 +1004,7 @@ impl Controller {
         self.feature(Features::update);
     }
 
-    /// Moves queued events into `out`, oldest first, and returns how many.
+    /// Moves events into `out`, alternating telemetry and clip lifecycle events, and returns how many.
     pub fn poll_events(&mut self, out: &mut [KlangEvent]) -> usize {
         self.inbox.poll(out)
     }

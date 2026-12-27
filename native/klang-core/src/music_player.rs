@@ -76,7 +76,10 @@ impl Track {
         let first = clips(desc.stems[0]).ok_or(KlangStatus::InvalidHandle)?;
         let looped = match (desc.loop_start_frame, desc.loop_end_frame) {
             (_, 0) => None,
-            (start, end) if start + SHORTEST_LOOP <= end && end <= first.frames => {
+            (start, end)
+                if end <= first.frames
+                    && end.checked_sub(start).is_some_and(|n| n >= SHORTEST_LOOP) =>
+            {
                 Some((start, end))
             }
             _ => return Err(invalid),

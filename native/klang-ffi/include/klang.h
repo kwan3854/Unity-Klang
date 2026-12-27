@@ -1008,7 +1008,8 @@ KLANG_API KlangStatus klang_engine_create(const KlangEngineConfig* config, Klang
 /* Waits for a render in progress, then frees. Later calls with the handle return INVALID_ENGINE. */
 KLANG_API KlangStatus klang_engine_destroy(KlangEngineHandle engine);
 KLANG_API KlangStatus klang_engine_get_info(KlangEngineHandle engine, KlangEngineInfo* out_info);
-/* [audio] Overwrites frames * channels samples. On any error the buffer is filled with silence.
+/* [audio] Overwrites frames * channels samples. Invalid shapes leave output untouched.
+ * With a valid, aligned output buffer an invalid or busy engine produces silence.
  * Output is identical however a span is split into calls. Works in real time and offline. */
 KLANG_API KlangStatus klang_engine_render_interleaved_f32(KlangEngineHandle engine, float* out, uint32_t frames, uint32_t channels);
 /* Once per frame: drains telemetry and frees retired memory. */
@@ -1019,6 +1020,9 @@ KLANG_API KlangStatus klang_engine_stop_all(KlangEngineHandle engine, float fade
 
 /* ---- Assets and streams -------------------------------------------------------------------- */
 
+/* pcm must cover frame_count * channels initialized samples in one allocation, disjoint
+ * from out_clip. Borrowed PCM must be aligned and immutable until CLIP_RELEASED.
+ * Borrowed floats must be finite, zero or normal, with absolute value <= 1000. */
 KLANG_API KlangStatus klang_clip_create(KlangEngineHandle engine, const KlangClipDesc* desc, const void* pcm, KlangClipId* out_clip);
 KLANG_API KlangStatus klang_clip_destroy(KlangEngineHandle engine, KlangClipId clip);
 KLANG_API KlangStatus klang_synth_patch_create(KlangEngineHandle engine, const KlangSynthPatchDesc* desc, KlangSynthId* out_patch);

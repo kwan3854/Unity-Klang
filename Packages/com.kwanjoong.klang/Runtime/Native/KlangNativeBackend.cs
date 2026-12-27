@@ -59,7 +59,10 @@ namespace Klang.Native
                 if (KlangNative.klang_struct_size((uint)i) != StructSizes[i]) return false;
             }
 
-            return true;
+            // The first voice audit may be hundreds of frames into playback.
+            // Resolve its P/Invoke stub during startup, including on CoreCLR.
+            NativeVoiceState idle;
+            return KlangNative.klang_voice_get_state(0, 0, &idle) == KlangAbi.KLANG_STATUS_INVALID_ENGINE;
         }
 
         /// <summary>Destroys what is left, before the domain that knows the handles goes away.</summary>
