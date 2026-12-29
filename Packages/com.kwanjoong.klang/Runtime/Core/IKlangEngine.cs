@@ -12,7 +12,8 @@ namespace Klang
     {
         KlangEngineState State { get; }
         KlangResult<KlangHandle> Play(in KlangPlayRequest request);
-        KlangResult Stop(KlangHandle handle, float fadeSeconds = 0.02f);
+        /// <summary>Omit the duration for the longest authored envelope release (at least 20 ms).</summary>
+        KlangResult Stop(KlangHandle handle, float fadeSeconds = -1f);
         KlangResult SetPaused(KlangHandle handle, bool paused);
         KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity);
         KlangResult SetObstruction(KlangHandle handle, in KlangObstruction obstruction);
@@ -36,7 +37,8 @@ namespace Klang
     {
         KlangResult SetBusGain(KlangBusKind bus, float decibels, float fadeSeconds = 0.05f);
         KlangResult SetBusMute(KlangBusKind bus, bool muted);
-        KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = 0.5f);
+        /// <summary>Omit the duration to use the asset's fade in or fade out.</summary>
+        KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = -1f);
         bool TryReadMeter(KlangBusKind bus, out KlangBusMeter meter);
     }
 

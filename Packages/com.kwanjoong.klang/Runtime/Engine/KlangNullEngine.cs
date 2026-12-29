@@ -12,7 +12,7 @@ namespace Klang
 
         public KlangEngineState State => KlangEngineState.Stopped;
         public KlangResult<KlangHandle> Play(in KlangPlayRequest request) => Off;
-        public KlangResult Stop(KlangHandle handle, float fadeSeconds = 0.02f) => Off;
+        public KlangResult Stop(KlangHandle handle, float fadeSeconds = -1f) => Off;
         public KlangResult SetPaused(KlangHandle handle, bool paused) => Off;
         public KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity) => Off;
         public KlangResult SetObstruction(KlangHandle handle, in KlangObstruction obstruction) => Off;
@@ -29,7 +29,7 @@ namespace Klang
 
         public KlangResult SetBusGain(KlangBusKind bus, float decibels, float fadeSeconds = 0.05f) => Off;
         public KlangResult SetBusMute(KlangBusKind bus, bool muted) => Off;
-        public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = 0.5f) => Off;
+        public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = -1f) => Off;
         public bool TryReadMeter(KlangBusKind bus, out KlangBusMeter meter) { meter = default; return false; }
 
         public KlangResult SetHdr(in KlangHdrSettings settings) => Off;

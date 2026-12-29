@@ -13,7 +13,8 @@ namespace Klang.Components
 
         public KlangEventSO? sound;
         public bool playOnEnable = true;
-        [Min(0f)] public float stopFade = .02f;
+        [Min(-1f), Tooltip("-1 uses the event's release. Zero requests an immediate stop.")]
+        public float stopFade = -1f;
         [Range(-80f, 12f)] public float gainDb;
         public Parameter[] defaults = Array.Empty<Parameter>();
         private float _gain;
@@ -66,7 +67,7 @@ namespace Klang.Components
         public KlangResult Stop()
         {
             if (Owner == null) return KlangError.StaleHandle;
-            var result = Owner.Stop(Handle, Mathf.Max(0f, stopFade));
+            var result = Owner.Stop(Handle, stopFade);
             if (result.Error != KlangError.CommandQueueFull) Untrack();
             return result;
         }

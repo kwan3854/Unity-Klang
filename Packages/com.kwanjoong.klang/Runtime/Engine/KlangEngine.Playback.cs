@@ -146,18 +146,27 @@ namespace Klang
             return gain * (1f - instance.Obstruction.Occlusion * 0.9f);
         }
 
-        public KlangResult Stop(KlangHandle handle, float fadeSeconds = 0.02f)
+        public KlangResult Stop(KlangHandle handle, float fadeSeconds = -1f)
         {
             KlangError error = Resolve(handle, out int index);
             if (error != KlangError.None) return error;
             if (!float.IsFinite(fadeSeconds)) return KlangError.NotFinite;
             ref KlangInstance instance = ref _instances[index];
-            if (instance.Kind == KlangInstanceKind.Track) return StopTrack(fadeSeconds);
+            if (instance.Kind == KlangInstanceKind.Track) return StopTrack(fadeSeconds == -1f ? .02f : fadeSeconds);
             if (instance.Kind == KlangInstanceKind.Stream) return CloseStream(handle);
             // A sequence that starts over does so when somebody stops it, not when it runs out.
             KlangEventData? data = instance.Event;
             if (data != null) for (int i = 0; i < data.Nodes.Length; i++) if (data.Nodes[i].RestartOnStop) data.Nodes[i].Cursor = 0;
-            StopInstance(index, Mathf.Max(0f, fadeSeconds) * 1000f);
+            float fadeMs = Mathf.Max(0f, fadeSeconds) * 1000f;
+            if (fadeSeconds == -1f)
+            {
+                fadeMs = 20f;
+                if (data != null)
+                    foreach (ref readonly var source in data.Modulators.AsSpan())
+                        if (source.Kind == KlangModulatorSO.Kind.Envelope)
+                            fadeMs = Math.Max(fadeMs, source.ReleaseMs);
+            }
+            StopInstance(index, fadeMs);
             return KlangResult.Ok;
         }
 

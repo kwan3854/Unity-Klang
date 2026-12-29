@@ -37,14 +37,17 @@ namespace Klang
         }
 
         /// <summary>Blends a snapshot in or out. Where two set the same bus, the higher priority takes its share first.</summary>
-        public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = 0.5f)
+        public KlangResult SetSnapshot(KlangId snapshot, float weight, float fadeSeconds = -1f)
         {
             if (_engine == 0UL) return KlangError.EngineNotRunning;
             if (!float.IsFinite(weight) || !float.IsFinite(fadeSeconds)) return KlangError.NotFinite;
             int index = -1;
             for (int i = 0; i < _mixer.Snapshots.Count && index < 0; i++) if (_mixer.Snapshots[i].Id == snapshot) index = i;
             if (index < 0) return KlangError.UnknownSnapshot;
-            _mixer.Snapshots[index].Weight = Math.Min(Math.Max(weight, 0f), 1f);
+            var row = _mixer.Snapshots[index];
+            float next = Math.Min(Math.Max(weight, 0f), 1f);
+            if (fadeSeconds == -1f) fadeSeconds = next < row.Weight ? row.FadeOut : row.FadeIn;
+            row.Weight = next;
             return ApplySnapshots(Math.Max(0f, fadeSeconds) * 1000f);
         }
 
