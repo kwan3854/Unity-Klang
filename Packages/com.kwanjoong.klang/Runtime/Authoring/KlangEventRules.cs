@@ -124,6 +124,19 @@ namespace Klang.Authoring
             for (int i = 0; i < node.weights.Count; i++)
                 if (report.Range(At(node, "weights[" + i + "]"), node.weights[i], 0f, 1e6f)) sum += node.weights[i];
             if (node.weights.Count > 0 && sum <= 0f) report.Error(KlangIssueCode.OutOfRange, At(node, "weights"), "all weights are 0, so nothing can be picked");
+            if (node.avoidRepeats > 0 && node.weights.Count > 1 && sum > 0f)
+            {
+                int enabled = 0;
+                bool unequal = false;
+                for (int i = 0; i < node.weights.Count; i++)
+                {
+                    if (node.weights[i] > 0f) enabled++;
+                    unequal |= node.weights[i] != node.weights[0];
+                }
+                if (unequal || enabled <= node.avoidRepeats)
+                    report.Warn(KlangIssueCode.WeightHistory, At(node, "avoidRepeats"),
+                        "Repeat protection changes the odds. Zero-weight choices stay disabled. Set Avoid Repeats to 0 for the written proportions.");
+            }
             if (node.avoidRepeats < 0) report.Error(KlangIssueCode.OutOfRange, At(node, "avoidRepeats"), "must be 0 or more");
         }
 

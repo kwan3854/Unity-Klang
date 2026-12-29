@@ -66,6 +66,14 @@ namespace Klang
             Span<int> history = data.History.AsSpan(n.FirstHistory, n.AvoidRepeats);
             // A fixed seed must give the same pick whatever was played before.
             if (instance.FixedSeed) history = default;
+            if (!history.IsEmpty)
+            {
+                // Keep as much recent history as the enabled choices allow. Otherwise
+                // zero-weight children would become the only candidates.
+                int enabled = 0;
+                for (int i = 0; i < children.Length; i++) if (children[i].Weight > 0f) enabled++;
+                history = history.Slice(0, Math.Min(history.Length, Math.Max(0, enabled - 1)));
+            }
             float total = 0f;
             for (int i = 0; i < children.Length; i++) if (history.IndexOf(i) < 0) total += children[i].Weight;
             int pick = -1;

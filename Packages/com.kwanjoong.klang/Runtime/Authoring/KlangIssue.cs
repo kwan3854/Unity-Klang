@@ -14,7 +14,7 @@ namespace Klang.Authoring
         MissingClip, MissingReference, DuplicateEntry, CountMismatch, InvalidName, InvalidCurve, ClipLength,
         OutOfRange, NotFinite, CapacityExceeded,
         JsonSyntax, JsonSchema, UnresolvedReference, FileAccess,
-        ManagedAudioCallback, ProjectSetting,
+        ManagedAudioCallback, ProjectSetting, WeightHistory,
     }
 
     /// <summary>One problem: where, what, and how bad.</summary>
