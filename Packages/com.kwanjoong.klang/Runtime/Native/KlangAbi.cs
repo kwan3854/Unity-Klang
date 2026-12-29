@@ -77,6 +77,8 @@ namespace Klang.Native
         internal const uint KLANG_BUS_NONE = 0x7FFFFFFF;
 
         internal const uint KLANG_CAP_TIERS = 1 << 27;
+        internal const uint KLANG_CAP_CLIP_END_FADE = 1 << 28;
+        internal const uint KLANG_VOICE_FLAG_FADE_AT_END = 1 << 8;
         internal const uint KLANG_TIER_FULL = 0;
         internal const uint KLANG_TIER_HANDHELD_LITE = 1;
         internal const uint KLANG_TIER_ULTRA_COMPACT = 2;

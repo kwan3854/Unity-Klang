@@ -211,6 +211,23 @@ pub(crate) fn strike(body: &mut Modal, voice: &mut Voice, patch: &Patch, hit: &H
     voice.sinking = 0.001f32.powf(1.0 / ticks.max(1.0));
 }
 
+// Follow the resampler through a pause, seek, pitch glide or late start.
+fn taper(voice: &Voice, frames: u64, offset: usize, [left, right]: &mut Stereo) {
+    if voice.fade_span <= 0.0 {
+        return;
+    }
+    let end = frames << 32;
+    let mut head = voice.head;
+    let delta = voice.delta();
+    let scale = 1.0 / voice.fade_span.max(1.0);
+    for (l, r) in left.iter_mut().zip(right).skip(offset) {
+        head.advance(1, delta);
+        let gain = (end.saturating_sub(head.position) as f32 * scale).min(1.0);
+        *l *= gain;
+        *r *= gain;
+    }
+}
+
 /// Writes one quantum of the source of a voice to `audio`, which is silent, and returns the number of
 /// its channels, or `None` if there is nothing to hear.
 #[allow(clippy::too_many_arguments)]
@@ -262,6 +279,7 @@ fn sound(
                     audio,
                     offset,
                 );
+                taper(voice, clip.frames, offset, audio);
                 if let Some(fade) = feed.fade {
                     apply_fade(audio, fade);
                 }
@@ -281,6 +299,7 @@ fn sound(
                 audio,
                 offset,
             );
+            taper(voice, clip.frames, offset, audio);
         }
         Sound::Stream => {
             let source = cx.assets.streams.get(voice.source)?;

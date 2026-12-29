@@ -123,6 +123,7 @@ enum {
 /* Optional capability. The config and setter use uint32_t on the wire so
    short-enum builds are compatible and invalid values can be rejected. */
 enum { KLANG_CAP_TIERS = 1 << 27 };
+enum { KLANG_CAP_CLIP_END_FADE = 1 << 28 };
 typedef enum KlangCapabilityTier {
     KLANG_TIER_FULL = 0,          /* configured real voice count */
     KLANG_TIER_HANDHELD_LITE = 1, /* half, up to 40 */
@@ -728,6 +729,9 @@ enum {
     KLANG_CAP_LIVE_TELEMETRY = 1 << 26
 };
 
+/* With CLIP_END_FADE, fade_out_ms tapers a one-shot as it approaches its natural
+ * end. The authored span follows the source cursor through pitch changes and pauses. */
+enum { KLANG_VOICE_FLAG_FADE_AT_END = 1 << 8 };
 enum { KLANG_VOICE_FLAG_INSTANCE = 1 << 7 }; /* user_data is KLANG_INSTANCE_VOICE(...) */
 enum { KLANG_SPATIAL_SOUNDFIELD = 3, KLANG_SPATIAL_HRTF_DIRECT = 4 };
 

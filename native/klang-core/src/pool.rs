@@ -283,6 +283,15 @@ impl Pool {
         self.locate(&mut voice, slot, true, cx);
         modulate(&mut voice, slot, now, cx.parts);
         let step = voice.target_step(rate);
+        if sound == Sound::Clip
+            && voice.passes == 0
+            && voice.has(KLANG_VOICE_FLAG_FADE_AT_END)
+            && let Some(clip) = cx.assets.clips.get(voice.source)
+        {
+            let remaining = (clip.frames << 32).saturating_sub(voice.head.position);
+            let requested = command.fade_out_ms * 0.001 * rate as f32 * step as f32;
+            voice.fade_span = requested.min(remaining as f32);
+        }
         voice.head.step = step;
         voice.aims = [step; 2];
         if late > 0 {

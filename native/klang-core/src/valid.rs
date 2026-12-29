@@ -44,7 +44,9 @@ fn point(v: [f32; 3]) -> bool {
 /// PLAY, without what depends on the engine: source, bus and capacity.
 pub fn play(c: &KlangVoiceCommand) -> bool {
     // Whether the instance exists is for `instances` to say.
-    const FLAGS: u32 = ((KLANG_VOICE_FLAG_START_PAUSED << 1) - 1) | KLANG_VOICE_FLAG_INSTANCE;
+    const FLAGS: u32 = ((KLANG_VOICE_FLAG_START_PAUSED << 1) - 1)
+        | KLANG_VOICE_FLAG_INSTANCE
+        | KLANG_VOICE_FLAG_FADE_AT_END;
     c.flags & !FLAGS == 0
         && c.loop_count >= -1
         && c.priority <= 255

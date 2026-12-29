@@ -41,6 +41,7 @@ const CHECKS: usize = 8;
 /// Bits of `klang_capabilities()` that this build implements. Every feature of v1.1 raises its own.
 pub const CAPABILITIES: u32 = CORE
     | KLANG_CAP_TIERS
+    | KLANG_CAP_CLIP_END_FADE
     | crate::field::CAPABILITIES
     | crate::instances::CAPABILITIES
     | crate::hdr::CAPABILITIES

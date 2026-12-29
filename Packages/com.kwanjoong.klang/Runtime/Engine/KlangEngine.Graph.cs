@@ -164,6 +164,11 @@ namespace Klang
                     command.source_kind = KlangAbi.KLANG_SOURCE_CLIP;
                     command.source = clip.Id;
                     command.loop_count = n.Loop ? -1 : 0;
+                    if (!n.Loop && n.FadeOut > 0f && start.Stop == 0 && Has(KlangAbi.KLANG_CAP_CLIP_END_FADE))
+                    {
+                        command.flags |= KlangAbi.KLANG_VOICE_FLAG_FADE_AT_END;
+                        command.fade_out_ms = n.FadeOut * 1000f;
+                    }
                     float offset = clip.Seconds > 0f ? Mathf.Min(n.StartOffset, clip.Seconds * 0.999f) : 0f;
                     command.source_offset_frames = (ulong)(offset * clip.Rate);
                     seconds = n.Loop ? double.PositiveInfinity : (clip.Seconds - offset) / command.pitch;

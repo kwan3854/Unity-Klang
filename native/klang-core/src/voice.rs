@@ -232,6 +232,8 @@ pub(crate) struct Voice {
     pub bend: f32,
     /// Speed correction of a voice-chat stream.
     pub stretch: f32,
+    /// Length of an authored natural fade in source Q32.32 units.
+    pub fade_span: f32,
 
     pub stream: StreamState,
     pub params: KlangContinuousSynthParams,
@@ -301,6 +303,7 @@ pub(crate) const NEW_VOICE: Voice = Voice {
     doppler: ZERO,
     bend: 1.0,
     stretch: 1.0,
+    fade_span: 0.0,
     stream: StreamState::NEW,
     params: NO_PARAMS,
     elapsed: Elapsed {
