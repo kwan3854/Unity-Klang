@@ -7,6 +7,8 @@
 
 **Klang 0.2.0** is an MIT-licensed audio engine for Unity. Author events, mix buses and score a scene in the Unity Editor. The C# API sends commands to a Rust mixer through a C ABI. The native mixer effect renders on Unity’s audio thread.
 
+The [unreleased playback notes](docs/PLAYBACK_SETTINGS.md) cover directional emitters, clip fades, snapshot timing, weighted choices and switching audio devices during music.
+
 ## What changes in 0.2.0
 
 Imagine a crate of bottles tipping over in the next room. The first collision needs a sharp attack. The next fifty shouldn’t drown out a line of dialogue. As the door opens, the listener should hear where the noise is coming from.

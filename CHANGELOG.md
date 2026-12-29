@@ -2,6 +2,14 @@
 
 [Unity-Klang](README.md) · [Package manifest](Packages/com.kwanjoong.klang/package.json) · [Contributing](CONTRIBUTING.md)
 
+## 0.3 development · Unreleased
+
+- A playing stream gets decoding time before a future music deck. A slow seek keeps the old deck playing while the new one prepares.
+- [Emitter direction, natural clip fades, envelope release and snapshot timings](docs/PLAYBACK_SETTINGS.md) follow the authored settings. Explicit durations still take precedence.
+- Repeat protection never revives a disabled choice. Studio warns when the requested history changes the odds.
+- Moving a player fader to silence keeps it silent under snapshots. Unmuting a bus respects the fader.
+- A device-rate change during playback preserves the music clock and active handles on the updated native plug-in. Added optional `KLANG_CAP_OUTPUT_RATE` and `KLANG_CAP_CLIP_END_FADE` with no change to existing C structure layouts.
+
 ## 0.2.0 · Unreleased
 
 ### Added
