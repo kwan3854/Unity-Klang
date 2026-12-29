@@ -231,47 +231,6 @@ namespace Klang
             return KlangResult.Ok;
         }
 
-        public KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity)
-            => Move(handle, position, velocity, null);
-
-        /// <summary>Update the emission cone even when the source only turns in place.</summary>
-        public KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity, Vector3 forward)
-            => Move(handle, position, velocity, forward);
-
-        private KlangResult Move(KlangHandle handle, Vector3 position, Vector3 velocity, Vector3? forward)
-        {
-            KlangError error = Resolve(handle, out int index);
-            if (error != KlangError.None) return error;
-            if (!KlangMath.IsFinite(position) || !KlangMath.IsFinite(velocity)) return KlangError.NotFinite;
-            ref KlangInstance instance = ref _instances[index];
-            if (forward.HasValue && !KlangMath.IsFinite(forward.Value)) return KlangError.NotFinite;
-            Vector3 axis = forward.HasValue ? forward.Value.normalized : instance.Forward;
-            if (instance.HasPosition && instance.Position == position && instance.Velocity == velocity && instance.Forward == axis) return KlangResult.Ok;
-            instance.Forward = axis;
-            instance.Position = position;
-            instance.Velocity = velocity;
-            instance.HasPosition = instance.MotionDirty = true;
-            return KlangResult.Ok;
-        }
-
-        public KlangResult SetObstruction(KlangHandle handle, in KlangObstruction obstruction)
-        {
-            KlangError error = Resolve(handle, out int index);
-            if (error != KlangError.None) return error;
-            if (!float.IsFinite(obstruction.Occlusion) || !float.IsFinite(obstruction.TransmissionLowPassHz)) return KlangError.NotFinite;
-            ref KlangInstance instance = ref _instances[index];
-            instance.Obstruction = new KlangObstruction { Occlusion = Mathf.Clamp01(obstruction.Occlusion), TransmissionLowPassHz = Mathf.Clamp(obstruction.TransmissionLowPassHz, 20f, 22000f) };
-            // Scanners report every frame; only changes one could hear go down.
-            if (!instance.HasObstruction && instance.Obstruction.Occlusion < 0.005f) return KlangResult.Ok;
-            if (!instance.HasObstruction || Mathf.Abs(instance.Obstruction.Occlusion - instance.SentObstruction.Occlusion) > 0.005f
-                || Mathf.Abs(instance.Obstruction.TransmissionLowPassHz - instance.SentObstruction.TransmissionLowPassHz) > instance.SentObstruction.TransmissionLowPassHz * 0.01f)
-            {
-                instance.HasObstruction = instance.AcousticsDirty = true;
-            }
-
-            return KlangResult.Ok;
-        }
-
         public KlangResult SetRtpc(KlangHandle handle, KlangRtpcId parameter, float value)
         {
             KlangError error = Resolve(handle, out int index);
