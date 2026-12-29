@@ -61,7 +61,9 @@ namespace Klang
             var values = new NativeBusParams
             {
                 gain = Math.Min(4f, KlangMath.DbToGain(shadow.HasGain ? shadow.GainDb : _mixer.GainDb[bus]) * _mixer.ReturnGain[bus]), width = 1f, ramp_ms = fadeMs,
-                flags = shadow.Muted ? KlangAbi.KLANG_BUS_FLAG_MUTE : 0u,
+                // A snapshot can replace gain. The native mute gate follows that blend.
+                flags = shadow.Muted || (shadow.HasGain && shadow.GainDb <= -80f)
+                    ? KlangAbi.KLANG_BUS_FLAG_MUTE : 0u,
             };
             int status = _api.BusParams(_engine, bus, &values);
             // A full queue delays a fader by a frame; it must not lose it.
