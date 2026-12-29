@@ -57,7 +57,7 @@ namespace Klang.Editor.Studio
             {
                 case KlangRandomNode _:
                     _isRandom = true;
-                    _share = new ValueBar("", 0f, 4f, 1f, _ => Units.Percent(Share()), compact: true) { tooltip = "Chance of this layer among its siblings" };
+                    _share = new ValueBar("", 0f, 4f, 1f, _ => Units.Percent(Share()), compact: true) { tooltip = "Share before repeat protection. Set Avoid Repeats to 0 for these exact odds." };
                     _share.Changed += v => Set("weights", 1f, v);
                     inParent.Add(_share);
                     break;
