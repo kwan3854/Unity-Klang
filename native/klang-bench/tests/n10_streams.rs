@@ -13,7 +13,7 @@ use klang_core::{
 use std::{
     io::{self, Cursor, Read, Seek, SeekFrom},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -314,27 +314,28 @@ fn insufficient_music_rings_release_the_reservation_without_a_false_start() {
     );
 }
 
+/// Allow head loading but hold subsequent opens on the worker while closed.
+/// No sleeps or I/O in the render call.
+#[derive(Debug)]
+struct Gate {
+    bytes: Arc<[u8]>,
+    closed: AtomicBool,
+}
+impl Provider for Gate {
+    fn open(&self) -> io::Result<Box<dyn Reader>> {
+        let start = Instant::now();
+        while self.closed.load(Ordering::Acquire) {
+            if start.elapsed().as_secs() >= 5 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(Box::new(Cursor::new(self.bytes.clone())))
+    }
+}
+
 #[test]
 fn late_music_readers_keep_the_old_grid_then_enter_at_the_next_beat() {
-    // Allow head loading but hold subsequent opens on the worker until the
-    // first exit has passed. No sleeps or I/O in the render call.
-    #[derive(Debug)]
-    struct Gate {
-        bytes: Arc<[u8]>,
-        closed: AtomicBool,
-    }
-    impl Provider for Gate {
-        fn open(&self) -> io::Result<Box<dyn Reader>> {
-            let start = Instant::now();
-            while self.closed.load(Ordering::Acquire) {
-                if start.elapsed().as_secs() >= 5 {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                thread::sleep(Duration::from_millis(1));
-            }
-            Ok(Box::new(Cursor::new(self.bytes.clone())))
-        }
-    }
     let n = 2 * RATE;
     let bytes = audio(n).encode(Format::Vorbis, 128, 17).unwrap();
     let mut reference = vec![0.; n * 2];
@@ -428,6 +429,265 @@ fn late_music_readers_keep_the_old_grid_then_enter_at_the_next_beat() {
         }
     }
     assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.underruns), 0);
+}
+
+/// A disk that needs 25 ms for every 16 KiB it has not read since the file was opened.
+/// The time passes in audio: the read returns once the renderer has played that much,
+/// so neither the machine nor its load has a say in who runs dry.
+#[derive(Debug)]
+struct SlowDisk {
+    bytes: Arc<[u8]>,
+    slow: AtomicBool,
+    reads: AtomicUsize,
+    playback: Mutex<Option<(Renderer, Vec<f32>)>>,
+}
+impl SlowDisk {
+    fn play(&self, frames: usize) {
+        if let Some((r, pcm)) = self.playback.lock().unwrap().as_mut() {
+            for _ in 0..frames.div_ceil(256) {
+                let mut block = [0.; 512];
+                let before = heap_operations();
+                r.render_interleaved(&mut block, 2);
+                assert_eq!(heap_operations(), before);
+                pcm.extend(block);
+            }
+        }
+    }
+}
+#[derive(Debug)]
+struct SlowProvider(Arc<SlowDisk>);
+impl Provider for SlowProvider {
+    fn open(&self) -> io::Result<Box<dyn Reader>> {
+        struct File(Arc<SlowDisk>, u64, std::collections::HashSet<u64>);
+        impl Read for File {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                let left = &self.0.bytes[(self.1 as usize).min(self.0.bytes.len())..];
+                let n = left
+                    .len()
+                    .min(out.len())
+                    .min(16384 - self.1 as usize % 16384);
+                out[..n].copy_from_slice(&left[..n]);
+                if n > 0 && self.2.insert(self.1 / 16384) && self.0.slow.load(Ordering::Acquire) {
+                    self.0.reads.fetch_add(1, Ordering::AcqRel);
+                    self.0.play(RATE / 40);
+                }
+                self.1 += n as u64;
+                Ok(n)
+            }
+        }
+        impl Seek for File {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                self.1 = match to {
+                    SeekFrom::Start(p) => p,
+                    SeekFrom::Current(d) => self.1.wrapping_add_signed(d),
+                    SeekFrom::End(d) => (self.0.bytes.len() as u64).wrapping_add_signed(d),
+                };
+                Ok(self.1)
+            }
+        }
+        Ok(Box::new(File(self.0.clone(), 0, Default::default())))
+    }
+}
+
+#[test]
+fn a_deck_filled_ahead_never_costs_the_playing_deck_its_refill() {
+    const START: usize = 40 * RATE;
+    let n = 48 * RATE;
+    let bytes: Arc<[u8]> = audio(n).encode(Format::Vorbis, 128, 18).unwrap().into();
+    let mut reference = vec![0.; n * 2];
+    let mut decoder = Decoder::open(Cursor::new(&bytes)).unwrap();
+    assert_eq!(decoder.read(&mut reference).unwrap(), n);
+    let (mut c, r) = setup(4);
+    let latency = c.info().latency_frames as usize;
+    let disk = Arc::new(SlowDisk {
+        bytes: bytes.clone(),
+        slow: false.into(),
+        reads: 0.into(),
+        playback: Mutex::new(Some((r, Vec::new()))),
+    });
+    let provider: Arc<dyn Provider> = Arc::new(SlowProvider(disk.clone()));
+    let clips = [Bytes::Memory(&bytes), Bytes::Provider(&provider)].map(|source| {
+        c.feature(|f, d| {
+            f.media
+                .create(&desc(KLANG_STORAGE_VORBIS_STREAM, n, 1), source, d)
+        })
+        .unwrap()
+    });
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 2);
+    // The new deck has its own gain, so a sample tells which one it comes from.
+    let marker = [KlangMusicMarker {
+        frame: START as u64,
+        marker_id: 1,
+        ..Default::default()
+    }];
+    let [a, b] = [(clips[0], 0.5), (clips[1], 0.25)].map(|(clip, gain)| {
+        let mut track = music_track(clip, 2);
+        track.stem_gain = [gain; 8];
+        c.create_track(&track, &marker).unwrap()
+    });
+    c.transition(&KlangMusicTransition {
+        track: a,
+        entry_marker: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    // One block of 5 ms whenever the worker had 10 ms without a read: it is never short of time.
+    let step = |c: &mut Controller| {
+        let mut seen = usize::MAX;
+        while seen != disk.reads.load(Ordering::Acquire) {
+            seen = disk.reads.load(Ordering::Acquire);
+            thread::sleep(Duration::from_millis(10));
+        }
+        disk.play(256);
+        c.update();
+    };
+    for _ in 0..60 {
+        step(&mut c);
+    }
+    // Everything up to here is known. Now the disk has a long way to the same position.
+    c.feature(|_, d| assert_eq!(d.all_stats().audio.rings.underruns, 0));
+    disk.slow.store(true, Ordering::Release);
+    c.transition(&KlangMusicTransition {
+        track: b,
+        sync_position: 1,
+        quantize: KLANG_QUANTIZE_NEXT_BEAT,
+        ..Default::default()
+    })
+    .unwrap();
+    for _ in 0..200 {
+        step(&mut c);
+        if c.music_position().track == b {
+            break;
+        }
+    }
+    for _ in 0..20 {
+        step(&mut c);
+    }
+    // More than the 341 ms a full ring holds, before the first frame of either stem.
+    assert!(disk.reads.load(Ordering::Acquire) > 14, "a long way");
+    let (_, pcm) = disk.playback.lock().unwrap().take().unwrap();
+    let mut events = [KlangEvent::default(); 64];
+    let count = c.poll_events(&mut events);
+    let starts: Vec<_> = events[..count]
+        .iter()
+        .filter(|e| e.kind == KLANG_EVENT_MUSIC_TRANSITION)
+        .map(|e| (e.track, e.sample_time as usize))
+        .collect();
+    assert_eq!(starts.iter().map(|s| s.0).collect::<Vec<_>>(), [a, b]);
+    let (first, entry) = (starts[0].1, starts[1].1);
+    assert_eq!((entry - first) % (RATE / 2), 0, "enters on a beat");
+    assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.underruns), 0);
+    // Sample by sample: the old deck until the beat, then the new one at the same position.
+    // Each start has a ramp of 1 ms.
+    for (i, heard) in pcm[2 * (first + latency)..].iter().enumerate() {
+        let at = first + i / 2;
+        if at < first + 48 || (entry..entry + 48).contains(&at) {
+            continue;
+        }
+        let gain = if at < entry { 1. } else { 0.5 };
+        let expected = gain * reference[2 * START + i];
+        assert!(
+            (heard - expected).abs() < 5e-6,
+            "{heard} for {expected} at {}",
+            i / 2
+        );
+    }
+}
+
+#[test]
+fn a_transition_outlasts_a_disk_that_is_late_by_seconds() {
+    let n = 6 * RATE;
+    let bytes = audio(n).encode(Format::Vorbis, 128, 19).unwrap();
+    let (mut c, mut r) = setup(1);
+    let gate = Arc::new(Gate {
+        bytes: bytes.into(),
+        closed: AtomicBool::new(false),
+    });
+    let provider: Arc<dyn Provider> = gate.clone();
+    let flat = adpcm::encode(&vec![8192; n * 2], 2).unwrap();
+    let mut create = |storage, id, bytes| {
+        c.feature(|f, d| f.media.create(&desc(storage, n, id), bytes, d))
+            .unwrap()
+    };
+    let old = create(KLANG_STORAGE_ADPCM_RAM, 1, Bytes::Memory(&flat));
+    let new = create(KLANG_STORAGE_VORBIS_STREAM, 2, Bytes::Provider(&provider));
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 1);
+    gate.closed.store(true, Ordering::Release);
+    let [a, b] = [old, new].map(|clip| c.create_track(&music_track(clip, 1), &[]).unwrap());
+    let mut block = [0.; 512];
+    let go = |track, quantize, sync_position| KlangMusicTransition {
+        track,
+        quantize,
+        sync_position,
+        ..Default::default()
+    };
+    c.transition(&go(a, KLANG_QUANTIZE_IMMEDIATE, 0)).unwrap();
+    render(&mut c, &mut r, &mut block);
+    c.transition(&go(b, KLANG_QUANTIZE_NEXT_BEAT, 1)).unwrap();
+    for _ in 0..3 * RATE / 256 {
+        render(&mut c, &mut r, &mut block);
+        assert_eq!(c.music_position().track, a);
+        assert!(block[2 * 256 - 1] == 0.25, "the old deck plays on");
+    }
+    gate.closed.store(false, Ordering::Release);
+    let mut blocks = 0;
+    while c.music_position().track != b {
+        render(&mut c, &mut r, &mut block);
+        blocks += 1;
+        assert!(blocks < 2 * RATE / 256, "dropped");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let mut events = [KlangEvent::default(); 64];
+    let count = c.poll_events(&mut events);
+    let entry = events[..count]
+        .iter()
+        .find(|e| e.kind == KLANG_EVENT_MUSIC_TRANSITION && e.track == b);
+    assert_eq!(
+        entry.unwrap().sample_time % (RATE as u64 / 2),
+        0,
+        "on a beat"
+    );
+    assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.underruns), 0);
+}
+
+#[test]
+fn the_first_stream_plays_on_while_the_control_thread_is_busy() {
+    let n = 2 * RATE;
+    let bytes = audio(n).encode(Format::Vorbis, 128, 20).unwrap();
+    let (mut c, mut r) = setup(1);
+    let clip = c
+        .feature(|f, d| {
+            f.media.create(
+                &desc(KLANG_STORAGE_VORBIS_STREAM, n, 1),
+                Bytes::Memory(&bytes),
+                d,
+            )
+        })
+        .unwrap();
+    wait(&mut c, KLANG_EVENT_CLIP_READY, 1);
+    let track = c.create_track(&music_track(clip, 1), &[]).unwrap();
+    let mut block = [0.; 512];
+    // The worker has gone to rest by then.
+    for _ in 0..20 {
+        render(&mut c, &mut r, &mut block);
+        thread::sleep(Duration::from_millis(5));
+    }
+    c.transition(&KlangMusicTransition {
+        track,
+        ..Default::default()
+    })
+    .unwrap();
+    // No update for the next second, as in a scene load.
+    for _ in 0..RATE / 256 {
+        let before = heap_operations();
+        r.render_interleaved(&mut block, 2);
+        assert_eq!(heap_operations(), before);
+        thread::sleep(Duration::from_millis(6));
+    }
+    c.update();
+    assert_eq!(c.music_position().track, track);
+    assert_eq!(c.feature(|_, d| d.all_stats().audio.rings.underruns), 0);
+    assert!(block.iter().any(|s| s.abs() > 0.01));
 }
 
 #[test]

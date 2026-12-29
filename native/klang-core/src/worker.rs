@@ -135,6 +135,8 @@ pub(crate) struct Ring {
     pub read: AtomicU32,
     pub published: AtomicU64,
     pub speed: AtomicU32,
+    /// Not audible yet. Refill playing rings first.
+    pub ahead: AtomicBool,
     generation: AtomicU32,
     key: AtomicU64,
     frame: AtomicU32,
@@ -149,6 +151,7 @@ impl Ring {
             read: 0.into(),
             published: 0.into(),
             speed: 1.into(),
+            ahead: false.into(),
             generation: 0.into(),
             key: 0.into(),
             frame: 0.into(),

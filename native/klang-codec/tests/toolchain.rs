@@ -166,3 +166,70 @@ fn vorbis_seeks_match_sequential_pcm_across_window_changes() {
         );
     }
 }
+
+#[cfg(feature = "codec-vorbis")]
+#[test]
+fn a_seek_can_index_its_way_in_bounded_steps() {
+    use klang_codec::Decoder;
+    use std::io::{Cursor, Read, Seek, SeekFrom};
+    use std::num::{NonZeroU8, NonZeroU32};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use vorbis_rs::VorbisEncoderBuilder;
+
+    struct Counted(Cursor<Vec<u8>>, Arc<AtomicU64>);
+    impl Read for Counted {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(out)?;
+            self.1.fetch_add(n as u64, Relaxed);
+            Ok(n)
+        }
+    }
+    impl Seek for Counted {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+    const PAGES: usize = 4;
+    let signal = tone(20 * RATE as usize);
+    let mut encoder = VorbisEncoderBuilder::new_with_serial(
+        NonZeroU32::new(RATE).unwrap(),
+        NonZeroU8::MIN,
+        Vec::new(),
+        17,
+    )
+    .minimum_page_data_size(Some(1))
+    .build()
+    .unwrap();
+    encoder.encode_audio_block([&signal]).unwrap();
+    let bytes = encoder.finish().unwrap();
+    let mut pcm = vec![0.; signal.len()];
+    let mut sequential = Decoder::open(Cursor::new(&bytes)).unwrap();
+    assert_eq!(sequential.read(&mut pcm).unwrap(), pcm.len());
+
+    let read = Arc::new(AtomicU64::new(0));
+    let mut decoder = Decoder::open(Counted(Cursor::new(bytes), read.clone())).unwrap();
+    let check = |decoder: &mut Decoder<Counted>, frame: usize, least: usize| {
+        let mut steps = 1;
+        let mut from = read.load(Relaxed);
+        while !decoder.locate(frame as u64, PAGES).unwrap() {
+            // Nothing stale can be heard from half way.
+            assert_eq!(decoder.read(&mut [0.; 64]).unwrap(), 0);
+            // A header and its lacing table are at most 27 + 255 bytes.
+            let to = read.load(Relaxed);
+            assert!(to - from <= (PAGES * 282) as u64, "{} bytes", to - from);
+            (from, steps) = (to, steps + 1);
+        }
+        assert!(steps >= least, "{steps} steps to {frame}");
+        decoder.seek(frame as u64).unwrap();
+        let mut heard = [0.; 512];
+        assert_eq!(decoder.read(&mut heard).unwrap(), heard.len());
+        assert!(heard == pcm[frame..frame + heard.len()], "seek {frame}");
+    };
+    check(&mut decoder, 12 * RATE as usize, 10);
+    // Known ground takes no step, and one that is given up half way does no harm.
+    check(&mut decoder, 5 * RATE as usize + 77, 1);
+    assert!(!decoder.locate(19 * u64::from(RATE), PAGES).unwrap());
+    check(&mut decoder, 3 * RATE as usize + 5, 1);
+    check(&mut decoder, 18 * RATE as usize, 5);
+}

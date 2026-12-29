@@ -320,6 +320,7 @@ impl Media {
 
     /// Reserve the incoming deck's real reader. Leave it stationary until
     /// feed_region takes over, including when waiting across multiple quanta.
+    /// Returns whether the deck may start, or `None` without a ring to reserve.
     pub(crate) fn prepare_stem(
         &mut self,
         reader: Reader,
@@ -327,17 +328,13 @@ impl Media {
         frame: u32,
         passes: u32,
         bounds: (u32, u32),
-    ) -> bool {
+    ) -> Option<bool> {
         let asset = &encoded.asset;
         let Some(heads) = asset.heads() else {
-            return false;
+            return Some(false);
         };
-        let Some(i) = self.slot_index(reader) else {
-            return false;
-        };
-        let (Some(slot), Some(ring)) = (self.slots.get_mut(i), self.rings.get(i)) else {
-            return false;
-        };
+        let i = self.slot_index(reader)?;
+        let (slot, ring) = (self.slots.get_mut(i)?, self.rings.get(i)?);
         let rate = asset.desc.sample_rate;
         let region = Loop {
             start: bounds.0,
@@ -357,13 +354,17 @@ impl Media {
                 ..Default::default()
             };
             ring.speed.store(rate, Relaxed);
+            ring.ahead.store(true, Relaxed);
         }
         slot.seen = true;
         let head = heads.start.len() / (asset.desc.channels as usize).max(1);
         let cached = (head as u32).saturating_sub(frame);
         let buffered = ring.available(slot.generation, 0).max(cached);
-        buffered >= (rate / 20).min(ring.samples.len() as u32 / 2)
-            || (passes == 0 && u64::from(frame) + u64::from(buffered) >= asset.desc.frame_count)
+        Some(
+            buffered >= (rate / 20).min(ring.samples.len() as u32 / 2)
+                || (passes == 0
+                    && u64::from(frame) + u64::from(buffered) >= asset.desc.frame_count),
+        )
     }
     pub fn feed<'a>(
         &'a mut self,
@@ -446,6 +447,7 @@ impl Media {
         }
         slot.seen = true;
         ring.speed.store(advance, Relaxed);
+        ring.ahead.store(false, Relaxed);
         let mut end = place.cursor.head;
         end.advance(
             QUANTUM.saturating_sub(place.offset) as u64,

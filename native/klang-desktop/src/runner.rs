@@ -12,6 +12,10 @@ use std::time::Duration;
 pub trait Task: std::fmt::Debug + Send + 'static {
     fn turn(&mut self) -> bool;
     fn active(&self) -> bool;
+    /// Bound first-start latency when there are assets but the host thread is busy.
+    fn idle_poll_ms(&self) -> Option<f32> {
+        None
+    }
 }
 
 #[derive(Debug)]
@@ -64,6 +68,8 @@ impl Runner {
                                 signal.idle.store(true, Release);
                                 if job.active() {
                                     std::thread::park_timeout(Duration::from_millis(4));
+                                } else if let Some(ms) = job.idle_poll_ms() {
+                                    std::thread::park_timeout(Duration::from_secs_f32(ms / 1000.));
                                 } else {
                                     std::thread::park();
                                 }

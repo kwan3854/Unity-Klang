@@ -716,8 +716,8 @@ audio   ── read position, seek generation (atomics per slot) ──► worke
 ```
 
 - **One worker thread** per engine. It alone reads files, runs codecs and may allocate. The audio thread reads rings and writes atomics. It never signals, waits or frees.
-- The worker sleeps in `park_timeout(4 ms)` when no ring needs data. The control thread unparks it for new work. Polling costs 250 wake-ups per second, and only while streams play.
-- Order: earliest deadline first, `deadline = buffered frames / playback rate`. One refill is `refill_frames` (4,096), so a long decode cannot starve another stream.
+- The worker sleeps in `park_timeout(4 ms)` when no ring needs data. The control thread unparks it for new work. Polling costs 250 wake-ups per second, and only while streams play. While stream clips are loaded but none plays, it looks in every quarter of `head_ms` (50 ms), so a first start does not depend on a control thread that is busy with a scene load.
+- Order: earliest deadline first, `deadline = buffered frames / playback rate`. One refill is `refill_frames` (4,096), so a long decode cannot starve another stream. Rings that are filled ahead of a music transition come after all rings that are heard, and open and index their file in steps of at most 8 page headers. The old deck plays on until the new one can take over at a later boundary, however long the disk takes. Only a lack of free rings drops the transition, after one second: `max_streams` must cover both decks and every other stream.
 - Default ring size is 2¹⁴ frames of stereo `f32` = 131,072 bytes. Positions count **unrolled** frames modulo 2³², loops included, exactly like the PCM streams of v0.1.
 
 **Ring size.** It must cover the slowest refill at the highest pitch:

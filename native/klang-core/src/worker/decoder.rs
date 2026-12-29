@@ -14,6 +14,7 @@ impl Backing for Asset {
 }
 const HISTORY: u32 = 512;
 const SCRATCH_FRAMES: u32 = 4096;
+const SEEK_PAGES: usize = 8;
 type Decoder = klang_codec::Decoder<Source<Asset>>;
 fn open(asset: &Arc<Asset>, counter: &Arc<AtomicU64>) -> Outcome<Decoder> {
     let d = Decoder::open(Source::open(asset, counter).map_err(|_| BAD)?).map_err(|_| BAD)?;
@@ -137,9 +138,19 @@ impl Playback {
             written: 0,
         })
     }
-    fn refill(&mut self, ring: &Ring, buffer: &mut [f32], counter: &Arc<AtomicU64>) -> Outcome {
+    /// Fills `buffer` and publishes it, and returns whether it got all of it. For a ring that is
+    /// not heard yet, opening the file and indexing the way to a seek target are steps of their
+    /// own: each may wait for the disk, and a ring that is heard may need the worker first.
+    fn refill(
+        &mut self,
+        ring: &Ring,
+        buffer: &mut [f32],
+        counter: &Arc<AtomicU64>,
+    ) -> Outcome<bool> {
         let ch = self.asset.desc.channels as usize;
-        let n = buffer.len() / 2;
+        let mut n = buffer.len() / 2;
+        let wanted = n;
+        let ahead = ring.ahead.load(Relaxed);
         let heads = self.asset.heads.get().ok_or(BAD)?;
         let mut done = 0;
         while done < n {
@@ -181,15 +192,31 @@ impl Playback {
             } else {
                 if self.decoder.is_none() {
                     self.decoder = Some(open(&self.asset, counter)?);
+                    if ahead {
+                        n = done;
+                        break;
+                    }
+                }
+                let decoder = self.decoder.as_mut().ok_or(BAD)?;
+                if ahead
+                    && !decoder
+                        .locate(u64::from(self.frame), SEEK_PAGES)
+                        .map_err(|_| BAD)?
+                {
+                    n = done;
+                    break;
                 }
                 decode(
-                    self.decoder.as_mut().ok_or(BAD)?,
+                    decoder,
                     self.frame,
                     &mut buffer[done * ch..(done + take) * ch],
                 )?;
             }
             self.frame += take as u32;
             done += take;
+        }
+        if n == 0 {
+            return Ok(false);
         }
         for x in buffer[..n * ch].chunks_exact(ch) {
             let slot = &ring.samples[self.written as usize & (ring.samples.len() - 1)];
@@ -201,7 +228,7 @@ impl Playback {
             (u64::from(self.generation) << 32) | u64::from(self.written),
             Release,
         );
-        Ok(())
+        Ok(n == wanted)
     }
 }
 
@@ -232,8 +259,12 @@ impl Task for Job {
     fn active(&self) -> bool {
         self.rings.iter().any(Ring::active)
     }
-    /// At most one refill or head chunk per turn. Defer background opens to
-    /// times when every playing reader has more than two refills in hand.
+    fn idle_poll_ms(&self) -> Option<f32> {
+        (!self.assets.is_empty()).then_some(self.cfg.head_ms * 0.25)
+    }
+    /// At most one refill or head chunk per turn. Rings that are heard come first,
+    /// then those of a transition to come. Defer background opens to times when
+    /// every playing reader has more than two refills in hand.
     fn turn(&mut self) -> bool {
         while let Ok(Request(asset)) = self.inbox.try_recv() {
             self.assets.push(asset)
@@ -247,25 +278,32 @@ impl Task for Job {
             self.warm = None;
         }
         let mut first = None;
-        let mut deadline = f32::INFINITY;
+        let mut deadline = (true, f32::INFINITY);
         for (i, (ring, player)) in self.rings.iter().zip(&mut self.active).enumerate() {
             let generation = ring.generation.load(SeqCst);
-            if player.as_ref().is_some_and(|p| {
+            let stale = player.take_if(|p| {
                 p.generation != generation
                     || p.asset.retired.load(Acquire)
                     || p.asset.failed.load(Acquire)
-            }) {
-                *player = None;
-            }
+            });
             if player.is_none() && ring.active() {
                 *player = Playback::begin(ring, &self.assets, generation);
+                // A new target in the same clip keeps the open file and its page index.
+                if let (Some(p), Some(old)) = (player.as_mut(), stale)
+                    && Arc::ptr_eq(&p.asset, &old.asset)
+                {
+                    p.decoder = old.decoder;
+                }
             }
             let Some(p) = player else { continue };
             let buffered = p.written.wrapping_sub(ring.read.load(Acquire)) as i32;
             if buffered > (self.cfg.ring_frames - HISTORY - self.cfg.refill_frames) as i32 {
                 continue;
             }
-            let due = buffered as f32 / ring.speed.load(Relaxed).max(1) as f32;
+            let due = (
+                ring.ahead.load(Relaxed),
+                buffered as f32 / ring.speed.load(Relaxed).max(1) as f32,
+            );
             if due < deadline {
                 deadline = due;
                 first = Some(i);
@@ -278,7 +316,9 @@ impl Task for Job {
                 let mut left = self.cfg.refill_frames as usize;
                 while left > 0 {
                     let n = left.min(SCRATCH_FRAMES as usize);
-                    p.refill(&self.rings[i], &mut self.buffer[..2 * n], &self.counter)?;
+                    if !p.refill(&self.rings[i], &mut self.buffer[..2 * n], &self.counter)? {
+                        break;
+                    }
                     left -= n;
                 }
                 Ok(())
