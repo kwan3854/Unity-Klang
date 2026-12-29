@@ -32,11 +32,15 @@ namespace Klang
         public KlangQuantize Quantize { get; private set; }
         public KlangPlayFlags Flags { get; private set; }
         public ulong Emitter { get; private set; }
+        /// <summary>World emission axis. Zero keeps the authored default (+Z).</summary>
+        public Vector3 Forward { get; private set; }
 
         public KlangPlayRequest(KlangId eventId) : this() => Event = eventId;
 
         public readonly KlangPlayRequest At(Vector3 position, Vector3 velocity = default)
         { var r = this; r.Position = position; r.Velocity = velocity; r.HasPosition = true; return r; }
+        public readonly KlangPlayRequest Facing(Vector3 forward)
+        { var r = this; r.Forward = forward; return r; }
         public readonly KlangPlayRequest WithGain(float decibels) { var r = this; r.GainDb = decibels; return r; }
         public readonly KlangPlayRequest WithPitch(float semitones) { var r = this; r.PitchSemitones = semitones; return r; }
         /// <summary>Fixes the random choices, for tests and replays. 0 takes the engine's own sequence.</summary>

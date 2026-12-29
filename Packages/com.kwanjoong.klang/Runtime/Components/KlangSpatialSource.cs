@@ -17,6 +17,7 @@ namespace Klang.Components
         private int _slot = -1;
         private Transform _transform = null!;
         private bool _sentMotion;
+        private Vector3 _sentForward;
         private KlangMotion _motion;
         private IKlangEngine? _injected;
         protected IKlangEngine? Engine => _injected ?? KlangComponentServices.Current;
@@ -121,8 +122,14 @@ namespace Klang.Components
                 float moved = (p - source.Position).sqrMagnitude;
                 source.Position = p;
                 if ((KlangRoomTracker.Active || source._sentRoom != 0) && (moved > 4f || KlangRoomTracker.Due(i, count))) source.SyncRoom(true);
-                if (moved == 0f && source._sentMotion && source.Velocity.sqrMagnitude == 0f && engine is KlangEngine) continue;
-                source._sentMotion = engine.SetMotion(source.Handle, p, source._motion.Sample(p, deltaTime)).IsOk;
+                Vector3 axis = source._transform.forward;
+                if (moved == 0f && source._sentMotion && source.Velocity.sqrMagnitude == 0f
+                    && engine is KlangEngine && source._sentForward == axis) continue;
+                Vector3 velocity = source._motion.Sample(p, deltaTime);
+                source._sentMotion = engine is KlangEngine native
+                    ? native.SetMotion(source.Handle, p, velocity, axis).IsOk
+                    : engine.SetMotion(source.Handle, p, velocity).IsOk;
+                if (source._sentMotion) source._sentForward = axis;
             }
         }
 

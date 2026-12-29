@@ -219,6 +219,7 @@ namespace Klang
         private static void Place(ref KlangInstance instance, in NativeSpatialParams template, NativeSpatialParams* spatial)
         {
             *spatial = template;
+            if (instance.Forward.sqrMagnitude > 0f) Set(spatial->forward, instance.Forward);
             // An event with a 3D setup but no position plays in 2D until SetMotion gives it one.
             spatial->spatial_blend = instance.HasPosition ? 1f : 0f;
             spatial->position[0] = instance.Position.x; spatial->position[1] = instance.Position.y; spatial->position[2] = instance.Position.z;

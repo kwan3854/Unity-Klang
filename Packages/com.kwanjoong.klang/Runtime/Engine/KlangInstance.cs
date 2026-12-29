@@ -44,7 +44,7 @@ namespace Klang
         internal int StartedFrame;
         internal uint ParameterMask, Rng;
         internal ulong PausedAt;
-        internal Vector3 Position, Velocity;
+        internal Vector3 Position, Velocity, Forward;
         internal KlangObstruction Obstruction, SentObstruction;
         internal float GainDb, PitchSemitones, ReverbSendDb, StopFadeMs, MinDistance, MaxDistance;
         internal int Order; // contacts: which one is older

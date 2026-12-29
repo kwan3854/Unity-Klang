@@ -23,7 +23,7 @@ namespace Klang
             handle = default;
             if (_engine == 0UL) return KlangError.EngineNotRunning;
             if (!request.Event.IsValid) return KlangError.InvalidId;
-            if (!KlangMath.IsFinite(request.Position) || !KlangMath.IsFinite(request.Velocity) || !float.IsFinite(request.GainDb) || !float.IsFinite(request.PitchSemitones)) return KlangError.NotFinite;
+            if (!KlangMath.IsFinite(request.Forward) || !KlangMath.IsFinite(request.Position) || !KlangMath.IsFinite(request.Velocity) || !float.IsFinite(request.GainDb) || !float.IsFinite(request.PitchSemitones)) return KlangError.NotFinite;
             if ((uint)request.Quantize > (uint)KlangQuantize.NextMarker) return KlangError.InvalidArgument;
             if (!_events.TryGetValue(request.Event.Value, out KlangEventData? data)) return _events.Count == 0 ? KlangError.BankNotLoaded : KlangError.UnknownEvent;
             if (data.Root < 0) return KlangError.AssetNotBaked;
@@ -44,6 +44,7 @@ namespace Klang
             instance.PausedAt = _clock;
             instance.Position = request.Position;
             instance.Velocity = request.Velocity;
+            instance.Forward = request.Forward.normalized;
             instance.HasPosition = request.HasPosition;
             instance.Emitter = request.Emitter;
             if (request.Seed != 0)
@@ -222,12 +223,22 @@ namespace Klang
         }
 
         public KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity)
+            => Move(handle, position, velocity, null);
+
+        /// <summary>Update the emission cone even when the source only turns in place.</summary>
+        public KlangResult SetMotion(KlangHandle handle, Vector3 position, Vector3 velocity, Vector3 forward)
+            => Move(handle, position, velocity, forward);
+
+        private KlangResult Move(KlangHandle handle, Vector3 position, Vector3 velocity, Vector3? forward)
         {
             KlangError error = Resolve(handle, out int index);
             if (error != KlangError.None) return error;
             if (!KlangMath.IsFinite(position) || !KlangMath.IsFinite(velocity)) return KlangError.NotFinite;
             ref KlangInstance instance = ref _instances[index];
-            if (instance.HasPosition && instance.Position == position && instance.Velocity == velocity) return KlangResult.Ok;
+            if (forward.HasValue && !KlangMath.IsFinite(forward.Value)) return KlangError.NotFinite;
+            Vector3 axis = forward.HasValue ? forward.Value.normalized : instance.Forward;
+            if (instance.HasPosition && instance.Position == position && instance.Velocity == velocity && instance.Forward == axis) return KlangResult.Ok;
+            instance.Forward = axis;
             instance.Position = position;
             instance.Velocity = velocity;
             instance.HasPosition = instance.MotionDirty = true;
