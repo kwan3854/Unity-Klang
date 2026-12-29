@@ -29,6 +29,13 @@ namespace Klang
 
                 if (_output != null) _output.Release();
                 int status = _api.SetOutputRate(_engine, (uint)rate);
+                // A managed filter can still be finishing its last callback. Keep the
+                // output detached and try on the next frame without blocking either thread.
+                if (status == KlangAbi.KLANG_STATUS_RENDER_BUSY && _output != null)
+                {
+                    _output.RetryDeviceChange();
+                    return;
+                }
                 if (status != KlangAbi.KLANG_STATUS_OK)
                 {
                     _state = KlangEngineState.Faulted;

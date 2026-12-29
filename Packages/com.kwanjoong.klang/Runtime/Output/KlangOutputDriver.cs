@@ -19,7 +19,8 @@ namespace Klang.Output
         private KlangFilterOutput? _filter;
         private KlangFeeder? _filterFeeder;
         private double _startedAt;
-        private bool _confirmed, _nativeFailed;
+        private ulong _clockAtStart;
+        private bool _confirmed, _nativeFailed, _retryDeviceChange;
 
         internal KlangOutputKind Kind { get; private set; }
 
@@ -47,6 +48,7 @@ namespace Klang.Output
             if (this == null || _engine == null) return KlangError.AudioDeviceUnavailable;
             if (!_engine.IsNative) return KlangError.None; // nothing to hear; time runs on the wall clock
             _startedAt = AudioSettings.dspTime;
+            _clockAtStart = _engine.Clock;
             _confirmed = false;
             KlangOutputMode mode = _engine.Config.output;
             if (mode != KlangOutputMode.ManagedFilter && !_nativeFailed)
@@ -71,6 +73,7 @@ namespace Klang.Output
         /// <summary>When this returns, no audio callback renders the engine any more.</summary>
         internal void Release()
         {
+            _retryDeviceChange = false;
             Kind = KlangOutputKind.None;
             _native?.Release();
             _native = null;
@@ -94,9 +97,17 @@ namespace Klang.Output
             if (Application.isPlaying) Tick();
         }
 
+        internal void RetryDeviceChange() => _retryDeviceChange = true;
+
         internal void Tick()
         {
             if (_engine == null) return;
+            if (_retryDeviceChange)
+            {
+                _retryDeviceChange = false;
+                _engine.OnDeviceChanged();
+                return;
+            }
             _engine.Update();
             if (Kind == KlangOutputKind.None) return;
             KlangFeeder feeder = _native != null ? _native.Feeder : _filterFeeder!;
@@ -118,7 +129,8 @@ namespace Klang.Output
         /// </summary>
         private void WatchStart(KlangEngine engine)
         {
-            _confirmed = engine.Clock > 0UL;
+            // A reconnected engine can already have hours on its clock.
+            _confirmed = engine.Clock != _clockAtStart;
             if (_confirmed || AudioSettings.dspTime - _startedAt < StartTimeout) return;
             _confirmed = true; // decide once
             if (Kind != KlangOutputKind.NativeMixerEffect || engine.Config.output != KlangOutputMode.Auto)
