@@ -190,7 +190,8 @@ fn rust_signatures() -> BTreeMap<String, String> {
 fn header_and_rust_agree_on_every_signature() {
     let (c, rust) = (c_signatures(), rust_signatures());
     assert_eq!(c, rust);
-    assert_eq!(c.len(), 80);
+    assert_eq!(c.len(), 81);
+    assert!(c.contains_key("klang_engine_set_output_rate"));
     assert_eq!(ABI_STRUCTS.len(), 41);
 }
 
@@ -261,6 +262,33 @@ fn tiers_validate_wire_values_and_share_the_existing_config_layout() {
     }
     ok(klang_engine_destroy(engine));
     assert_eq!(klang_engine_set_tier(engine, 3), KlangStatus::InvalidEngine);
+}
+
+#[test]
+fn device_rate_requires_a_live_engine_and_idle_renderer() {
+    let _turn = turn();
+    let engine = new_engine();
+    assert_ne!(klang_capabilities() & u64::from(KLANG_CAP_OUTPUT_RATE), 0);
+    assert_ne!(klang_capabilities() & u64::from(KLANG_CAP_CLIP_END_FADE), 0);
+    assert_eq!(
+        klang_engine_set_output_rate(engine, 0),
+        KlangStatus::InvalidArgument
+    );
+    let (slot, version) = slots::resolve(engine).unwrap();
+    let busy = slot
+        .renderer
+        .enter(u64::from(version), |_| {
+            klang_engine_set_output_rate(engine, 44100)
+        })
+        .unwrap();
+    assert_eq!(busy, KlangStatus::RenderBusy);
+    ok(klang_engine_set_output_rate(engine, 44100));
+    ok(render_block(engine).0);
+    ok(klang_engine_destroy(engine));
+    assert_eq!(
+        klang_engine_set_output_rate(engine, 48000),
+        KlangStatus::InvalidEngine
+    );
 }
 
 #[test]

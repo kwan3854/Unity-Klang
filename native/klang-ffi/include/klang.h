@@ -124,6 +124,7 @@ enum {
    short-enum builds are compatible and invalid values can be rejected. */
 enum { KLANG_CAP_TIERS = 1 << 27 };
 enum { KLANG_CAP_CLIP_END_FADE = 1 << 28 };
+enum { KLANG_CAP_OUTPUT_RATE = 1 << 29 };
 typedef enum KlangCapabilityTier {
     KLANG_TIER_FULL = 0,          /* configured real voice count */
     KLANG_TIER_HANDHELD_LITE = 1, /* half, up to 40 */
@@ -1033,6 +1034,10 @@ KLANG_API KlangStatus klang_engine_get_sample_clock(KlangEngineHandle engine, ui
 /* Control thread. Queues an in-place transition at the next render boundary.
    The sample clock, handles and allocated max_real_voices remain unchanged.
    VOICE_LIMIT leaves the current tier intact if too many voices are pinned. */
+/* KLANG_CAP_OUTPUT_RATE. Control thread only, after detaching the output.
+ * Convert render output to 8..192 kHz. Clock, latency and scheduled events stay
+ * in engine samples. Pass the engine rate to remove conversion. */
+KLANG_API KlangStatus klang_engine_set_output_rate(KlangEngineHandle engine, uint32_t sample_rate);
 KLANG_API KlangStatus klang_engine_set_tier(KlangEngineHandle engine, uint32_t tier);
 KLANG_API KlangStatus klang_engine_stop_all(KlangEngineHandle engine, float fade_ms);
 

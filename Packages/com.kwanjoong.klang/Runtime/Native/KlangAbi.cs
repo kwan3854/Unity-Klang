@@ -78,6 +78,7 @@ namespace Klang.Native
 
         internal const uint KLANG_CAP_TIERS = 1 << 27;
         internal const uint KLANG_CAP_CLIP_END_FADE = 1 << 28;
+        internal const uint KLANG_CAP_OUTPUT_RATE = 1 << 29;
         internal const uint KLANG_VOICE_FLAG_FADE_AT_END = 1 << 8;
         internal const uint KLANG_TIER_FULL = 0;
         internal const uint KLANG_TIER_HANDHELD_LITE = 1;

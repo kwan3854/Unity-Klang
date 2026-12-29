@@ -132,7 +132,10 @@ namespace Klang.Tests
             var extra = new List<string>();
             foreach (FieldInfo field in typeof(KlangAbi).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)) if (field.IsLiteral && !seen.Contains(field.Name)) extra.Add(field.Name);
             Assert.That(extra, Is.Empty, "constants that klang.h does not have");
-            Assert.That(seen.Count, Is.EqualTo(373));
+            Assert.That(seen.Count, Is.EqualTo(376));
+            Assert.That(seen, Does.Contain("KLANG_CAP_OUTPUT_RATE"));
+            Assert.That(seen, Does.Contain("KLANG_CAP_CLIP_END_FADE"));
+            Assert.That(seen, Does.Contain("KLANG_VOICE_FLAG_FADE_AT_END"));
         }
 
         [Test]
@@ -147,7 +150,8 @@ namespace Klang.Tests
                 expected.Add(m.Groups[2].Value, signature);
             }
 
-            Assert.That(expected.Count, Is.EqualTo(80));
+            Assert.That(expected.Count, Is.EqualTo(81));
+            Assert.That(expected.ContainsKey("klang_engine_set_output_rate"), Is.True);
             var actual = new SortedDictionary<string, string>();
             foreach (MethodInfo method in typeof(KlangNative).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
             {

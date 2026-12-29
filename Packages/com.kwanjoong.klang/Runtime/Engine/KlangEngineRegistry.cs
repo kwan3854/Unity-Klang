@@ -90,7 +90,7 @@ namespace Klang
 
         private static void TickInEditMode()
         {
-            if (!EditorApplication.isPlaying && Realtime is { } engine) engine.Output?.Tick();
+            if (!EditorApplication.isPlaying && Realtime is { } engine && engine.Output != null) engine.Output.Tick();
         }
 #endif
     }

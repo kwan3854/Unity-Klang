@@ -42,6 +42,7 @@ const CHECKS: usize = 8;
 pub const CAPABILITIES: u32 = CORE
     | KLANG_CAP_TIERS
     | KLANG_CAP_CLIP_END_FADE
+    | KLANG_CAP_OUTPUT_RATE
     | crate::field::CAPABILITIES
     | crate::instances::CAPABILITIES
     | crate::hdr::CAPABILITIES
@@ -293,6 +294,8 @@ pub fn create(config: &KlangEngineConfig) -> Result<(Controller, Renderer), Klan
     let tier = KlangCapabilityTier::try_from(config.tier)?;
     let (features, parts) = parts(Kernels::detect(), tier, &clock);
     let renderer = Renderer {
+        device: None,
+        reconnect: 0,
         sample_rate: config.sample_rate,
         test_tone: config.flags & KLANG_ENGINE_FLAG_TEST_TONE != 0,
         us_per_tick: microseconds_per_tick() as f32,
@@ -453,6 +456,8 @@ impl Retired {
 /// Audio-thread half.
 #[derive(Debug)]
 pub struct Renderer {
+    device: Option<Box<crate::device::Device>>,
+    reconnect: u32,
     sample_rate: u32,
     test_tone: bool,
     us_per_tick: f32,
@@ -492,6 +497,65 @@ impl Renderer {
             + size_of_val(&*self.retired.entries)
     }
 
+    pub(crate) fn set_device(
+        &mut self,
+        ends: &mut crate::control::Ends,
+        rate: u32,
+    ) -> Result<(), KlangStatus> {
+        if !Arc::ptr_eq(&self.sample_clock, &ends.sample_clock) {
+            return Err(KlangStatus::InvalidEngine);
+        }
+        if !(8_000..=192_000).contains(&rate) {
+            return Err(KlangStatus::InvalidArgument);
+        }
+        if self.output_rate() == rate {
+            return Ok(());
+        }
+        // A newly connected device starts from silence even in the middle of a loud sample.
+        self.reconnect = rate / 200;
+        if let Some(old) = self.device.take() {
+            ends.memory_bytes -= old.bytes();
+            ends.latency_frames -= old.latency();
+        }
+        if rate != self.sample_rate {
+            let bridge = Box::new(crate::device::Device::new(
+                self.sample_rate,
+                rate,
+                &self.params,
+            ));
+            self.reconnect += bridge.priming_frames();
+            ends.memory_bytes += bridge.bytes();
+            ends.latency_frames += bridge.latency();
+            self.device = Some(bridge);
+        }
+        Ok(())
+    }
+
+    fn output_rate(&self) -> u32 {
+        self.device.as_ref().map_or(self.sample_rate, |d| d.rate())
+    }
+
+    // Same command boundary as an ordinary render call. The integer phase needs
+    // at most 24 input frames for one device frame, including the widest supported ratio.
+    fn converted_frame(&mut self, fresh: &mut bool) -> [f32; 2] {
+        while self.device.as_ref().is_some_and(|d| d.needs_frame()) {
+            if self.left == 0 {
+                if !*fresh {
+                    self.receive();
+                    *fresh = true;
+                }
+                self.render_quantum();
+                self.left = QUANTUM;
+            }
+            let index = QUANTUM.saturating_sub(self.left);
+            self.left -= 1;
+            if let Some(device) = &mut self.device {
+                device.push([at(&self.block[0], index), at(&self.block[1], index)]);
+            }
+        }
+        self.device.as_mut().map_or([0.0; 2], |d| d.pull())
+    }
+
     /// Overwrites `out` with interleaved audio. One channel gets the mid signal; channels past
     /// the second are silent. A trailing partial frame is silent.
     pub fn render_interleaved(&mut self, out: &mut [f32], channels: usize) {
@@ -501,7 +565,21 @@ impl Renderer {
         let mut fresh = false;
         let mut frames = out.chunks_exact_mut(channels);
         let count = frames.len();
-        let mut rest = count;
+        if self.device.is_some() {
+            for frame in frames.by_ref() {
+                let [l, r] = self.converted_frame(&mut fresh);
+                match frame {
+                    [mono] => *mono = 0.5 * (l + r),
+                    [a, b, tail @ ..] => {
+                        *a = l;
+                        *b = r;
+                        tail.fill(0.0);
+                    }
+                    [] => {}
+                }
+            }
+        }
+        let mut rest = frames.len();
         while rest > 0 {
             if self.left == 0 {
                 if !fresh {
@@ -530,6 +608,14 @@ impl Renderer {
             rest -= take;
         }
         frames.into_remainder().fill(0.0);
+        if self.reconnect > 0 {
+            let scale = 1.0 / (self.output_rate() / 200) as f32;
+            for frame in out.chunks_exact_mut(channels).take(self.reconnect as usize) {
+                let gain = (1.0 - self.reconnect as f32 * scale).max(0.0);
+                frame.iter_mut().for_each(|sample| *sample *= gain);
+                self.reconnect -= 1;
+            }
+        }
         if fresh {
             self.pool.publish();
         }
@@ -820,7 +906,7 @@ impl Renderer {
 
     fn publish(&mut self, frames: usize, started: u64) {
         let us = ticks().wrapping_sub(started) as f32 * self.us_per_tick;
-        let block_us = frames as f32 * 1e6 / self.sample_rate.max(1) as f32;
+        let block_us = frames as f32 * 1e6 / self.output_rate().max(1) as f32;
         let (real, silent) = self.pool.counts();
         let [momentary, short_term, integrated] = self.master.loudness();
         self.world.parts.record(&self.pool, self.now);

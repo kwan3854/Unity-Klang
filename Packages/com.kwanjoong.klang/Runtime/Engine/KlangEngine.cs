@@ -130,6 +130,7 @@ namespace Klang
             // The device decides whenever it plays; a fixed rate is for offline renders.
             if (_config.output != KlangOutputMode.Offline && AudioSettings.outputSampleRate > 0) _sampleRate = AudioSettings.outputSampleRate;
             if (_sampleRate <= 0) _sampleRate = 48000;
+            OutputSampleRate = _sampleRate;
             native.sample_rate = (uint)_sampleRate;
             if ((uint)Tier > KlangAbi.KLANG_TIER_ULTRA_COMPACT) return KlangError.InvalidArgument;
             native.tier = (uint)Tier;
@@ -186,7 +187,7 @@ namespace Klang
         /// </summary>
         private KlangError Rebuild()
         {
-            _output?.Release();
+            if (_output != null) _output.Release();
             StopNative();
             _clips.Invalidate();
             KlangError error = StartNative();
@@ -197,8 +198,8 @@ namespace Klang
         }
 
         /// <summary>
-        /// The engine started over, for example because the headphones run at another sample rate. Everything stopped and old
-        /// handles are foreign now: start music and loops again here.
+        /// The engine started over, for example after a bank replacement. Everything stopped and old
+        /// handles are foreign now. A live rate conversion raises OutputChanged without a restart.
         /// </summary>
         public event Action? Restarted;
 
@@ -206,9 +207,7 @@ namespace Klang
         internal void OnDeviceChanged()
         {
             if (_disposed || _output == null) return;
-            int rate = AudioSettings.outputSampleRate;
-            if (rate > 0 && rate != _sampleRate) Rebuild();
-            else if (_state != KlangEngineState.Suspended && _output.Rebind() != KlangError.None) _state = KlangEngineState.Faulted;
+            RebindDevice(AudioSettings.outputSampleRate);
         }
 
         public KlangEngineState State => _state;
@@ -293,7 +292,7 @@ namespace Klang
             if (_disposed) return;
             _disposed = true;
             // The output lets go first: from then on no callback can reach the engine.
-            _output?.Dispose();
+            if (_output != null) _output.Dispose();
             _output = null;
             StopNative();
             _scratch.Dispose();

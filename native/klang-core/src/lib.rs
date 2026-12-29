@@ -40,6 +40,7 @@ pub mod colour;
 pub mod control;
 pub mod defaults;
 pub mod delay;
+mod device;
 pub mod dsp;
 pub mod dynamics;
 pub mod encoded;

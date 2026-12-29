@@ -163,15 +163,12 @@ namespace Klang.Tests
             spatial.cone_outer_deg = 90;
             spatial.cone_outer_gain = .01f;
             data.SpatialTemplate = spatial;
-            var facing = typeof(KlangPlayRequest).GetMethod("Facing");
-            Assert.That(facing, Is.Not.Null);
             Vector3 p = Vector3.forward * 2;
-            var request = (KlangPlayRequest)facing!.Invoke(new KlangPlayRequest(data.Id).At(p), new object[]{ Vector3.back });
+            var request = new KlangPlayRequest(data.Id).At(p).Facing(Vector3.back);
+            Assert.That(request.Forward, Is.EqualTo(Vector3.back));
             var handle = engine.Play(request).Value;
             float before = Render(engine, 12000);
-            var turn = typeof(KlangEngine).GetMethod("SetMotion", new[] { typeof(KlangHandle),typeof(Vector3),typeof(Vector3),typeof(Vector3) });
-            Assert.That(turn, Is.Not.Null);
-            turn!.Invoke(engine, new object[]{handle,p,Vector3.zero,Vector3.forward});
+            Assert.That(engine.SetMotion(handle,p,Vector3.zero,Vector3.forward).IsOk, Is.True);
             float after = Render(engine, 12000);
             Assert.That(before, Is.GreaterThan(.001f));
             Assert.That(after, Is.LessThan(before * .2f));
@@ -202,12 +199,15 @@ namespace Klang.Tests
             Field<Dictionary<ulong, KlangMusicData>>(engine, "_tracks").Add(id.Value, music);
             var handle = engine.PlayTrack(id).Value;
             Assert.That(Render(engine, 9600), Is.GreaterThan(.005f));
-            var change = typeof(KlangEngine).GetMethod("RebindDevice", Private);
-            Assert.That(change, Is.Not.Null);
+            int observed = 0;
+            engine.OutputChanged += rate => observed = rate;
             ulong start = engine.Clock;
             foreach (int rate in new[] {44100, 96000, 48000})
             {
-                change!.Invoke(engine, new object[] {rate});
+                engine.RebindDevice(rate);
+                Assert.That(engine.OutputSampleRate, Is.EqualTo(rate));
+                Assert.That(observed, Is.EqualTo(rate));
+                Assert.That(engine.SampleRate, Is.EqualTo(48000));
                 Assert.That(Render(engine, rate / 2), Is.GreaterThan(.005f));
                 Assert.That(engine.IsPlaying(handle), Is.True);
                 Assert.That(engine.TryReadPosition(out var position), Is.True);

@@ -109,6 +109,12 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// Control thread, with exclusive access after detaching the old output.
+    /// The mix clock and all playing sources keep their original timebase.
+    pub fn set_output_rate(&mut self, renderer: &mut Renderer, rate: u32) -> Outcome {
+        renderer.set_device(&mut self.ends, rate)
+    }
+
     pub(crate) fn new(config: &KlangEngineConfig, ends: Ends, features: Features) -> Self {
         let slots = config.max_virtual_voices as usize;
         Self {

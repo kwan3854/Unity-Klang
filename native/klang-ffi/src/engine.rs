@@ -151,6 +151,23 @@ pub unsafe extern "C" fn klang_engine_get_sample_clock(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn klang_engine_set_output_rate(
+    engine: KlangEngineHandle,
+    sample_rate: u32,
+) -> KlangStatus {
+    with(engine, |control| {
+        let (slot, generation) = resolve(engine).ok_or(KlangStatus::InvalidEngine)?;
+        match slot.renderer.enter(u64::from(generation), |renderer| {
+            control.set_output_rate(renderer, sample_rate)
+        }) {
+            Ok(result) => result,
+            Err(Closed::Busy) => Err(KlangStatus::RenderBusy),
+            Err(Closed::Stale) => Err(KlangStatus::InvalidEngine),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn klang_engine_set_tier(engine: KlangEngineHandle, tier: u32) -> KlangStatus {
     with(engine, |control| {
         control.set_tier(KlangCapabilityTier::try_from(tier)?)

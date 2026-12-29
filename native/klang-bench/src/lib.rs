@@ -248,6 +248,37 @@ mod tests {
     }
 
     #[test]
+    fn changed_output_rate_allocates_nothing_and_keeps_its_level() {
+        let _turn = turn();
+        let engine = Engine::new(KLANG_ENGINE_FLAG_TEST_TONE);
+        for rate in [44_100, 96_000, 48_000] {
+            let mut audio = vec![0f32; rate as usize * 2];
+            let mut warm = [0.; 512];
+            for _ in 0..32 {
+                engine.render(&mut warm);
+            }
+            // Include the first frame after reconnecting. Priming a fresh true-peak
+            // detector halfway through a sine would introduce a step from zero.
+            assert_eq!(
+                klang_engine_set_output_rate(engine.0, rate),
+                KlangStatus::Ok
+            );
+            let before = heap_operations();
+            for block in audio.chunks_mut(512) {
+                engine.render(block);
+            }
+            assert_eq!(heap_operations(), before);
+            let report = AudioReport::measure(&audio, rate);
+            println!("device {rate} {report:?}");
+            assert!(audio[0].abs() < 1e-6, "new device must fade in");
+            assert_eq!(report.non_finite, 0);
+            assert!((report.true_peak_db + 20.0).abs() < 0.15);
+            assert!((report.integrated_lufs + 20.0).abs() < 0.35);
+            assert!(report.max_step < 0.015, "click on the adapted output");
+        }
+    }
+
+    #[test]
     fn test_tone_is_calibrated_end_to_end() {
         let _turn = turn();
         let engine = Engine::new(KLANG_ENGINE_FLAG_TEST_TONE);

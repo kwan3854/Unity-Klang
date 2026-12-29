@@ -19,6 +19,7 @@ namespace Klang.Native
         internal abstract int Render(ulong engine, float* output, uint frames, uint channels);
         internal abstract int Update(ulong engine);
         internal abstract int SampleClock(ulong engine, out ulong sample);
+        internal virtual int SetOutputRate(ulong engine, uint rate) => KlangAbi.KLANG_STATUS_NOT_IMPLEMENTED;
         internal abstract int SetTier(ulong engine, uint tier);
         internal abstract int StopAll(ulong engine, float fadeMs);
 

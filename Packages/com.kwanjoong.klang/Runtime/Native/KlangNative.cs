@@ -39,6 +39,7 @@ namespace Klang.Native
         /// <summary>Once per frame, before events, meters and envelopes are read.</summary>
         [DllImport(Lib)] internal static extern int klang_engine_update(ulong engine);
         [DllImport(Lib)] internal static extern int klang_engine_get_sample_clock(ulong engine, out ulong outSample);
+        [DllImport(Lib)] internal static extern int klang_engine_set_output_rate(ulong engine, uint sampleRate);
         [DllImport(Lib)] internal static extern int klang_engine_set_tier(ulong engine, uint tier);
         [DllImport(Lib)] internal static extern int klang_engine_stop_all(ulong engine, float fadeMs);
 

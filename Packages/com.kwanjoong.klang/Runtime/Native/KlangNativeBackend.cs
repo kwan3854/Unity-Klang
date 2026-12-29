@@ -92,6 +92,7 @@ namespace Klang.Native
         internal override int Render(ulong engine, float* output, uint frames, uint channels) => KlangNative.klang_engine_render_interleaved_f32(engine, output, frames, channels);
         internal override int Update(ulong engine) => KlangNative.klang_engine_update(engine);
         internal override int SampleClock(ulong engine, out ulong sample) => KlangNative.klang_engine_get_sample_clock(engine, out sample);
+        internal override int SetOutputRate(ulong engine, uint rate) => KlangNative.klang_engine_set_output_rate(engine, rate);
         internal override int SetTier(ulong engine, uint tier) => KlangNative.klang_engine_set_tier(engine, tier);
         internal override int StopAll(ulong engine, float fadeMs) => KlangNative.klang_engine_stop_all(engine, fadeMs);
 

@@ -1415,3 +1415,58 @@ fn telemetry_reports_a_bus_sleeping_after_its_last_voice() {
     rig.render(96_000);
     assert_eq!(rig.control.telemetry().active_buses, idle);
 }
+
+#[test]
+fn changing_output_rate_keeps_the_voice_and_clock() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&sine(1000.0, 0.1, 48_000));
+    let mut play = command(clip);
+    play.loop_count = -1;
+    let id = rig.control.play(&play, None).unwrap();
+    rig.render(4_800);
+    let bytes = rig.control.info().memory_bytes;
+    let mut expected = 4_800i64;
+    for rate in [44_100u32, 96_000, 32_000, 48_000] {
+        rig.control
+            .set_output_rate(&mut rig.renderer, rate)
+            .unwrap();
+        let begin = rig.left.len();
+        rig.render(rate as usize / 2);
+        expected += 24_000;
+        let signal = &rig.left[begin + rate as usize / 10..];
+        let crossings = signal
+            .windows(2)
+            .filter(|p| p[0] < 0.0 && p[1] >= 0.0)
+            .count();
+        assert!(
+            (399..=401).contains(&crossings),
+            "rate {rate} crossings {crossings}"
+        );
+        assert!((0.05..0.08).contains(&rms(signal)));
+        assert!((rig.control.sample_clock() as i64 - expected).abs() <= 64);
+        assert!(rig.control.voice_state(id).is_ok());
+    }
+    assert_eq!(rig.control.info().memory_bytes, bytes);
+    assert_eq!(
+        rig.control.set_output_rate(&mut rig.renderer, 0),
+        Err(KlangStatus::InvalidArgument)
+    );
+}
+
+#[test]
+fn output_conversion_is_independent_of_callback_size() {
+    let run = |block: usize| {
+        let mut rig = Rig::new();
+        let clip = rig.clip(&noise(1, 0.3, 4800));
+        rig.control.play(&command(clip), None).unwrap();
+        rig.control
+            .set_output_rate(&mut rig.renderer, 44_100)
+            .unwrap();
+        let mut out = vec![0.0; 8820];
+        for chunk in out.chunks_mut(2 * block) {
+            rig.renderer.render_interleaved(chunk, 2);
+        }
+        out
+    };
+    assert_eq!(run(7), run(512));
+}

@@ -101,7 +101,7 @@ namespace Klang.Output
             if (Kind == KlangOutputKind.None) return;
             KlangFeeder feeder = _native != null ? _native.Feeder : _filterFeeder!;
             // Unity raises OnAudioConfigurationChanged only in Play Mode, so look for the traces of a reset as well.
-            if (feeder.IsEmpty || (AudioSettings.outputSampleRate > 0 && AudioSettings.outputSampleRate != _engine.SampleRate))
+            if (feeder.IsEmpty || (AudioSettings.outputSampleRate > 0 && AudioSettings.outputSampleRate != _engine.OutputSampleRate))
             {
                 _engine.OnDeviceChanged();
                 return;
