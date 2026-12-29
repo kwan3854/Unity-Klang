@@ -177,6 +177,46 @@ namespace Klang.Tests
             Assert.That(after, Is.LessThan(before * .2f));
         }
 
+        [Test]
+        public void MusicKeepsItsHandleAndTempoAcrossOutputRateChanges()
+        {
+            using var engine = Start();
+            Tone(engine, true);
+            var clips = Field<KlangClipStore>(engine, "_clips");
+            var desc = new NativeMusicTrackDesc {
+                struct_size = (uint)sizeof(NativeMusicTrackDesc), bus = 1, bpm = 120,
+                beats_per_bar = 2, beat_unit = 4, subdivisions = 1, stem_count = 1, loop_end_frame = 48000
+            };
+            desc.stems[0] = clips.Entries[0].Id;
+            desc.stem_gain[0] = 1f;
+            Assert.That(engine.Api.TrackCreate(engine.NativeHandle, &desc, null, out ulong track), Is.Zero);
+            var id = KlangId.From("Settings/Clock");
+            var bank = KlangBankCompiler.Procedural();
+            bank._tracks = new[] { new KlangCompiledTrack { Id = id, Bpm = 120f, BeatUnit = 4,
+                BeatsPerBar = 2, Segments = new KlangSlice(0, 1), Stems = new KlangSlice(0, 1) } };
+            bank._segments = new[] { new KlangCompiledSegment { Id = id, Loop = 1, Bars = 1 } };
+            bank._stems = new[] { new KlangCompiledStem { Id = id, Gain = 1 } };
+            var music = new KlangMusicData(bank, 0, clips, Field<KlangParameterTable>(engine, "_parameters"));
+            music.Segments[0].Track = track;
+            music.Segments[0].NativeStems[0] = 0;
+            Field<Dictionary<ulong, KlangMusicData>>(engine, "_tracks").Add(id.Value, music);
+            var handle = engine.PlayTrack(id).Value;
+            Assert.That(Render(engine, 9600), Is.GreaterThan(.005f));
+            var change = typeof(KlangEngine).GetMethod("RebindDevice", Private);
+            Assert.That(change, Is.Not.Null);
+            ulong start = engine.Clock;
+            foreach (int rate in new[] {44100, 96000, 48000})
+            {
+                change!.Invoke(engine, new object[] {rate});
+                Assert.That(Render(engine, rate / 2), Is.GreaterThan(.005f));
+                Assert.That(engine.IsPlaying(handle), Is.True);
+                Assert.That(engine.TryReadPosition(out var position), Is.True);
+                Assert.That(position.Bpm, Is.EqualTo(120f));
+                start += 24000;
+                Assert.That((long)engine.Clock - (long)start, Is.InRange(-64L, 64L));
+            }
+        }
+
         private delegate int Draw(ref KlangInstance instance, KlangEventData data, in KlangNodeData node);
 
         [Test]

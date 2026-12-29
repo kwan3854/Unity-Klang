@@ -1380,3 +1380,38 @@ fn portable_engine_plays_memory_banks_without_a_file_worker() {
         0
     );
 }
+
+#[test]
+fn sample_fade_tracks_the_clip_end_at_double_pitch() {
+    let mut rig = Rig::new();
+    let clip = rig.clip(&sine(440.0, 0.1, 48_000));
+    let play = KlangVoiceCommand {
+        // Fade at the natural end, without an absolute stop.
+        flags: 1 << 8,
+        pitch: 2.0,
+        fade_out_ms: 200.0,
+        ..command(clip)
+    };
+    rig.control.play(&play, None).unwrap();
+    rig.render(26_000);
+    let steady = rms(rig.heard(8_000, 2_000));
+    assert!(steady > 0.01);
+    assert!(rms(rig.heard(23_000, 1_000)) < steady * 0.15);
+    let ended = rig.events_of(KLANG_EVENT_VOICE_ENDED);
+    assert_eq!(ended[0].detail, KLANG_END_FINISHED);
+    assert_eq!(ended[0].sample_time, 24_000);
+}
+
+#[test]
+fn telemetry_reports_a_bus_sleeping_after_its_last_voice() {
+    let mut rig = Rig::new();
+    rig.render(48_000);
+    let idle = rig.control.telemetry().active_buses;
+    let clip = rig.clip(&sine(440.0, 0.1, 48_000));
+    rig.control.play(&command(clip), None).unwrap();
+    rig.render(24_000);
+    let live = rig.control.telemetry().active_buses;
+    assert!(live > idle);
+    rig.render(96_000);
+    assert_eq!(rig.control.telemetry().active_buses, idle);
+}
