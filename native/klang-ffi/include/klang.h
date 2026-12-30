@@ -309,7 +309,7 @@ KLANG_ASSERT_SIZE(KlangEngineConfig, 96);
 typedef struct KlangEngineInfo {
     uint32_t abi_version;
     uint32_t sample_rate;
-    uint32_t latency_frames; /* master lookahead: input to output */
+    uint32_t latency_frames; /* input to output in mix frames, including device conversion */
     uint32_t quantum_frames;
     uint64_t capabilities;
     uint64_t memory_bytes; /* heap owned by the engine, excluding clip PCM */
@@ -1031,13 +1031,13 @@ KLANG_API KlangStatus klang_engine_render_interleaved_f32(KlangEngineHandle engi
 KLANG_API KlangStatus klang_engine_update(KlangEngineHandle engine);
 /* Next frame to be rendered. */
 KLANG_API KlangStatus klang_engine_get_sample_clock(KlangEngineHandle engine, uint64_t* out_sample);
-/* Control thread. Queues an in-place transition at the next render boundary.
-   The sample clock, handles and allocated max_real_voices remain unchanged.
-   VOICE_LIMIT leaves the current tier intact if too many voices are pinned. */
 /* KLANG_CAP_OUTPUT_RATE. Control thread only, after detaching the output.
  * Convert render output to 8..192 kHz. Clock, latency and scheduled events stay
  * in engine samples. Pass the engine rate to remove conversion. */
 KLANG_API KlangStatus klang_engine_set_output_rate(KlangEngineHandle engine, uint32_t sample_rate);
+/* Control thread. Queues an in-place transition at the next render boundary.
+   The sample clock, handles and allocated max_real_voices remain unchanged.
+   VOICE_LIMIT leaves the current tier intact if too many voices are pinned. */
 KLANG_API KlangStatus klang_engine_set_tier(KlangEngineHandle engine, uint32_t tier);
 KLANG_API KlangStatus klang_engine_stop_all(KlangEngineHandle engine, float fade_ms);
 
