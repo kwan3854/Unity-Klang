@@ -535,29 +535,21 @@ impl Renderer {
         self.device.as_ref().map_or(self.sample_rate, |d| d.rate())
     }
 
-    // Same command boundary as an ordinary render call. The integer phase needs
-    // at most 24 input frames for one device frame, including the widest supported ratio.
-    fn converted_frame(&mut self, fresh: &mut bool) -> [f32; 2] {
-        while self.device.as_ref().is_some_and(|d| d.needs_frame()) {
-            if self.left == 0 {
-                if !*fresh {
-                    self.receive();
-                    *fresh = true;
-                }
-                self.render_quantum();
-                self.left = QUANTUM;
+    fn write_frame(frame: &mut [f32], [left, right]: [f32; 2]) {
+        match frame {
+            [mono] => *mono = 0.5 * (left + right),
+            [l, r] => (*l, *r) = (left, right),
+            [l, r, tail @ ..] => {
+                (*l, *r) = (left, right);
+                tail.fill(0.0);
             }
-            let index = QUANTUM.saturating_sub(self.left);
-            self.left -= 1;
-            if let Some(device) = &mut self.device {
-                device.push([at(&self.block[0], index), at(&self.block[1], index)]);
-            }
+            [] => {}
         }
-        self.device.as_mut().map_or([0.0; 2], |d| d.pull())
     }
 
     /// Overwrites `out` with interleaved audio. One channel gets the mid signal; channels past
     /// the second are silent. A trailing partial frame is silent.
+    #[inline(always)]
     pub fn render_interleaved(&mut self, out: &mut [f32], channels: usize) {
         let started = ticks();
         let _fp = FpGuard::enter();
@@ -565,23 +557,11 @@ impl Renderer {
         let mut fresh = false;
         let mut frames = out.chunks_exact_mut(channels);
         let count = frames.len();
-        if self.device.is_some() {
-            for frame in frames.by_ref() {
-                let [l, r] = self.converted_frame(&mut fresh);
-                match frame {
-                    [mono] => *mono = 0.5 * (l + r),
-                    [a, b, tail @ ..] => {
-                        *a = l;
-                        *b = r;
-                        tail.fill(0.0);
-                    }
-                    [] => {}
-                }
-            }
-        }
-        let mut rest = frames.len();
+        let mut rest = count;
         while rest > 0 {
-            if self.left == 0 {
+            // Both paths take commands at the first new mix quantum. At a higher
+            // device rate a frame may still be ready after the mix block ends.
+            if self.left == 0 && self.device.as_ref().is_none_or(|d| d.needs_frame()) {
                 if !fresh {
                     fresh = true;
                     self.receive();
@@ -589,20 +569,26 @@ impl Renderer {
                 self.render_quantum();
                 self.left = QUANTUM;
             }
+            if let Some(device) = &mut self.device {
+                // At most 24 inputs per output, even at the widest supported ratio.
+                if device.needs_frame() {
+                    let i = QUANTUM.saturating_sub(self.left);
+                    device.push([at(&self.block[0], i), at(&self.block[1], i)]);
+                    self.left -= 1;
+                } else if let Some(frame) = frames.next() {
+                    Self::write_frame(frame, device.pull());
+                    rest -= 1;
+                } else {
+                    break;
+                }
+                continue;
+            }
             let take = self.left.min(rest);
             let from = QUANTUM.saturating_sub(self.left);
             let [left, right] = &self.block;
             let samples = left.iter().zip(right).skip(from).take(take);
             for ((l, r), frame) in samples.zip(&mut frames) {
-                match frame {
-                    [mono] => *mono = 0.5 * (*l + *r),
-                    [out_l, out_r] => (*out_l, *out_r) = (*l, *r),
-                    [out_l, out_r, others @ ..] => {
-                        (*out_l, *out_r) = (*l, *r);
-                        others.fill(0.0);
-                    }
-                    [] => {}
-                }
+                Self::write_frame(frame, [*l, *r]);
             }
             self.left -= take;
             rest -= take;
@@ -624,6 +610,9 @@ impl Renderer {
 
     /// Takes over everything the control thread has sent. Once per call, so that a batch lands on
     /// one edge.
+    // Keep the queue drain visible at the render entry so verify-no-panic can
+    // prove the full callback after optimizing both output paths.
+    #[inline(always)]
     fn receive(&mut self) {
         self.world.listener = self.listener.read();
         let room = self.room.read();

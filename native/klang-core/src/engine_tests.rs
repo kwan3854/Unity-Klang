@@ -1426,7 +1426,7 @@ fn changing_output_rate_keeps_the_voice_and_clock() {
     rig.render(4_800);
     let bytes = rig.control.info().memory_bytes;
     let mut expected = 4_800i64;
-    for rate in [44_100u32, 96_000, 32_000, 48_000] {
+    for rate in [44_100u32, 96_000, 32_000, 8_000, 192_000, 48_000] {
         rig.control
             .set_output_rate(&mut rig.renderer, rate)
             .unwrap();
@@ -1455,18 +1455,20 @@ fn changing_output_rate_keeps_the_voice_and_clock() {
 
 #[test]
 fn output_conversion_is_independent_of_callback_size() {
-    let run = |block: usize| {
+    let run = |rate: u32, block: usize| {
         let mut rig = Rig::new();
         let clip = rig.clip(&noise(1, 0.3, 4800));
         rig.control.play(&command(clip), None).unwrap();
         rig.control
-            .set_output_rate(&mut rig.renderer, 44_100)
+            .set_output_rate(&mut rig.renderer, rate)
             .unwrap();
-        let mut out = vec![0.0; 8820];
+        let mut out = vec![0.0; rate as usize / 5];
         for chunk in out.chunks_mut(2 * block) {
             rig.renderer.render_interleaved(chunk, 2);
         }
         out
     };
-    assert_eq!(run(7), run(512));
+    for rate in [44_100, 96_000] {
+        assert_eq!(run(rate, 7), run(rate, 512));
+    }
 }
